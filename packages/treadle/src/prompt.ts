@@ -17,6 +17,8 @@ export type SessionPromptInput = {
   lastReportDir: string | null
   /** What the previous Session's last message said, trimmed. */
   previousSessionNote: string | null
+  /** Newest prose notes from the issue's log (operator resets, PR-doctor evidence), newest first. */
+  notes?: { at: string; body: string }[]
   /** Earlier questions to the human and their answers (#8). */
   qa?: { question: string; answer?: string }[]
   pass: number
@@ -73,6 +75,19 @@ export function buildSessionPrompt(input: SessionPromptInput): string {
   sections.push(
     `# Your issue — #${input.issue.number}: ${input.issue.title}\n\n${input.issue.body.trim()}`,
   )
+
+  if (input.notes !== undefined && input.notes.length > 0) {
+    const rendered = input.notes
+      .map((n) => `## ${n.at}\n\n${n.body.trim()}`)
+      .join('\n\n')
+    sections.push(
+      '# Notes from the operator, the PR doctor and earlier passes\n\n' +
+        `${rendered}\n\nThese notes carry CI evidence and operator instructions that the local ` +
+        'Checks cannot show you — a CI-only failure named here is real work for this pass: ' +
+        'reproduce it if you can, fix it, and push. If you conclude a failure is not yours, ' +
+        'say so in PROGRESS.md with the evidence and finish; do not silently stand down.',
+    )
+  }
 
   const progressBody =
     input.progressNote === null

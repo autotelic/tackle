@@ -267,6 +267,42 @@ export async function markdownIssueUrl(dir: string, issue: number): Promise<stri
  * chronologically, the budget-reset marker truncates history (#9), exactly
  * as issue comments do on the GitHub tracker.
  */
+/**
+ * The newest prose notes in the issue's log (operator budget resets, PR-doctor
+ * evidence, park summaries) — newest first, receipt JSON stripped. The prompt
+ * includes these so a Session inherits what CI and the operator already know;
+ * without them a Session re-discovers (or ignores) a CI-only failure the
+ * tracker already diagnosed (the 2026-11-27 stand-down class).
+ */
+export async function markdownReadLatestNotes(
+  dir: string,
+  issue: number,
+  limit = 4,
+): Promise<{ at: string; body: string }[]> {
+  const logDir = join(dir, 'log', String(issue).padStart(3, '0'))
+  let names: string[]
+  try {
+    names = (await readdir(logDir)).filter((n) => n.endsWith('.md')).sort()
+  } catch {
+    return []
+  }
+  const notes: { at: string; body: string }[] = []
+  for (const name of names.reverse()) {
+    if (notes.length >= limit) break
+    try {
+      const raw = await readFile(join(logDir, name), 'utf8')
+      const body = raw
+        .replace(/[\n]<><!-- treadle:receipt[\s\S]*?-->/, '')
+        .trim()
+      if (body.length === 0) continue
+      notes.push({ at: name, body })
+    } catch {
+      // Partially written; skip it this cycle.
+    }
+  }
+  return notes
+}
+
 export async function markdownReadReceiptHistory(dir: string, issue: number): Promise<Receipt[]> {
   const logDir = join(dir, 'log', String(issue).padStart(3, '0'))
   let names: string[]
