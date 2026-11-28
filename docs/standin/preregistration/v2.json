@@ -54,7 +54,12 @@
   },
   "metrics": {
     "classifyPrimary": "macro recall over labels present, with unanswered counted wrong",
-    "classifySecondary": ["accuracy on the natural set", "per-label recall", "precision at the rule threshold", "macro recall with abstentions excluded"]
+    "classifySecondary": [
+      "accuracy on the natural set",
+      "per-label recall",
+      "precision at the rule threshold",
+      "macro recall with abstentions excluded"
+    ]
   },
   "margin": {
     "pointEstimate": 0.05,
@@ -65,8 +70,14 @@
   },
   "baselines": [
     { "name": "prior", "definition": "always the majority label", "scores": "macro recall 1/L" },
-    { "name": "structural stump", "definition": "best single feature, fitted on training groups, scored out-of-fold" },
-    { "name": "open decision model 0.8B", "definition": "our exact state and question definitions, its own prompt format, trained on none of our split, version pinned; reports macro recall, coverage, cost, latency" }
+    {
+      "name": "structural stump",
+      "definition": "best single feature, fitted on training groups, scored out-of-fold"
+    },
+    {
+      "name": "open decision model 0.8B",
+      "definition": "our exact state and question definitions, its own prompt format, trained on none of our split, version pinned; reports macro recall, coverage, cost, latency"
+    }
   ],
   "stoppingRule": [
     "the prior wins on the primary metric -> stop training this shape",
