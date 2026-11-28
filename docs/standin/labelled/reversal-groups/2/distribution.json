@@ -1,0 +1,222 @@
+{
+  "ruleId": "joggle/reversal",
+  "class": "groups",
+  "labelSet": [
+    "one_thing",
+    "unrelated",
+    "already_named"
+  ],
+  "labelableLabels": [
+    "one_thing",
+    "unrelated"
+  ],
+  "question": {
+    "decisionId": "expand",
+    "labelSet": [
+      "one_thing",
+      "unrelated",
+      "already_named"
+    ],
+    "criteriaHash": "933f7d6e650c85af"
+  },
+  "repos": [
+    {
+      "repo": "drizzle-orm",
+      "org": "drizzle-team",
+      "commit": "3bcb6a27ec1f4f1602aeeb0af2f5aec61010d72d",
+      "rows": 5,
+      "labelled": 5,
+      "misses": 0,
+      "labels": {
+        "one_thing": 3,
+        "unrelated": 2
+      },
+      "decidable": {},
+      "minorityShare": 0.4
+    },
+    {
+      "repo": "fastify",
+      "org": "fastify",
+      "commit": "c38830f1c658e11d0599ad15cf226f4f7ace7091",
+      "rows": 0,
+      "labelled": 0,
+      "misses": 0,
+      "labels": {},
+      "decidable": {},
+      "minorityShare": 0
+    },
+    {
+      "repo": "mikro-orm",
+      "org": "mikro-orm",
+      "commit": "dd82982c125fcee846a7e6382b08816a543ff988",
+      "rows": 10,
+      "labelled": 10,
+      "misses": 0,
+      "labels": {
+        "unrelated": 8
+      },
+      "decidable": {
+        "already_named": 2
+      },
+      "minorityShare": 1
+    },
+    {
+      "repo": "shakti-v2",
+      "org": "autotelic",
+      "commit": "4992f61bd3298df4117460002b8e4b8032c089d4",
+      "rows": 149,
+      "labelled": 149,
+      "misses": 0,
+      "labels": {
+        "one_thing": 92,
+        "unrelated": 43
+      },
+      "decidable": {
+        "already_named": 14
+      },
+      "minorityShare": 0.318519
+    },
+    {
+      "repo": "tackle",
+      "org": "autotelic",
+      "commit": "0ca7febf563e90fee3807b1380840753003763f8",
+      "rows": 19,
+      "labelled": 19,
+      "misses": 0,
+      "labels": {
+        "one_thing": 19
+      },
+      "decidable": {},
+      "minorityShare": 0
+    },
+    {
+      "repo": "trpc",
+      "org": "trpc",
+      "commit": "07180f3a07094649340d864db9f5cb4a22dfbe7b",
+      "rows": 3,
+      "labelled": 3,
+      "misses": 0,
+      "labels": {
+        "one_thing": 1,
+        "unrelated": 1
+      },
+      "decidable": {
+        "already_named": 1
+      },
+      "minorityShare": 0.5
+    },
+    {
+      "repo": "typeorm",
+      "org": "typeorm",
+      "commit": "bd0585e55be986d199a45f56d47d298da6f5711e",
+      "rows": 10,
+      "labelled": 10,
+      "misses": 0,
+      "labels": {
+        "one_thing": 3,
+        "unrelated": 3
+      },
+      "decidable": {
+        "already_named": 4
+      },
+      "minorityShare": 0.5
+    },
+    {
+      "repo": "zod",
+      "org": "colinhacks",
+      "commit": "d40c329910436e528d3c26cb1b9179e05abebf05",
+      "rows": 3,
+      "labelled": 3,
+      "misses": 0,
+      "labels": {
+        "one_thing": 2,
+        "unrelated": 1
+      },
+      "decidable": {},
+      "minorityShare": 0.333333
+    }
+  ],
+  "pooled": {
+    "rows": 199,
+    "labelled": 199,
+    "misses": 0,
+    "labels": {
+      "one_thing": 120,
+      "unrelated": 58
+    },
+    "decidable": {
+      "already_named": 21
+    },
+    "minorityShare": 0.325843,
+    "majorityLabel": "one_thing",
+    "rarestLabel": "unrelated",
+    "supplyingRepo": "shakti-v2",
+    "supplyingRepos": {
+      "unrelated": "shakti-v2"
+    }
+  },
+  "decidableLabels": {
+    "label": "already_named",
+    "reason": "already_named is code-decidable: a named type already exists, so the label equals a fact code can compute. It is excluded from the labelable counts and from the support test.",
+    "pooled": {
+      "labelled": 21,
+      "labels": {
+        "already_named": 21
+      },
+      "supplyingRepo": "shakti-v2"
+    },
+    "repos": [
+      {
+        "repo": "drizzle-orm",
+        "count": 0
+      },
+      {
+        "repo": "fastify",
+        "count": 0
+      },
+      {
+        "repo": "mikro-orm",
+        "count": 2
+      },
+      {
+        "repo": "shakti-v2",
+        "count": 14
+      },
+      {
+        "repo": "tackle",
+        "count": 0
+      },
+      {
+        "repo": "trpc",
+        "count": 1
+      },
+      {
+        "repo": "typeorm",
+        "count": 4
+      },
+      {
+        "repo": "zod",
+        "count": 0
+      }
+    ]
+  },
+  "support": "pilot",
+  "supportBasis": {
+    "minPooledPerLabel": 30,
+    "pooledPerLabelMet": true,
+    "minReposCarryingBothLabels": 5,
+    "minPerLabelPerRepo": 5,
+    "reposCarryingBothLabels": [
+      "shakti-v2"
+    ],
+    "reposCarryingBothLabelsCount": 1,
+    "repoCoverageMet": false,
+    "reason": "Pooled labelable counts meet >=30 per label, but only 1 repo(s) carry both labels with >=5 each (need >=5), so this is a pilot, not a scoring set."
+  },
+  "hypothesis": {
+    "statement": "Library/documentation-shaped repositories produce mostly one_thing, while application-shaped repositories produce more unrelated.",
+    "supported": false,
+    "evidence": "library-shaped pooled unrelatedShare 0.625 (15/24); zod: 0.333333; drizzle-orm: 0.4; fastify: n/a (0 labelable rows); mikro-orm: 1; typeorm: 0.5; trpc: 0.5; application-shaped pooled unrelatedShare 0.279221 (43/154); shakti-v2: 0.318519; tackle: 0; libraries are more unrelated, not less, and produce more unrelated than one_thing (15 vs 9), so the hypothesis is contradicted"
+  },
+  "note": "This distribution is a property of these 8 repos, not of joggle/reversal. shakti-v2 supplies most `groups` candidates (74.9%), so the minority labels may be one codebase's idiom. Every labelable label has at least 30 pooled items, but 1 repo(s) carry both labels with >=5 each (need >=5): this is a pilot, and nothing here is promoted or trained. `already_named` is code-decidable and reported separately; it is excluded from the labelable counts and the support test."
+}
