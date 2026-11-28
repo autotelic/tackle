@@ -903,7 +903,7 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
       : 2_147_000_000
   const compressReport = join(factoryHome(), "compress", record.id + "-" + pass + ".json")
   await mkdir(join(factoryHome(), "compress"), { recursive: true, mode: 0o700 })
-  const workerEnv = {
+  const workerEnv: NodeJS.ProcessEnv = {
     ...workerBase,
     // The room's own contract: root, id and the absolute journal path. The worker opens the
     // same file the control plane checkpoints, so a restarted pass resumes one conversation.
@@ -919,6 +919,15 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     FACTORY_REPORT_DIR: join(factoryHome(), "reports"),
     FACTORY_COMPRESS_REPORT: compressReport,
     FACTORY_PROMPT: promptOf({ record, events }),
+  }
+  // The guest has no Pi login store. The host already knows the provider key; put it in the
+  // pass environment so the mounted Pi Durable worker can authenticate without a second login.
+  if ((workerEnv.OPENCODE_API_KEY ?? "") === "") {
+    const key = spawnSync("pi", ["auth", "print-api-key", "--provider", "opencode-go"], {
+      encoding: "utf8",
+    })
+    const value = key.status === 0 ? key.stdout.trim() : ""
+    if (value !== "") workerEnv.OPENCODE_API_KEY = value
   }
   // A bound pass is the guest's or it does not run: the host shell and the host terminal below
   // are what an unbound pass runs in, and the guest's exit code is the worker's own, so the

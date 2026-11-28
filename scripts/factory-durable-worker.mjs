@@ -26,7 +26,9 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 
-const agentModules = join(homedir(), ".pi", "agent", "npm", "node_modules", "@earendil-works")
+const agentModules =
+  process.env.PI_AGENT_MODULES ??
+  join(homedir(), ".pi", "agent", "npm", "node_modules", "@earendil-works")
 const durable = await import(
   pathToFileURL(join(agentModules, "pi-durable", "dist", "index.js")).href
 )

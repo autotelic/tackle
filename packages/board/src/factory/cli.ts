@@ -21,7 +21,7 @@ import {
 } from "./executor.ts"
 import { branchGuard } from "./branch.ts"
 import { servedStatus, waitForAttention, type Served } from "./attention.ts"
-import { appendEvent, consumeEvents } from "./events.ts"
+import { appendEvent, consumeEvents, readEvents } from "./events.ts"
 import { heldBy, type WorkstreamTruth } from "./truth.ts"
 import { runPass } from "./kernel.ts"
 import {
@@ -88,6 +88,7 @@ const usage = [
   "  factory link --id <id> --linear-url <https://linear.app/...>",
   "  factory guard [--path <dir>]",
   "  factory worker --id <id> --worker <command|intercom:session>",
+  "  factory room --id <id> --room <room-id> --room-root <path>",
   "  factory cursor --id <id> --github <iso> --linear <iso>",
   "  factory budget --id <id> [--passes-per-phase <n>] [--wall-minutes <n>]",
   "  factory desk list [--json]",
@@ -529,10 +530,16 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     })
     if (parsed.values.id === undefined) return fail("run needs --id")
     const at = parsed.values.at ?? new Date().toISOString()
+    // One manual pass works one event. Selecting no eventIds lets runPass consume the whole
+    // pending queue, which is how eight Linear tickets disappeared into one durable answer.
+    const [next] = (await readEvents({ id: parsed.values.id })).filter(
+      (event) => event.status === "pending",
+    )
     const result = await runPass({
       id: parsed.values.id,
       worker: parsed.values.worker,
       at,
+      ...(next === undefined ? {} : { eventIds: [next.id] }),
     })
     if (!result.ok) return fail(result.reason)
     console.log(
@@ -673,6 +680,29 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
           ? "no record owns " + path
           : verdict.record.id + " is on its branch " + verdict.branch),
     )
+    return
+  }
+
+  if (command === "room") {
+    const parsed = parseArgs({
+      args: argv.slice(1),
+      options: {
+        id: { type: "string" },
+        room: { type: "string" },
+        "room-root": { type: "string" },
+      },
+      allowPositionals: false,
+    })
+    const { id, room, "room-root": root } = parsed.values
+    if (id === undefined || room === undefined || root === undefined)
+      return fail("room needs --id, --room and --room-root")
+    const record = await readWorkstream({ id })
+    if (record === undefined) return fail("WorkstreamNotFound")
+    await writeWorkstream({
+      record: { ...record, room: { id: room, root }, updatedAt: new Date().toISOString() },
+      control: true,
+    })
+    console.log("factory: " + record.id + " room " + room + " (" + root + ")")
     return
   }
 

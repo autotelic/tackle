@@ -1,6 +1,8 @@
 import { AgentOs, hostDirMount, type ExecutionOutcome } from "@rivet-dev/agentos-core"
 import { Effect } from "effect"
+import { existsSync } from "node:fs"
 import { mkdir } from "node:fs/promises"
+import { homedir } from "node:os"
 import { join, resolve } from "node:path"
 import type { VmSnapshotExport } from "./VmSnapshot.ts"
 import {
@@ -99,8 +101,24 @@ export const createAgentOsRoom = (
         }
       // Read-write on purpose: a write in the guest is the room's edit, and a read-only
       // mount would make the VM a viewer rather than the place the work happens.
-      if (worktree !== undefined)
-        options.mounts = [hostDirMount(WORKSPACE, worktree, { readOnly: false })]
+      const mounts =
+        worktree === undefined ? [] : [hostDirMount(WORKSPACE, worktree, { readOnly: false })]
+      // The worker is a Pi Durable process. Its runtime and the factory source live on the
+      // host; project them read-only rather than installing a second copy in every guest.
+      const piModules =
+        process.env.PI_AGENT_MODULES ?? join(homedir(), ".pi/agent/npm/node_modules")
+      if (existsSync(piModules))
+        mounts.push(hostDirMount("/opt/pi-modules", piModules, { readOnly: true }))
+      const tackleRoot = process.env.FACTORY_TACKLE_ROOT
+      if (tackleRoot !== undefined && existsSync(tackleRoot))
+        mounts.push(hostDirMount("/opt/tackle", tackleRoot, { readOnly: true }))
+      // The room's own state directory is projected so the worker can write the Pi Durable
+      // journal and read the room session. It is the room's directory, not the host checkout.
+      if (input.stateDir !== undefined) {
+        await mkdir(join(input.stateDir, "durable"), { recursive: true })
+        mounts.push(hostDirMount("/room", input.stateDir, { readOnly: false }))
+      }
+      if (mounts.length > 0) options.mounts = mounts
       // The snapshot is a lower of the overlay, not its upper: the VM writes its own layer on
       // top, so what it does after a resume never edits the file it was restored from.
       if (input.snapshot !== undefined) options.rootFilesystem = { lowers: [input.snapshot] }

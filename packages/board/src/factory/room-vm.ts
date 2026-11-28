@@ -151,7 +151,16 @@ export const supervisorGuest: RoomGuest = {
           kind: "exec",
           command: guestShell,
           args: ["-c", input.worker],
-          env: { ...input.env },
+          env: {
+            ...input.env,
+            // The guest sees the mounted Pi runtime and the room's own state directory. The
+            // factory source is mounted at /opt/tackle, so the worker command can be the same
+            // durable worker the host runs.
+            PI_AGENT_MODULES: "/opt/pi-modules/@earendil-works",
+            FACTORY_TACKLE_ROOT: "/opt/tackle",
+            FACTORY_DURABLE_DIR: "/room/durable",
+            TACKLE_ROOM_SESSION: "/room/session.sqlite",
+          },
         },
       }).catch((cause: unknown) => ({ kind: "error" as const, message: String(cause) })),
       expired,
