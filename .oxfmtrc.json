@@ -12,6 +12,7 @@
     "packages/joggle/**",
     "packages/treadle/**",
     "packages/joggle/tests/fixtures/**",
+    "packages/standin/testdata/single-path-features.json",
     "examples/*/tools/ui-catalog/**",
     "packages/board/view/cutlist/**",
     "docs/threads/**/[0-9][0-9][0-9][0-9]-*.md",
