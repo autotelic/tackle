@@ -31,17 +31,29 @@ export {
   type IdentifierShape,
 } from "./features.ts"
 export {
+  SEPARABILITY_LIMIT,
   forbidden,
   forbiddenTokens,
   leaks,
   purity,
   recoverability,
+  separability,
   type ForbiddenFinding,
   type PurityRow,
+  type SeparabilityReport,
+  type SeparabilityRow,
   type Stump,
   type Table,
 } from "./leak.ts"
-export { matrixOf, tableOf, type BalanceRow, type MatrixItem, type MatrixReport } from "./matrix.ts"
+export {
+  matrixOf,
+  separabilityOf,
+  tableOf,
+  type BalanceRow,
+  type GroupedItem,
+  type MatrixItem,
+  type MatrixReport,
+} from "./matrix.ts"
 export {
   OBSERVED_MAJORITY_LABEL,
   OBSERVED_PRIOR,

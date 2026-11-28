@@ -92,8 +92,10 @@ did not decide.
 
 ## The baseline, the evaluation, and the gate
 
-The corpus is balanced on purpose; the ledger is not. `standin baseline` reports the
-constant-majority predictor both ways, under two names, so neither can stand in for the other:
+The corpus is balanced by family on purpose -- forty `reimplements`, forty
+`legitimate_local`, forty `near_miss` (which lands on the legitimate label) -- and the ledger
+is not. `standin baseline` reports the constant-majority predictor both ways, under two names,
+so neither can stand in for the other:
 
 ```sh
 standin baseline --corpus packages/joggle/testdata/single-path-corpus.jsonl \
@@ -101,7 +103,7 @@ standin baseline --corpus packages/joggle/testdata/single-path-corpus.jsonl \
 ```
 
 `priorWeightedAccuracy` is the 0.85 the ledger's shape implies; `balancedAccuracy` is the
-0.50 the balanced split would suggest. A head is scored with `standin evaluate`, whose
+0.50 a two-label split suggests. A head is scored with `standin evaluate`, whose
 `--head` is a manifest carrying a map from item hash to label (or `none`, which marks every
 item unlooked):
 
@@ -125,7 +127,7 @@ artifact, and it is the only thing in this package that reads a corpus without a
 ```sh
 standin matrix --corpus packages/joggle/testdata/single-path-corpus.jsonl \
   --out packages/standin/testdata/single-path-features.json
-# rows 100  cols 62  stump 0.64  prior 0.85  leaks: 0
+# rows 120  cols 62  stump 0.67  prior 0.85  leaks: 0
 ```
 
 Every feature is computed from `state` alone: node counts by token kind, bracket depth (max
@@ -136,18 +138,33 @@ helpers. No source text, raw identifier, name hash, `label`, `provenance` or `la
 reaches a value, and `forbidden` refuses a vocabulary that names one. `featureSchemaHash` is
 a sorted-names hash, so the artifact says which columns its numbers belong to.
 
-Three audits read the same table:
+Four audits read the same table:
 
 | Audit            | Question                                                  | Result here              |
 | ---------------- | --------------------------------------------------------- | ------------------------ |
 | `purity`         | Can a lookup on one feature value read the label off?     | no column is perfect     |
-| `recoverability` | Can one feature and one threshold beat chance, in-sample? | 0.64 raw / 0.64 balanced |
+| `recoverability` | Can one feature and one threshold beat chance, in-sample? | 0.67 raw / 0.50 balanced |
+| `separability`   | Does one feature beat chance on held-out groups?          | no; top five are 0.50    |
 | `forbidden`      | Does a feature name carry the answer?                     | no findings              |
 
 The matrix is a floor, not a result: the stump is fitted and scored on the same table, so
-0.64 is an upper bound on one threshold's power, not a claim about generalisation. It sits
-well below the 0.85 prior-weighted baseline, the purity table is clean, and the leak count is
-zero — which is what "no leakage" can mean before a held-out split exists. The one column
-that carries the signal (`site.numbers`) separates the corpus items that scale by a literal
-from the ones that do not; that is structure the generator left in the state, not the label
-copied into a feature.
+0.67 is the constant-majority raw accuracy, not a claimed signal. The purity table is clean
+and the leak count is zero.
+
+`separability` is the audit with a held-out split. It fits one feature and one threshold on
+the training groups and scores balanced accuracy on the groups it did not see, over ten folds
+keyed by `provenance.group`:
+
+```sh
+standin separability --corpus packages/joggle/testdata/single-path-corpus.jsonl
+# standin: separability folds 10 groups 39  ...  gate pass (limit 0.55)
+```
+
+The corpus generator writes the grouping key and the top-five report lands in
+`single-path-corpus.jsonl.manifest.json` beside the hash it was measured on. The command's
+exit code is the gate: any feature above 0.55 fails the pass and names the offending feature
+on stderr. The generator emits the same structural plan for all three families and changes
+only semantics that occupy the same source length, so no structural feature in the committed
+corpus separates at all -- every column scores 0.50 out of fold. The gate has a fixture test
+with a deliberately planted feature; a pass there would mean the gate, not the corpus, was
+the thing that was easy.

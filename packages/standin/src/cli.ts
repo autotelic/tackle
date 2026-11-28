@@ -11,8 +11,9 @@ import {
   type AnswerMap,
   type CorpusHead,
 } from "./evaluate.ts"
+import { SEPARABILITY_LIMIT } from "./leak.ts"
 import { MissLedger } from "./misses.ts"
-import { matrixOf } from "./matrix.ts"
+import { matrixOf, separabilityOf } from "./matrix.ts"
 
 const usage =
   "usage: standin misses --ledger <path> [--format text|json]\n" +
@@ -21,9 +22,11 @@ const usage =
   "       standin baseline --corpus <jsonl> --prior <share> --out <json>\n" +
   "       standin evaluate --corpus <jsonl> --head <manifest|none> --threshold <n> --out <json>\n" +
   "       standin matrix --corpus <jsonl> --out <json> [--prior <share>]\n" +
+  "       standin separability --corpus <jsonl> [--manifest <path>]\n" +
   "       baseline: the constant-majority predictor, prior-weighted and balanced\n" +
   "       evaluate: precision/recall at a threshold, with unlooked counted as neither\n" +
-  "       matrix: structural features over state only, with a purity and stump leak audit"
+  "       matrix: structural features over state only, with a purity and stump leak audit\n" +
+  "       separability: grouped out-of-fold stump scores, merged into the corpus manifest"
 
 const fail = (message: string): number => {
   process.stderr.write(message + "\n" + usage + "\n")
@@ -75,6 +78,110 @@ const stringOption = (value: unknown): string | undefined =>
 
 const numberOption = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isFinite(value) ? value : undefined
+
+/**
+ * The manifest a corpus already carries, or an empty object when there is none.
+ *
+ * An unreadable or non-object manifest is a refusal, not an empty start: merging
+ * the audit into a file we could not read would erase the generator's record.
+ */
+const readManifest = (path: string): Record<string, unknown> | number => {
+  let text: string
+  try {
+    text = readFileSync(path, "utf8")
+  } catch (error) {
+    if (isRecord(error) && error["code"] === "ENOENT") return {}
+    return fail(
+      "could not read the manifest at " +
+        path +
+        ": " +
+        (error instanceof Error ? error.message : String(error)),
+    )
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch (error) {
+    return fail(
+      "could not parse the manifest at " +
+        path +
+        ": " +
+        (error instanceof Error ? error.message : String(error)),
+    )
+  }
+  if (!isRecord(parsed)) return fail("the manifest at " + path + " is not an object")
+  return parsed
+}
+
+/**
+ * `standin separability` -- fit a grouped stump for every feature, and gate it.
+ *
+ * This is the pass that keeps the corpus honest before a head is trained: if one
+ * structural feature can beat chance on groups the fit did not see, the generator
+ * left the label in the shape. The report lands in the corpus's manifest beside
+ * the hash it was measured on, and the exit code is the gate.
+ */
+const separabilityCommand = (argv: ReadonlyArray<string>): number => {
+  let values: Record<string, unknown>
+  try {
+    const parsed = parseArgs({
+      args: [...argv],
+      allowPositionals: true,
+      options: {
+        corpus: { type: "string" },
+        manifest: { type: "string" },
+      },
+    })
+    values = parsed.values
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : String(error))
+  }
+
+  const corpusPath = stringOption(values["corpus"])
+  if (corpusPath === undefined) return fail("expected --corpus <jsonl>")
+  const manifestPath = stringOption(values["manifest"]) ?? corpusPath + ".manifest.json"
+
+  const text = readFile(corpusPath, "corpus")
+  if (typeof text === "number") return text
+  const corpus = loadCorpus(text)
+  const report = separabilityOf(corpus.items)
+  const manifest = readManifest(manifestPath)
+  if (typeof manifest === "number") return manifest
+
+  const top = report.top.map((row) => ({ feature: row.feature, balanced: row.balanced }))
+  const written = writeJson(manifestPath, {
+    ...manifest,
+    separability: { top, gate: report.gate },
+  })
+  if (written !== 0) return written
+
+  const offending = report.features.filter((row) => row.balanced > SEPARABILITY_LIMIT)
+  const summary = report.top.map((row) => row.feature + " " + row.balanced.toFixed(3)).join("  ")
+  write(
+    "standin: separability folds " +
+      String(report.folds) +
+      " groups " +
+      String(report.groups) +
+      "  " +
+      summary +
+      "  gate " +
+      report.gate +
+      " (limit " +
+      SEPARABILITY_LIMIT.toFixed(2) +
+      ")",
+  )
+  if (offending.length > 0) {
+    process.stderr.write(
+      "standin: separability gate failed: " +
+        offending.map((row) => row.feature + " " + row.balanced.toFixed(3)).join(", ") +
+        " > " +
+        SEPARABILITY_LIMIT.toFixed(2) +
+        "\n",
+    )
+    return 1
+  }
+  return 0
+}
 
 /**
  * `standin misses` — read a ledger and print it.
@@ -317,7 +424,8 @@ export const main = (argv: ReadonlyArray<string>): number => {
   if (command === "baseline") return baselineCommand(argv.slice(1))
   if (command === "evaluate") return evaluateCommand(argv.slice(1))
   if (command === "matrix") return matrixCommand(argv.slice(1))
-  return fail("expected one of `misses`, `baseline`, `evaluate`, or `matrix`")
+  if (command === "separability") return separabilityCommand(argv.slice(1))
+  return fail("expected one of `misses`, `baseline`, `evaluate`, `matrix`, or `separability`")
 }
 
 process.exitCode = main(process.argv.slice(2))

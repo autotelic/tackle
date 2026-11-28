@@ -1,13 +1,79 @@
 {
-  "corpusHash": "17492e76253d4ce0",
+  "corpusHash": "1b8f6ce76ec1e22a",
   "seed": 1,
-  "generatorVersion": "1",
+  "generatorVersion": "2",
   "predicateVersion": "1",
   "counts": {
-    "reimplements": 50,
-    "legitimate_local": 50,
-    "near_miss": 25
+    "reimplements": 40,
+    "legitimate_local": 80,
+    "near_miss": 40
+  },
+  "groups": {
+    "single-path/legitimate_local/formatted/0": 4,
+    "single-path/legitimate_local/formatted/1": 4,
+    "single-path/legitimate_local/formatted/2": 1,
+    "single-path/legitimate_local/formatted/3": 5,
+    "single-path/legitimate_local/scaled/0": 2,
+    "single-path/legitimate_local/scaled/2": 1,
+    "single-path/legitimate_local/scaled/3": 3,
+    "single-path/legitimate_local/template/0": 3,
+    "single-path/legitimate_local/template/1": 4,
+    "single-path/legitimate_local/template/2": 2,
+    "single-path/legitimate_local/template/3": 5,
+    "single-path/legitimate_local/two-part/1": 2,
+    "single-path/legitimate_local/two-part/3": 4,
+    "single-path/near_miss/formatted/0": 4,
+    "single-path/near_miss/formatted/1": 4,
+    "single-path/near_miss/formatted/2": 1,
+    "single-path/near_miss/formatted/3": 5,
+    "single-path/near_miss/scaled/0": 2,
+    "single-path/near_miss/scaled/2": 1,
+    "single-path/near_miss/scaled/3": 3,
+    "single-path/near_miss/template/0": 3,
+    "single-path/near_miss/template/1": 4,
+    "single-path/near_miss/template/2": 2,
+    "single-path/near_miss/template/3": 5,
+    "single-path/near_miss/two-part/1": 2,
+    "single-path/near_miss/two-part/3": 4,
+    "single-path/reimplements/formatted/0": 4,
+    "single-path/reimplements/formatted/1": 4,
+    "single-path/reimplements/formatted/2": 1,
+    "single-path/reimplements/formatted/3": 5,
+    "single-path/reimplements/scaled/0": 2,
+    "single-path/reimplements/scaled/2": 1,
+    "single-path/reimplements/scaled/3": 3,
+    "single-path/reimplements/template/0": 3,
+    "single-path/reimplements/template/1": 4,
+    "single-path/reimplements/template/2": 2,
+    "single-path/reimplements/template/3": 5,
+    "single-path/reimplements/two-part/1": 2,
+    "single-path/reimplements/two-part/3": 4
   },
   "predicateFailures": 0,
-  "duplicates": 0
+  "duplicates": 0,
+  "separability": {
+    "top": [
+      {
+        "feature": "atoms.count",
+        "balanced": 0.5
+      },
+      {
+        "feature": "atoms.helpers.count",
+        "balanced": 0.5
+      },
+      {
+        "feature": "atoms.helpers.max",
+        "balanced": 0.5
+      },
+      {
+        "feature": "atoms.refs.count",
+        "balanced": 0.5
+      },
+      {
+        "feature": "atoms.refs.max",
+        "balanced": 0.5
+      }
+    ],
+    "gate": "pass"
+  }
 }

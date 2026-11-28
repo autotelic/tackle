@@ -71,9 +71,9 @@ describe("the balanced corpus, weighted the way the ledger is", () => {
   test("the constant-majority predictor is 0.85 prior-weighted and 0.50 balanced", () => {
     const report = baseline({ corpus, prior: 0.85 })
 
-    // The corpus is 50/50, so the hash is the committed split's, not a subset.
-    expect(report.corpusHash).toBe("17492e76253d4ce0")
-    expect(report.support).toBe(100)
+    // The hash is the committed split's, not a subset.
+    expect(report.corpusHash).toBe("1b8f6ce76ec1e22a")
+    expect(report.support).toBe(120)
 
     // Two numbers, two names. A balanced corpus says 0.50; the ledger says 0.85.
     expect(report.priorWeightedAccuracy).toBeCloseTo(0.85)
@@ -81,11 +81,12 @@ describe("the balanced corpus, weighted the way the ledger is", () => {
 
     const majority = report.labels.find((row) => row.majority)
     expect(majority?.label).toBe("legitimate_local")
-    expect(majority?.support).toBe(50)
+    // `near_miss` is a legitimate-local recipe, so the rule labels are 40/80.
+    expect(majority?.support).toBe(80)
     expect(majority?.priorWeightedAccuracy).toBeCloseTo(0.85)
 
     const violation = report.labels.find((row) => row.label === "reimplements")
-    expect(violation?.support).toBe(50)
+    expect(violation?.support).toBe(40)
     expect(violation?.constantAccuracy).toBe(0)
     expect(violation?.priorWeightedAccuracy).toBe(0)
     // Every label's balanced share is 1/labels, the other number by name.
@@ -99,8 +100,8 @@ describe("the head that only learned the majority", () => {
     const report = reportFor(head)
 
     expect(labelRow(report, "reimplements")?.priorWeightedRecall).toBe(0)
-    expect(report.confusion.correct).toBe(50)
-    expect(report.confusion.wrong).toBe(50)
+    expect(report.confusion.correct).toBe(80)
+    expect(report.confusion.wrong).toBe(40)
     expect(report.confusion.abstained).toBe(0)
 
     const result = gate(report, manifest(report.corpusHash))
@@ -111,7 +112,7 @@ describe("the head that only learned the majority", () => {
 })
 
 describe("a fixture head with no model at all", () => {
-  test("answers 60 of 100 correctly, clears the violation baseline, and is promoted", () => {
+  test("answers 50 of 120 correctly, clears the violation baseline, and is promoted", () => {
     // The map is the head: every violation item, ten legitimate items, and a wrong
     // answer for the rest of the legitimate ones. Sixty labels are right; no model
     // and no probability are involved.
@@ -127,7 +128,7 @@ describe("a fixture head with no model at all", () => {
     }
     const report = reportFor(headFromAnswers(answers))
 
-    expect(report.confusion.correct).toBe(60)
+    expect(report.confusion.correct).toBe(50)
     expect(report.confusion.abstained).toBe(0)
     const recall = labelRow(report, "reimplements")?.priorWeightedRecall ?? 0
     const baselineRecall = labelRow(report.baseline, "reimplements")?.priorWeightedRecall ?? 0
@@ -146,10 +147,10 @@ describe("abstention is unlooked, not wrong", () => {
     const head: CorpusHead = () => undefined
     const report = reportFor(head)
 
-    expect(report.confusion.total).toBe(100)
+    expect(report.confusion.total).toBe(120)
     expect(report.confusion.correct).toBe(0)
     expect(report.confusion.wrong).toBe(0)
-    expect(report.confusion.abstained).toBe(100)
+    expect(report.confusion.abstained).toBe(120)
     expect(report.confusion.judged).toBe(0)
     expect(report.confusion.correct + report.confusion.wrong + report.confusion.abstained).toBe(
       report.confusion.total,
@@ -167,7 +168,7 @@ describe("abstention is unlooked, not wrong", () => {
     const report = reportFor(undefined)
     expect(report.head.present).toBe(false)
     expect(report.note).toBe("no head: every item is unlooked")
-    expect(report.confusion.abstained).toBe(100)
+    expect(report.confusion.abstained).toBe(120)
   })
 })
 
