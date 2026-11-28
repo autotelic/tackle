@@ -14,6 +14,8 @@ import {
 import { SEPARABILITY_LIMIT } from "./leak.ts"
 import { MissLedger } from "./misses.ts"
 import { matrixOf, separabilityOf } from "./matrix.ts"
+import { loadNatural, naturalAudit } from "./natural.ts"
+import { pilotOf, renderPilot } from "./pilot.ts"
 
 const usage =
   "usage: standin misses --ledger <path> [--format text|json]\n" +
@@ -23,10 +25,12 @@ const usage =
   "       standin evaluate --corpus <jsonl> --head <manifest|none> --threshold <n> --out <json>\n" +
   "       standin matrix --corpus <jsonl> --out <json> [--prior <share>]\n" +
   "       standin separability --corpus <jsonl>\n" +
+  "       standin pilot --labelled <jsonl> --out <json> [--rule <id>] [--class <name>]\n" +
   "       baseline: the constant-majority predictor, prior-weighted and balanced\n" +
   "       evaluate: precision/recall at a threshold, with unlooked counted as neither\n" +
   "       matrix: structural features over state only, with a purity and stump leak audit\n" +
-  "       separability: grouped out-of-fold stump scores; the matrix artifact holds them"
+  "       separability: grouped out-of-fold stump scores; the matrix artifact holds them\n" +
+  "       pilot: leave-one-repo-out prior/stump/linear on a teacher-labelled JSONL, never a promotion"
 
 const fail = (message: string): number => {
   process.stderr.write(message + "\n" + usage + "\n")
@@ -381,6 +385,62 @@ const matrixCommand = (argv: ReadonlyArray<string>): number => {
   return 0
 }
 
+/**
+ * `standin pilot` -- the first head's leave-one-repository-out measurement.
+ *
+ * Reads the teacher-labelled JSONL, audits the table with the matrix's own leak checks,
+ * fits the three arms per fold, and writes the receipt. The command never promotes: the
+ * verdict is a pilot's, and the support test is printed beside it so a passing signal
+ * cannot be read as a scoring set.
+ */
+const pilotCommand = (argv: ReadonlyArray<string>): number => {
+  let values: Record<string, unknown>
+  try {
+    const parsed = parseArgs({
+      args: [...argv],
+      allowPositionals: true,
+      options: {
+        labelled: { type: "string" },
+        out: { type: "string" },
+        rule: { type: "string" },
+        class: { type: "string" },
+      },
+    })
+    values = parsed.values
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : String(error))
+  }
+
+  const labelledPath = stringOption(values["labelled"])
+  if (labelledPath === undefined) return fail("expected --labelled <jsonl>")
+  const out = stringOption(values["out"])
+  if (out === undefined) return fail("expected --out <json>")
+
+  const text = readFile(labelledPath, "labelled set")
+  if (typeof text === "number") return text
+  const set = loadNatural(text)
+  const audit = naturalAudit(set)
+  const report = pilotOf({
+    table: set.table,
+    groups: set.items.map((item) => item.repo),
+    corpus: {
+      path: labelledPath,
+      corpusHash: set.corpusHash,
+      rows: set.rows,
+      labelable: set.items.length,
+      excluded: set.excluded,
+    },
+    leak: audit,
+    rule: stringOption(values["rule"]) ?? "joggle/reversal",
+    klass: stringOption(values["class"]) ?? "groups",
+  })
+
+  const written = writeJson(out, report)
+  if (written !== 0) return written
+  write(renderPilot(report))
+  return 0
+}
+
 /** Dispatch one command. The `misses` contract does not move. */
 export const main = (argv: ReadonlyArray<string>): number => {
   const command = argv[0]
@@ -389,7 +449,10 @@ export const main = (argv: ReadonlyArray<string>): number => {
   if (command === "evaluate") return evaluateCommand(argv.slice(1))
   if (command === "matrix") return matrixCommand(argv.slice(1))
   if (command === "separability") return separabilityCommand(argv.slice(1))
-  return fail("expected one of `misses`, `baseline`, `evaluate`, `matrix`, or `separability`")
+  if (command === "pilot") return pilotCommand(argv.slice(1))
+  return fail(
+    "expected one of `misses`, `baseline`, `evaluate`, `matrix`, `separability`, or `pilot`",
+  )
 }
 
 process.exitCode = main(process.argv.slice(2))

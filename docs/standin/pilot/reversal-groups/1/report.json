@@ -1,0 +1,851 @@
+{
+  "kind": "standin/pilot",
+  "rule": "joggle/reversal",
+  "class": "groups",
+  "corpus": {
+    "path": "docs/standin/labelled/reversal-groups/2/labelled.jsonl",
+    "corpusHash": "3c3709acaef2f29b",
+    "rows": 199,
+    "labelable": 178,
+    "excluded": [
+      {
+        "label": "already_named",
+        "support": 21
+      }
+    ]
+  },
+  "majorityLabel": "one_thing",
+  "minorityLabel": "unrelated",
+  "training": {
+    "fold": "leave-one-repository-out",
+    "standardisation": "training folds",
+    "epochs": 500,
+    "learningRate": 0.5,
+    "l2": 0.01
+  },
+  "leak": {
+    "kind": "standin/natural-audit",
+    "corpusHash": "3c3709acaef2f29b",
+    "featureSchemaHash": "1d754c2d9620bc9c",
+    "shape": [
+      178,
+      62
+    ],
+    "rows": 199,
+    "labelable": 178,
+    "excluded": [
+      {
+        "label": "already_named",
+        "support": 21
+      }
+    ],
+    "balance": {
+      "support": 178,
+      "labels": [
+        {
+          "label": "one_thing",
+          "support": 120,
+          "share": 0.674157303371
+        },
+        {
+          "label": "unrelated",
+          "support": 58,
+          "share": 0.325842696629
+        }
+      ]
+    },
+    "nan": 0,
+    "purity": [
+      {
+        "feature": "atoms.count",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "atoms.helpers.count",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "atoms.helpers.max",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "atoms.refs.count",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "atoms.refs.max",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "site.count",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "site.chars.bucket",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "site.lines.bucket",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "site.depth.max",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "site.depth.mean",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "site.arity.max",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "site.arity.mean",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "site.arity.0",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "site.arity.1",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "site.arity.2",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "site.arity.3plus",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "site.calls",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "site.members",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "site.conditionals",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "site.loops",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "site.functions",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "site.identifiers",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "site.keywords",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "site.numbers",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "site.strings",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "site.templates",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "site.operators",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "site.ident.camel",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "site.ident.snake",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "site.ident.single",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "site.ident.pascal",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "site.ident.other",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "site.has.call",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "site.has.member",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "site.has.conditional",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "site.has.loop",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "helper.chars.bucket.max",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "helper.lines.bucket.max",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "helper.depth.max",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "helper.depth.mean",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "helper.arity.max",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "helper.arity.0",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "helper.arity.1",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "helper.arity.2",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "helper.arity.3plus",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "helper.calls",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "helper.members",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "helper.conditionals",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "helper.loops",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "helper.functions",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "helper.identifiers",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "helper.numbers",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "helper.strings",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "helper.ident.camel",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "helper.ident.snake",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "helper.ident.single",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "helper.ident.pascal",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "helper.ident.other",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "helper.has.call",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "helper.has.member",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "helper.has.conditional",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "helper.has.loop",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      }
+    ],
+    "leaks": 0,
+    "forbidden": [],
+    "recoverability": {
+      "feature": null,
+      "threshold": null,
+      "accuracy": 0.674157303371,
+      "balanced": 0.5,
+      "correct": 120
+    },
+    "diversity": {
+      "varying": 0,
+      "constant": 62,
+      "share": 0,
+      "gate": "fail"
+    }
+  },
+  "folds": [
+    {
+      "repo": "drizzle-orm",
+      "support": 5,
+      "labels": [
+        {
+          "label": "one_thing",
+          "support": 3
+        },
+        {
+          "label": "unrelated",
+          "support": 2
+        }
+      ],
+      "status": "scored",
+      "reason": null,
+      "arms": {
+        "prior": {
+          "support": 5,
+          "answered": 5,
+          "coverage": 1,
+          "accuracy": 0.6,
+          "macroRecall": 0.5,
+          "minoritySupport": 2,
+          "minorityRecall": 0
+        },
+        "stump": {
+          "support": 5,
+          "answered": 5,
+          "coverage": 1,
+          "accuracy": 0.6,
+          "macroRecall": 0.5,
+          "minoritySupport": 2,
+          "minorityRecall": 0
+        },
+        "linear": {
+          "support": 5,
+          "answered": 5,
+          "coverage": 1,
+          "accuracy": 0.6,
+          "macroRecall": 0.5,
+          "minoritySupport": 2,
+          "minorityRecall": 0
+        }
+      }
+    },
+    {
+      "repo": "mikro-orm",
+      "support": 8,
+      "labels": [
+        {
+          "label": "unrelated",
+          "support": 8
+        }
+      ],
+      "status": "insufficient_data",
+      "reason": "repo mikro-orm is missing label(s) one_thing",
+      "arms": {
+        "prior": {
+          "support": 8,
+          "answered": 8,
+          "coverage": 1,
+          "accuracy": 0,
+          "macroRecall": 0,
+          "minoritySupport": 8,
+          "minorityRecall": 0
+        },
+        "stump": {
+          "support": 8,
+          "answered": 8,
+          "coverage": 1,
+          "accuracy": 0,
+          "macroRecall": 0,
+          "minoritySupport": 8,
+          "minorityRecall": 0
+        },
+        "linear": {
+          "support": 8,
+          "answered": 8,
+          "coverage": 1,
+          "accuracy": 0,
+          "macroRecall": 0,
+          "minoritySupport": 8,
+          "minorityRecall": 0
+        }
+      }
+    },
+    {
+      "repo": "shakti-v2",
+      "support": 135,
+      "labels": [
+        {
+          "label": "one_thing",
+          "support": 92
+        },
+        {
+          "label": "unrelated",
+          "support": 43
+        }
+      ],
+      "status": "scored",
+      "reason": null,
+      "arms": {
+        "prior": {
+          "support": 135,
+          "answered": 135,
+          "coverage": 1,
+          "accuracy": 0.681481481481,
+          "macroRecall": 0.5,
+          "minoritySupport": 43,
+          "minorityRecall": 0
+        },
+        "stump": {
+          "support": 135,
+          "answered": 135,
+          "coverage": 1,
+          "accuracy": 0.681481481481,
+          "macroRecall": 0.5,
+          "minoritySupport": 43,
+          "minorityRecall": 0
+        },
+        "linear": {
+          "support": 135,
+          "answered": 135,
+          "coverage": 1,
+          "accuracy": 0.681481481481,
+          "macroRecall": 0.5,
+          "minoritySupport": 43,
+          "minorityRecall": 0
+        }
+      }
+    },
+    {
+      "repo": "tackle",
+      "support": 19,
+      "labels": [
+        {
+          "label": "one_thing",
+          "support": 19
+        }
+      ],
+      "status": "insufficient_data",
+      "reason": "repo tackle is missing label(s) unrelated",
+      "arms": {
+        "prior": {
+          "support": 19,
+          "answered": 19,
+          "coverage": 1,
+          "accuracy": 1,
+          "macroRecall": 1,
+          "minoritySupport": 0,
+          "minorityRecall": null
+        },
+        "stump": {
+          "support": 19,
+          "answered": 19,
+          "coverage": 1,
+          "accuracy": 1,
+          "macroRecall": 1,
+          "minoritySupport": 0,
+          "minorityRecall": null
+        },
+        "linear": {
+          "support": 19,
+          "answered": 19,
+          "coverage": 1,
+          "accuracy": 1,
+          "macroRecall": 1,
+          "minoritySupport": 0,
+          "minorityRecall": null
+        }
+      }
+    },
+    {
+      "repo": "trpc",
+      "support": 2,
+      "labels": [
+        {
+          "label": "one_thing",
+          "support": 1
+        },
+        {
+          "label": "unrelated",
+          "support": 1
+        }
+      ],
+      "status": "scored",
+      "reason": null,
+      "arms": {
+        "prior": {
+          "support": 2,
+          "answered": 2,
+          "coverage": 1,
+          "accuracy": 0.5,
+          "macroRecall": 0.5,
+          "minoritySupport": 1,
+          "minorityRecall": 0
+        },
+        "stump": {
+          "support": 2,
+          "answered": 2,
+          "coverage": 1,
+          "accuracy": 0.5,
+          "macroRecall": 0.5,
+          "minoritySupport": 1,
+          "minorityRecall": 0
+        },
+        "linear": {
+          "support": 2,
+          "answered": 2,
+          "coverage": 1,
+          "accuracy": 0.5,
+          "macroRecall": 0.5,
+          "minoritySupport": 1,
+          "minorityRecall": 0
+        }
+      }
+    },
+    {
+      "repo": "typeorm",
+      "support": 6,
+      "labels": [
+        {
+          "label": "one_thing",
+          "support": 3
+        },
+        {
+          "label": "unrelated",
+          "support": 3
+        }
+      ],
+      "status": "scored",
+      "reason": null,
+      "arms": {
+        "prior": {
+          "support": 6,
+          "answered": 6,
+          "coverage": 1,
+          "accuracy": 0.5,
+          "macroRecall": 0.5,
+          "minoritySupport": 3,
+          "minorityRecall": 0
+        },
+        "stump": {
+          "support": 6,
+          "answered": 6,
+          "coverage": 1,
+          "accuracy": 0.5,
+          "macroRecall": 0.5,
+          "minoritySupport": 3,
+          "minorityRecall": 0
+        },
+        "linear": {
+          "support": 6,
+          "answered": 6,
+          "coverage": 1,
+          "accuracy": 0.5,
+          "macroRecall": 0.5,
+          "minoritySupport": 3,
+          "minorityRecall": 0
+        }
+      }
+    },
+    {
+      "repo": "zod",
+      "support": 3,
+      "labels": [
+        {
+          "label": "one_thing",
+          "support": 2
+        },
+        {
+          "label": "unrelated",
+          "support": 1
+        }
+      ],
+      "status": "scored",
+      "reason": null,
+      "arms": {
+        "prior": {
+          "support": 3,
+          "answered": 3,
+          "coverage": 1,
+          "accuracy": 0.666666666667,
+          "macroRecall": 0.5,
+          "minoritySupport": 1,
+          "minorityRecall": 0
+        },
+        "stump": {
+          "support": 3,
+          "answered": 3,
+          "coverage": 1,
+          "accuracy": 0.666666666667,
+          "macroRecall": 0.5,
+          "minoritySupport": 1,
+          "minorityRecall": 0
+        },
+        "linear": {
+          "support": 3,
+          "answered": 3,
+          "coverage": 1,
+          "accuracy": 0.666666666667,
+          "macroRecall": 0.5,
+          "minoritySupport": 1,
+          "minorityRecall": 0
+        }
+      }
+    }
+  ],
+  "pooled": {
+    "support": 178,
+    "folds": 7,
+    "scoredFolds": 5,
+    "prior": {
+      "support": 178,
+      "answered": 178,
+      "coverage": 1,
+      "accuracy": 0.674157303371,
+      "macroRecall": 0.5,
+      "minoritySupport": 58,
+      "minorityRecall": 0
+    },
+    "stump": {
+      "support": 178,
+      "answered": 178,
+      "coverage": 1,
+      "accuracy": 0.674157303371,
+      "macroRecall": 0.5,
+      "minoritySupport": 58,
+      "minorityRecall": 0
+    },
+    "linear": {
+      "support": 178,
+      "answered": 178,
+      "coverage": 1,
+      "accuracy": 0.674157303371,
+      "macroRecall": 0.5,
+      "minoritySupport": 58,
+      "minorityRecall": 0
+    },
+    "delta": {
+      "stump": 0,
+      "linear": 0
+    }
+  },
+  "verdict": {
+    "verdict": "pilot_no_signal",
+    "promote": false,
+    "clearedGate": null,
+    "signal": {
+      "passes": false,
+      "margin": 0,
+      "marginFloor": 0.05,
+      "minorityRecall": 0,
+      "minorityFloor": 0.7,
+      "coverageFloor": 0.7,
+      "collapsedFolds": [
+        "drizzle-orm",
+        "shakti-v2",
+        "trpc",
+        "typeorm",
+        "zod"
+      ],
+      "failures": [
+        "linear macro recall 0.5000 does not beat the prior 0.5000 by 0.05",
+        "linear recall on unrelated 0.0000 < 0.70",
+        "fold drizzle-orm does not beat the prior (linear 0.5000 <= prior 0.5000)",
+        "fold shakti-v2 does not beat the prior (linear 0.5000 <= prior 0.5000)",
+        "fold trpc does not beat the prior (linear 0.5000 <= prior 0.5000)",
+        "fold typeorm does not beat the prior (linear 0.5000 <= prior 0.5000)",
+        "fold zod does not beat the prior (linear 0.5000 <= prior 0.5000)"
+      ]
+    },
+    "support": {
+      "sufficient": false,
+      "reasons": [
+        "label one_thing has 3 items in drizzle-orm (< 5)",
+        "repo mikro-orm has no label one_thing",
+        "label one_thing has 1 items in trpc (< 5)",
+        "label one_thing has 3 items in typeorm (< 5)",
+        "label one_thing has 2 items in zod (< 5)",
+        "label unrelated has 2 items in drizzle-orm (< 5)",
+        "repo tackle has no label unrelated",
+        "label unrelated has 1 items in trpc (< 5)",
+        "label unrelated has 3 items in typeorm (< 5)",
+        "label unrelated has 1 items in zod (< 5)"
+      ],
+      "repos": 7,
+      "pooledPerLabel": 58,
+      "perRepoPerLabel": 0,
+      "reposWithBothLabels": 1
+    },
+    "reasons": [
+      "the prior is not beaten on pooled macro recall, so there is no signal to spend support on",
+      "support also fails on repository coverage: only 1 repo(s) carry both labels with at least 5 each (< 5)"
+    ]
+  },
+  "caveats": [
+    "shakti-v2 supplies most of the rows (135 of 178, 75.8%), so leaving it out trains every arm on a different corpus from the one it scores",
+    "only 1 repo(s) carry both labels with at least 5 each; the pre-registration asks for 5, so this is a pilot and never a promotion",
+    "the label is the teacher's answer, so these numbers measure fidelity to the teacher, not correctness",
+    "62 of 62 feature columns are constant on this state shape, so the linear arm can only reproduce the prior"
+  ]
+}
