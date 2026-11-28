@@ -123,6 +123,33 @@ items, fewer than five groups, or an interval too wide to resolve five points is
 abstaining at the threshold still joins the unlooked bucket in `evaluate`, but the primary
 metric counts it as a miss.
 
+## Gate A, Gate B, and the receipt
+
+The v2 pre-registration (`docs/standin/preregistration/v2.json`) splits promotion into two
+claims, and `scripts/promote.mjs --gate A|B` checks one at a time.
+
+**Gate A (fidelity)** claims the head _reproduces the teacher_ on natural,
+repository-grouped questions. `classifyFidelity` scores macro recall against the teacher
+with unanswered items counted wrong, minority recall (recall on the teacher's non-majority
+answers, the number a constant head cannot buy), and coverage, with the always-majority
+prior printed in its own row beside the head; `noulFidelity` scores sign agreement at the
+rule threshold and mean absolute difference from the teacher's probability, scoring
+abstentions at the teacher's base rate and charging them to coverage. Both refuse under the
+pre-registration's thin-sample rules (fewer than five repositories, fewer than thirty pooled
+items on a label, fewer than five items of a label in a repository), and both refuse to
+compare two sides whose repositories do not match.
+
+**Gate B (correctness)** would claim the head is _better than the teacher_ -- right where
+the teacher may be wrong. That needs human review or sandbox execution, and neither exists
+here, so `--gate B` refuses with `no human or execution labels present` and exits non-zero.
+
+**`promoted` alone is an incomplete claim.** A promotion receipt always carries
+`clearedGate: "A-fidelity" | "B-correctness" | "none"`, because "the head agrees with the
+teacher" and "the head is right" are different sentences, and a reader who sees only
+`promoted` cannot tell which one was checked. A margin over the prior -- the metric block
+below, still what `--gate A` reads when the verification names no teacher -- clears neither
+gate, and its receipt says so: `none`.
+
 ## Structural features, and the leak audit
 
 Before any head is trained there is one number worth having: what a purely structural
