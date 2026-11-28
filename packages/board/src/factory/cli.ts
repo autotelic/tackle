@@ -35,6 +35,7 @@ import {
   type Notify,
   type Workstream,
 } from "./store.ts"
+import { attentionText, sendSession } from "./notify.ts"
 import { deliverReport, fingerprintOf, ReportKind, writeReport, type Report } from "./report.ts"
 import { answerDesk, listDesk, raiseDesk, readAnswer, withdrawDesk, type DeskItem } from "./desk.ts"
 import {
@@ -78,6 +79,7 @@ const usage = [
   "  factory gates --id <id> --file <gates.json>",
   "  factory notify --id <id> --session <session> [--outcomes done,blocked,gate,failed]",
   "  factory notify --id <id> --clear",
+  "  factory attention --id <id> [--session <session>] [--once] [--interval <ms>] [--max-interval <ms>]",
   "  factory conventions --id <id> [--path AGENTS.md]",
   "  factory retire --id <id> [--close-pr]",
   "  factory daemon start --worker <command> [--interval <ms>]",
@@ -817,6 +819,86 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     })
     console.log("factory: " + record.id + " conventions " + path + " @ " + sha.slice(0, 12))
     return
+  }
+
+  if (command === "attention") {
+    const parsed = parseArgs({
+      args: argv.slice(1),
+      options: {
+        id: { type: "string" },
+        session: { type: "string" },
+        once: { type: "boolean", default: false },
+        interval: { type: "string" },
+        "max-interval": { type: "string" },
+      },
+      allowPositionals: false,
+    })
+    if (parsed.values.id === undefined) return fail("attention needs --id")
+    const record = await readWorkstream({ id: parsed.values.id })
+    if (record === undefined) return fail("WorkstreamNotFound")
+    const session = parsed.values.session ?? record.notify?.session
+    if (session === undefined)
+      return fail("attention needs --session or a workstream notify target")
+    const number = (
+      value: string | undefined,
+      fallback: number,
+      label: string,
+    ): number | string => {
+      if (value === undefined) return fallback
+      const parsedValue = Number(value)
+      return Number.isFinite(parsedValue) && parsedValue > 0
+        ? parsedValue
+        : label + " must be a positive number"
+    }
+    const initial = number(parsed.values.interval, 60_000, "--interval")
+    if (typeof initial === "string") return fail(initial)
+    const maximum = number(parsed.values["max-interval"], 1_800_000, "--max-interval")
+    if (typeof maximum === "string") return fail(maximum)
+    if (initial > maximum) return fail("--interval must not exceed --max-interval")
+
+    const sendAttention = async (): Promise<boolean> => {
+      const served = await servedStatus()
+      const row = served.rows.find((entry) => entry.record.id === record.id)
+      if (row === undefined) {
+        console.log("factory: " + record.id + " attention stopped: workstream not found")
+        return false
+      }
+      const answer = sendSession({
+        session,
+        text: attentionText({
+          id: row.record.id,
+          phase: row.record.phase,
+          runningPass: row.truth.running?.pass ?? null,
+          pendingEvents: row.truth.pendingEvents,
+          nextEvent: row.truth.nextEvent?.id ?? null,
+          desk: row.truth.openDesk?.id ?? null,
+          held: row.truth.held?.reason ?? null,
+          checkpoint: row.record.checkpoint.sha ?? null,
+          commit: row.record.head ?? null,
+          lastPass: row.truth.lastReceipt?.pass ?? null,
+        }),
+      })
+      console.log(
+        "factory: " +
+          record.id +
+          " attention " +
+          (answer.sent ? "sent" : "not sent: " + (answer.detail ?? "unknown")),
+      )
+      return row.record.phase !== "done"
+    }
+
+    let interval = initial
+    let alive = await sendAttention()
+    if (parsed.values.once || !alive) return
+    for (;;) {
+      const waited = await waitForAttention({
+        seconds: Math.ceil(interval / 1000),
+        id: record.id,
+      })
+      alive = await sendAttention()
+      if (!alive) return
+      interval = waited.changed ? initial : Math.min(interval * 2, maximum)
+    }
   }
 
   if (command === "notify") {

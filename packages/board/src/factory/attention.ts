@@ -117,6 +117,8 @@ export const maxWaitIntervalMs = 1_800_000
 export interface WaitInput {
   /** How long the whole wait may last. A wait is bounded; it is not a daemon. */
   readonly seconds: number
+  /** One workstream to watch; absent means every workstream and every desk item. */
+  readonly id?: string | undefined
   readonly home?: string | undefined
   /** Milliseconds since epoch; injected so a test can advance time without sleeping. */
   readonly now?: (() => number) | undefined
@@ -186,6 +188,15 @@ const watchHome = (home: string, notify: () => void): (() => void) => {
 export const waitForAttention = async (input: WaitInput): Promise<WaitResult> => {
   const home = input.home ?? factoryHome()
   const now = input.now ?? Date.now
+  // A pump for one workstream must not wake for another one's receipt. The watch is still
+  // directory-wide, but the read is narrowed before it becomes attention.
+  const only = (status: Status): Status =>
+    input.id === undefined
+      ? status
+      : {
+          rows: status.rows.filter((row) => row.record.id === input.id),
+          desk: status.desk.filter((item) => item.workstream === input.id),
+        }
   const sleep = input.sleep ?? sleepFor
   const started = now()
   const deadline = started + input.seconds * 1000
@@ -222,7 +233,7 @@ export const waitForAttention = async (input: WaitInput): Promise<WaitResult> =>
     })
 
   try {
-    let status = await servedStatus({ home, now: now() })
+    let status = only(await servedStatus({ home, now: now() }))
     let attention = attentionOf(status)
     let polls = 1
     for (;;) {
@@ -236,7 +247,7 @@ export const waitForAttention = async (input: WaitInput): Promise<WaitResult> =>
         intervals.push(interval)
         if (await pause(interval)) step += 1
       }
-      status = await servedStatus({ home, now: now() })
+      status = only(await servedStatus({ home, now: now() }))
       const current = attentionOf(status)
       polls += 1
       if (current !== attention)

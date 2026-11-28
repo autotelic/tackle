@@ -114,7 +114,7 @@ const SEND_TIMEOUT_MS = 15_000
  * Synchronous and bounded on purpose: the receipt has to say whether the chief was told, and a
  * detached send would leave that field guessing. A failed send is delivery detail.
  */
-const send = (input: {
+export const sendSession = (input: {
   readonly session: string
   readonly text: string
 }): { readonly sent: boolean; readonly detail?: string } => {
@@ -136,6 +136,39 @@ const send = (input: {
     return { sent: false, detail: String(cause) }
   }
 }
+
+/** The truth fields a heartbeat carries, in the shape the chief already reads. */
+export interface AttentionFields {
+  readonly id: string
+  readonly phase: string
+  readonly runningPass: number | null
+  readonly pendingEvents: number
+  readonly nextEvent: string | null
+  readonly desk: string | null
+  readonly held: string | null
+  readonly checkpoint: string | null
+  readonly commit: string | null
+  readonly lastPass: number | null
+}
+
+/**
+ * One status line for the chief. Unlike a pass notice, this is the pump's heartbeat: it says
+ * what the workstream looks like now, including the case where nothing moved.
+ */
+export const attentionText = (input: AttentionFields): string =>
+  [
+    "factory " + input.id + " attention",
+    "phase " + input.phase,
+    "running " + (input.runningPass === null ? "none" : "pass #" + input.runningPass),
+    "pending " + input.pendingEvents,
+    "next " + (input.nextEvent ?? "none"),
+    "desk " + (input.desk ?? "none"),
+    "held " + (input.held ?? "none"),
+    "checkpoint " + (input.checkpoint === null ? "none" : input.checkpoint.slice(0, 8)),
+    "commit " + (input.commit === null ? "none" : input.commit.slice(0, 8)),
+    "last " + (input.lastPass === null ? "none" : "pass #" + input.lastPass),
+    "next: factory status --json",
+  ].join(" · ")
 
 /**
  * Tell the workstream's session how its pass ended.
@@ -162,7 +195,7 @@ export const notifyPass = async (input: {
   const desk = newestDesk(
     (await listDesk({ home: input.home })).filter((item) => item.workstream === receipt.workstream),
   )
-  const answer = send({
+  const answer = sendSession({
     session: notify.session,
     text: noticeText({
       workstream: receipt.workstream,

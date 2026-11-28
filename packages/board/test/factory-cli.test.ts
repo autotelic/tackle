@@ -138,6 +138,45 @@ test("retire turns a workstream off without deleting its record", () => {
   }
 })
 
+test("attention sends one factory-side status with --once", () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-attention-"))
+  try {
+    const home = join(root, "home")
+    mkdirSync(join(home, "workstreams"), { recursive: true })
+    const file = join(home, "workstreams", record.id + ".json")
+    writeFileSync(
+      file,
+      JSON.stringify(
+        { ...record, notify: { session: "chief", outcomes: ["done", "blocked"] } },
+        null,
+        2,
+      ) + "\n",
+    )
+    const log = join(root, "intercom.log")
+    const intercom = join(root, "intercom.mjs")
+    writeFileSync(
+      intercom,
+      [
+        'import { appendFileSync } from "node:fs"',
+        "appendFileSync(" + JSON.stringify(log) + ', process.argv.slice(2).join(" ") + "\\n")',
+      ].join("\n"),
+    )
+    const output = execFileSync(
+      process.execPath,
+      ["--conditions=development", cli, "attention", "--id", record.id, "--once"],
+      {
+        encoding: "utf8",
+        env: { ...process.env, FACTORY_HOME: home, PI_INTERCOM_CLI: intercom },
+      },
+    )
+    expect(output).toContain("attention sent")
+    expect(readFileSync(log, "utf8")).toContain("send --to chief")
+    expect(readFileSync(log, "utf8")).toContain("factory permissions-1862 attention")
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test("notify installs and clears the return edge on an adopted workstream", () => {
   const root = mkdtempSync(join(tmpdir(), "factory-notify-"))
   try {
