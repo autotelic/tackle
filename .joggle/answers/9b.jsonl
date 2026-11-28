@@ -23,6 +23,8 @@
 9b45739a156c8ca6	{"confidence":0.73,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0.14,"must_be_current":0.04,"not_a_projection":0.82}}
 9b4645ccfde6c5e7	{"confidence":0.94,"kind":"Classify","label":"not_an_invariant","probabilities":{"detect_only":0.02,"not_an_invariant":0.96,"repair_path":0.02}}
 9b48263003bf2f62	{"confidence":0.67,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.78,"not_a_derivation":0.21,"reimplements":0.01}}
+9b487ee1e7ab49ba	{"consistency":1,"kind":"Probability","probability":0.06666666666666667}
+9b48fda8347eac55	{"consistency":1,"kind":"Probability","probability":0.023333333333333334}
 9b4bf08ac56dede0	{"confidence":0.2,"kind":"Classify","label":"must_be_current","probabilities":{"allowed":0.26,"must_be_current":0.47,"not_a_projection":0.27}}
 9b4d93833d4ca0c4	{"confidence":0.91,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.94,"not_a_derivation":0.05,"reimplements":0.01}}
 9b557c3146b2f76a	{"consistency":1,"kind":"Probability","probability":0.8166666666666668}
@@ -30,7 +32,9 @@
 9b59e7238558f949	{"confidence":0.28,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.52,"not_a_derivation":0.46,"reimplements":0.02}}
 9b5fb32e06a04eb9	{"confidence":0.5,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.67,"not_a_derivation":0.31,"reimplements":0.02}}
 9b60b5b50e2573fb	{"confidence":0.97,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.98,"stale_reference":0,"wrong_behavior":0.01,"wrong_contract":0.01}}
+9b631c5ae6277929	{"confidence":0.82,"kind":"Classify","label":"Build the object in separate statements and add the property only when present","probabilities":{"Build the object in separate statements and add the property only when present":0.91,"Document the contract with @param/@returns so the jsdoc rules can enforce it":0.09}}
 9b6337cacc2b5350	{"confidence":0.56,"kind":"Classify","label":"no_concept","probabilities":{"choice":0.05,"no_concept":0.71,"noul":0.24}}
+9b675cf7e8600c65	{"consistency":1,"kind":"Probability","probability":0.7633333333333333}
 9b6efaacd6ba4718	{"confidence":0.62,"kind":"Classify","label":"one_concept","probabilities":{"already_named":0.18,"coincidental":0.07,"one_concept":0.75}}
 9b7718dc8b574d00	{"confidence":0.52,"kind":"Classify","label":"independent","probabilities":{"appropriate":0.31,"independent":0.68,"meaning_switched":0.01}}
 9b7794bd42668ddf	{"consistency":1,"kind":"Probability","probability":0.5122222222222222}
@@ -62,6 +66,7 @@
 9bd461f56bf3af07	{"confidence":0.25,"kind":"Classify","label":"meaning","probabilities":{"meaning":0.5,"unclear":0.01,"value":0.49}}
 9bd4ecd0eff1fcbc	{"confidence":0.6,"kind":"Classify","label":"repair_path","probabilities":{"detect_only":0.05,"not_an_invariant":0.22,"repair_path":0.73}}
 9bd69818bdd60e76	{"confidence":0.88,"kind":"Classify","label":"neither","probabilities":{"fact":0.06,"neither":0.92,"recomputation":0.02}}
+9bdc3d09fd8f3f6e	{"confidence":1,"kind":"Classify","label":"Return Either<T, TaggedReason> with a Schema.TaggedError reason for why the value is absent; absence here is a failure that has a why, and Option<T> hides why the value is absent","probabilities":{"Return Either<T, TaggedReason> with a Schema.TaggedError reason for why the value is absent; absence here is a failure that has a why, and Option<T> hides why the value is absent":1,"Take the instant as a parameter (or use a fixed epoch for pure conversions)":0}}
 9bdd38619c4ab901	{"confidence":0.61,"kind":"Classify","label":"neither","probabilities":{"deviation":0.01,"neither":0.74,"state":0.25}}
 9bdf61764e578fb4	{"consistency":0.6666666666666666,"kind":"Probability","probability":0.5166666666666667}
 9be2e7a34d65ccb9	{"confidence":0.79,"kind":"Classify","label":"collapse","probabilities":{"collapse":0.86,"keep_variants":0.11,"no_issue":0.03}}

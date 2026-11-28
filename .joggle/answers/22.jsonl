@@ -7,6 +7,7 @@
 221fd688baf03605	{"consistency":1,"kind":"Probability","probability":0.41444444444444445}
 221ff1592db761b6	{"confidence":0.99,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.99,"stale_reference":0,"wrong_behavior":0.01,"wrong_contract":0}}
 2220fdc0413d3846	{"confidence":0.98,"kind":"Classify","label":"orchestration","probabilities":{"domain_logic":0.02,"infrastructure":0,"input_adaptation":0,"mechanical":0,"not_applicable":0,"orchestration":0.98,"rendering":0,"request_validation":0,"transport_concern":0}}
+2223f3f710afe791	{"consistency":1,"kind":"Probability","probability":0.04}
 222dfa510ac4c6b0	{"confidence":0.73,"kind":"Classify","label":"library_core","probabilities":{"domain_core":0.08,"infrastructure":0.03,"library_core":0.77,"not_applicable":0,"rendering_edge":0,"transport_edge":0,"utilities":0.12}}
 2230f459dcf9e35e	{"confidence":0.37,"kind":"Classify","label":"already_there","probabilities":{"already_there":0.53,"component_or_feature":0.16,"not_applicable":0.25,"route_or_handler":0.06}}
 2231b7cb8b59105b	{"confidence":0.96,"kind":"Classify","label":"already_there","probabilities":{"already_there":0.97,"component_or_feature":0.02,"not_applicable":0.01,"route_or_handler":0}}
@@ -43,9 +44,11 @@
 229befc883644b0f	{"confidence":0.88,"kind":"Classify","label":"neither","probabilities":{"fact":0.05,"neither":0.92,"recomputation":0.03}}
 229bfb3e672ab55a	{"confidence":0.84,"kind":"Classify","label":"same_name_drift","probabilities":{"already_composed":0,"composes":0.02,"independent":0.1,"same_name_drift":0.88}}
 229c5958cf7caf61	{"confidence":0.91,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.93,"stale_reference":0,"wrong_behavior":0.05,"wrong_contract":0.02}}
+22a470380be27f6e	{"consistency":1,"kind":"Probability","probability":0.06}
 22a7c863c1802e12	{"confidence":0.98,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0,"must_be_current":0.01,"not_a_projection":0.99}}
 22acd66ba0685ec6	{"confidence":0.91,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0.01,"must_be_current":0.05,"not_a_projection":0.94}}
 22ae4add95ff2c74	{"confidence":0.97,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.98,"not_a_derivation":0.01,"reimplements":0.01}}
+22aefdaf64ccf15c	{"confidence":0.96,"kind":"Classify","label":"Capture it at the boundary and pass it in as a parameter","probabilities":{"Capture it at the boundary and pass it in as a parameter":0.97,"Inject fleetCache at the call site or thread it through the signature so the dependency is explicit":0,"Inject fleetInFlight at the call site or thread it through the signature so the dependency is explicit":0,"Make it local, or hold it in explicit state/service passed by parameter":0.03,"Route the request through a client dependency so calls are injectable, cancellable, and testable":0}}
 22afcdb75a86bc97	{"confidence":0.48,"kind":"Classify","label":"framework_glue","probabilities":{"domain_concept":0.12,"framework_glue":0.61,"implementation_detail":0.25,"wire_contract":0.02}}
 22b33e16186f41f8	{"confidence":0.56,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.71,"not_a_derivation":0.11,"reimplements":0.18}}
 22b63a5bfe00f40c	{"confidence":0.55,"kind":"Classify","label":"no_issue","probabilities":{"generic_noun":0.3,"generic_verb":0,"no_issue":0.66,"overloaded_domain":0.04}}
@@ -61,6 +64,7 @@
 22e003c90ad7ab57	{"consistency":1,"kind":"Probability","probability":0.7633333333333333}
 22e023d64c64da26	{"confidence":0.7,"kind":"Classify","label":"value","probabilities":{"meaning":0.08,"unclear":0.12,"value":0.8}}
 22e405c9ecaa65b0	{"confidence":0.79,"kind":"Classify","label":"internal_only","probabilities":{"accounted_elsewhere":0.01,"internal_only":0.86,"unaccounted":0.13}}
+22e7ec996dcc77ff	{"consistency":1,"kind":"Probability","probability":0.04}
 22ed412c20d54aba	{"confidence":0.43,"kind":"Rate","label":"meaningfully_better","probabilities":{"meaningfully_better":0.5,"no_difference":0.07,"removes_a_hazard":0.16,"slightly_clearer":0.27},"rating":1.75}
 22ef7cbfc6214fa1	{"confidence":0.53,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0.06,"must_be_current":0.25,"not_a_projection":0.69}}
 22f2de7a30c28b69	{"confidence":0.67,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0.04,"must_be_current":0.18,"not_a_projection":0.78}}

@@ -5,6 +5,7 @@ cb0c4aed2a07b478	{"confidence":0.24,"kind":"Classify","label":"member_0","probab
 cb0ea121227a9dc0	{"consistency":1,"kind":"Probability","probability":0.8933333333333334}
 cb1340c7c46d8b28	{"confidence":0.79,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.84,"stale_reference":0,"wrong_behavior":0.13,"wrong_contract":0.03}}
 cb138a8168f46749	{"confidence":0.77,"kind":"Classify","label":"wire_contract","probabilities":{"domain_concept":0.15,"framework_glue":0.01,"implementation_detail":0.01,"wire_contract":0.83}}
+cb15eb3fda958709	{"consistency":1,"kind":"Probability","probability":0.04666666666666667}
 cb166bf1dbf9bf1d	{"confidence":0.73,"kind":"Classify","label":"component_or_feature","probabilities":{"already_there":0.05,"component_or_feature":0.8,"not_applicable":0.01,"route_or_handler":0.14}}
 cb1866a1d2456cb9	{"consistency":1,"kind":"Probability","probability":0.24333333333333332}
 cb19dd61a2527b6a	{"confidence":0.2,"kind":"Classify","label":"one_concept","probabilities":{"already_named":0.09,"coincidental":0.44,"one_concept":0.47}}
@@ -17,8 +18,10 @@ cb291a71bd9857be	{"confidence":0.28,"kind":"Classify","label":"collapse","probab
 cb2e66fcd325cd58	{"confidence":0.82,"kind":"Classify","label":"collapse","probabilities":{"collapse":0.88,"keep_variants":0.07,"no_issue":0.05}}
 cb3020edb2da17a5	{"confidence":0.87,"kind":"Classify","label":"wire_contract","probabilities":{"domain_concept":0.08,"framework_glue":0.01,"implementation_detail":0.01,"wire_contract":0.9}}
 cb34c92c73265283	{"confidence":0.72,"kind":"Classify","label":"same_module","probabilities":{"different_deployables":0,"same_module":0.79,"same_package":0.21,"sibling_packages":0}}
+cb35998b599c5fca	{"confidence":0.46,"kind":"Classify","label":"other","probabilities":{"inject the dependency":0,"justify the assertion":0.01,"narrow with a predicate":0,"other":0.54,"own the value type":0,"parse at the boundary":0,"use the stable API":0.45}}
 cb361847ab70953f	{"confidence":0.91,"kind":"Classify","label":"semantic_verdict","probabilities":{"magic_threshold":0,"name_meaning":0,"no_issue":0.07,"semantic_verdict":0.93}}
 cb370a6e6678959d	{"confidence":0.62,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0.06,"must_be_current":0.19,"not_a_projection":0.75}}
+cb47bf6c1ddc9a6f	{"consistency":1,"kind":"Probability","probability":0.03}
 cb4a6925ed685913	{"confidence":0.99,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.99,"stale_reference":0,"wrong_behavior":0.01,"wrong_contract":0}}
 cb4ac243ce5fb3c9	{"confidence":0.99,"kind":"Classify","label":"sibling_packages","probabilities":{"different_deployables":0.01,"same_module":0,"same_package":0,"sibling_packages":0.99}}
 cb4e8d1ffb971e1b	{"confidence":0.88,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.92,"not_a_derivation":0.07,"reimplements":0.01}}
@@ -40,7 +43,10 @@ cb902ac89f46cee4	{"consistency":1,"kind":"Probability","probability":0.611111111
 cba567577eeb7c00	{"consistency":1,"kind":"Probability","probability":0.3655555555555556}
 cba8fff06d3a7208	{"confidence":0.6,"kind":"Classify","label":"mechanical","probabilities":{"domain_logic":0.02,"infrastructure":0.01,"input_adaptation":0.3,"mechanical":0.64,"not_applicable":0,"orchestration":0.01,"rendering":0,"request_validation":0,"transport_concern":0.02}}
 cbac6f149292c8f0	{"confidence":0.77,"kind":"Classify","label":"different_inputs","probabilities":{"different_inputs":0.83,"different_order":0,"different_work":0.17,"same_operation":0}}
+cbae834b96c2efe9	{"consistency":1,"kind":"Probability","probability":0.03333333333333333}
 cbb1fa9dc4e74eb6	{"confidence":0.58,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.72,"not_a_derivation":0.25,"reimplements":0.03}}
+cbb3f1cd7cca99c9	{"confidence":0.82,"kind":"Classify","label":"other","probabilities":{"inject the dependency":0,"justify the assertion":0,"narrow with a predicate":0,"other":0.85,"own the value type":0.11,"parse at the boundary":0.04,"use the stable API":0}}
+cbb8f06d788bb975	{"consistency":1,"kind":"Probability","probability":0.44999999999999996}
 cbc0541bc3384b9c	{"consistency":1,"kind":"Probability","probability":0.6633333333333334}
 cbc1921f1421b16a	{"confidence":0.85,"kind":"Classify","label":"meaning","probabilities":{"meaning":0.9,"unclear":0,"value":0.1}}
 cbc4f095a33a0d45	{"confidence":0.98,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0,"must_be_current":0.01,"not_a_projection":0.99}}
@@ -61,3 +67,4 @@ cbf44884a5b2e266	{"confidence":0.7,"kind":"Classify","label":"keep_variants","pr
 cbf658fd27cc1701	{"confidence":1,"kind":"Classify","label":"already_there","probabilities":{"already_there":1,"component_or_feature":0,"not_applicable":0,"route_or_handler":0}}
 cbf8837f9af664e9	{"confidence":0.92,"kind":"Classify","label":"already_there","probabilities":{"already_there":0.94,"component_or_feature":0.03,"not_applicable":0.02,"route_or_handler":0.01}}
 cbfc4b9ed2f868be	{"confidence":0.79,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0.03,"must_be_current":0.11,"not_a_projection":0.86}}
+cbff4af5211421b3	{"confidence":0.98,"kind":"Classify","label":"Make it local, or hold it in explicit state/service passed by parameter","probabilities":{"Capture it at the boundary and pass it in as a parameter":0,"Inject fleetCache at the call site or thread it through the signature so the dependency is explicit":0.02,"Inject fleetInFlight at the call site or thread it through the signature so the dependency is explicit":0,"Make it local, or hold it in explicit state/service passed by parameter":0.98,"Route the request through a client dependency so calls are injectable, cancellable, and testable":0}}

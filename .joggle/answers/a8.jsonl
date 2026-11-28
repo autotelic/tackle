@@ -2,6 +2,7 @@ a8011af069007886	{"confidence":0.74,"kind":"Classify","label":"legitimate_local"
 a8043e71f489ec15	{"confidence":0.52,"kind":"Classify","label":"compatible","probabilities":{"compatible":0.68,"drift":0.29,"two_concepts":0.03}}
 a813634f3dd09f4d	{"confidence":0.35,"kind":"Classify","label":"value","probabilities":{"meaning":0.42,"unclear":0.01,"value":0.57}}
 a813cca71dddb279	{"confidence":0.42,"kind":"Classify","label":"share_a_contract","probabilities":{"leave_it":0.05,"merge":0.06,"move":0.33,"share_a_contract":0.54,"split":0.02}}
+a8163cd38e7da80a	{"consistency":1,"kind":"Probability","probability":0.04666666666666667}
 a81ab04bb0e5189a	{"confidence":0.85,"kind":"Classify","label":"already_there","probabilities":{"already_there":0.89,"component_or_feature":0.06,"not_applicable":0.03,"route_or_handler":0.02}}
 a8221e08ea1cfcd3	{"confidence":0.97,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.98,"not_a_derivation":0.02,"reimplements":0}}
 a8254d7b96b3fe76	{"confidence":0.77,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.83,"stale_reference":0,"wrong_behavior":0.14,"wrong_contract":0.03}}
@@ -30,6 +31,7 @@ a860b81f3ac9850c	{"confidence":0.74,"kind":"Classify","label":"keep_variants","p
 a86360f48f7e01cc	{"confidence":0.88,"kind":"Classify","label":"already_there","probabilities":{"already_there":0.91,"component_or_feature":0.02,"not_applicable":0.06,"route_or_handler":0.01}}
 a866adbfae68d4a9	{"confidence":0.82,"kind":"Classify","label":"keep_variants","probabilities":{"collapse":0.03,"keep_variants":0.88,"no_issue":0.09}}
 a866c70d463c00b7	{"confidence":0.56,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.71,"not_a_derivation":0.27,"reimplements":0.02}}
+a86c87e9dd23be9a	{"confidence":0.98,"kind":"Classify","label":"Inject fleetCache at the call site or thread it through the signature so the dependency is explicit","probabilities":{"Capture it at the boundary and pass it in as a parameter":0.01,"Inject fleetCache at the call site or thread it through the signature so the dependency is explicit":0.98,"Inject fleetInFlight at the call site or thread it through the signature so the dependency is explicit":0,"Make it local, or hold it in explicit state/service passed by parameter":0.01,"Route the request through a client dependency so calls are injectable, cancellable, and testable":0}}
 a87a6368c12c6ef6	{"confidence":0.86,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.91,"not_a_derivation":0.06,"reimplements":0.03}}
 a87c033833a99a72	{"confidence":0.89,"kind":"Classify","label":"neither","probabilities":{"fact":0.04,"neither":0.93,"recomputation":0.03}}
 a8814a59eaf99889	{"consistency":1,"kind":"Probability","probability":0.21666666666666667}
@@ -44,6 +46,7 @@ a8925055a254be2d	{"confidence":0.87,"kind":"Classify","label":"no_issue","probab
 a89320228ff447ef	{"confidence":0.28,"kind":"Classify","label":"common_idiom","probabilities":{"coincidental":0.01,"common_idiom":0.52,"shared_helper":0.47}}
 a89838b6adf0fcc5	{"confidence":0.85,"kind":"Classify","label":"neither","probabilities":{"fact":0.05,"neither":0.9,"recomputation":0.05}}
 a89cc3714a612e31	{"confidence":0.48,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.61,"stale_reference":0.08,"wrong_behavior":0.16,"wrong_contract":0.15}}
+a89f53d66aa39acd	{"consistency":1,"kind":"Probability","probability":0.03333333333333333}
 a89f8116eda3529d	{"confidence":0.83,"kind":"Classify","label":"not_an_invariant","probabilities":{"detect_only":0.11,"not_an_invariant":0.89,"repair_path":0}}
 a8a0534ab43a23e3	{"confidence":0.93,"kind":"Classify","label":"implementation_detail","probabilities":{"domain_concept":0.04,"framework_glue":0,"implementation_detail":0.95,"wire_contract":0.01}}
 a8a2ca541c142077	{"confidence":0.62,"kind":"Classify","label":"move","probabilities":{"move":0.81,"no_issue":0.19}}
@@ -57,12 +60,14 @@ a8bd5984f084ceef	{"confidence":0.92,"kind":"Classify","label":"legitimate_local"
 a8c5de523b658fe7	{"confidence":0.58,"kind":"Classify","label":"keep_variants","probabilities":{"collapse":0.26,"keep_variants":0.72,"no_issue":0.02}}
 a8cb20b8bb35d3ef	{"confidence":0.51,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.67,"not_a_derivation":0.31,"reimplements":0.02}}
 a8d332bd9d63e0a1	{"confidence":0.82,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.88,"not_a_derivation":0.05,"reimplements":0.07}}
+a8d47c3eefd40e47	{"consistency":1,"kind":"Probability","probability":0.04}
 a8d8ae59e3fcb37b	{"confidence":0.82,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0,"must_be_current":0.12,"not_a_projection":0.88}}
 a8debc72a91f43cc	{"confidence":0.32,"kind":"Classify","label":"move","probabilities":{"leave_it":0.08,"merge":0.3,"move":0.46,"share_a_contract":0.12,"split":0.04}}
 a8df318c0e8cc46f	{"confidence":0.97,"kind":"Classify","label":"not_applicable","probabilities":{"independent":0.02,"inferred":0,"not_applicable":0.98}}
 a8e1c4842e1d5222	{"confidence":0.79,"kind":"Classify","label":"component_or_feature","probabilities":{"already_there":0.07,"component_or_feature":0.84,"not_applicable":0.01,"route_or_handler":0.08}}
 a8e34193a25e0419	{"confidence":0.85,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0.03,"must_be_current":0.07,"not_a_projection":0.9}}
 a8e56ed032c00747	{"confidence":0.4,"kind":"Classify","label":"state","probabilities":{"deviation":0.11,"neither":0.29,"state":0.6}}
+a8ea080c4f5adaba	{"confidence":1,"kind":"Classify","label":"Keep inference, validate with satisfies, or use a named owner contract","probabilities":{"Accept a single named payload object instead; two parameters of the same type transpose silently":0,"Keep inference, validate with satisfies, or use a named owner contract":1,"type UserId = string & Brand.Brand<\"UserId\">) so the compiler rejects transposed arguments":0,"Use an owner/schema-derived value type; parse external payloads before insertion":0}}
 a8ebb69c730bde97	{"confidence":0.79,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.84,"stale_reference":0.01,"wrong_behavior":0.13,"wrong_contract":0.02}}
 a8f1ba65f300b6ee	{"confidence":0.54,"kind":"Classify","label":"domain_logic","probabilities":{"domain_logic":0.59,"infrastructure":0.33,"input_adaptation":0,"mechanical":0.06,"not_applicable":0.01,"orchestration":0.01,"rendering":0,"request_validation":0,"transport_concern":0}}
 a8f4706d8f27eee9	{"consistency":1,"kind":"Probability","probability":0.7522222222222222}

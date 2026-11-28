@@ -1,4 +1,5 @@
 6305a7d3901e27d4	{"confidence":1,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":1,"stale_reference":0,"wrong_behavior":0,"wrong_contract":0}}
+6306421423c0d72c	{"consistency":1,"kind":"Probability","probability":0.03}
 630db1938b49149b	{"confidence":0.43,"kind":"Rate","label":"slightly_clearer","probabilities":{"meaningfully_better":0.36,"no_difference":0.17,"removes_a_hazard":0.02,"slightly_clearer":0.45},"rating":1.25}
 630df10114c3dbd2	{"confidence":0.33,"kind":"Classify","label":"not_a_derivation","probabilities":{"legitimate_local":0.37,"not_a_derivation":0.55,"reimplements":0.08}}
 63182f4e9cfee99e	{"confidence":0.89,"kind":"Classify","label":"not_an_invariant","probabilities":{"detect_only":0.05,"not_an_invariant":0.93,"repair_path":0.02}}
@@ -50,6 +51,8 @@
 63bce1031b5328df	{"confidence":0.39,"kind":"Classify","label":"share_a_contract","probabilities":{"leave_it":0.03,"merge":0.1,"move":0.36,"share_a_contract":0.51,"split":0}}
 63bf6d4cc03a6a68	{"confidence":0.18,"kind":"Classify","label":"none","probabilities":{"lab":0.41,"none":0.59}}
 63c2b9789e223111	{"confidence":0.97,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.98,"stale_reference":0,"wrong_behavior":0,"wrong_contract":0.02}}
+63c33b6719e51529	{"confidence":1,"kind":"Classify","label":"Return Either<T, TaggedReason> with a Schema.TaggedError reason for why the value is absent; absence here is a failure that has a why, and Option<T> hides why the value is absent","probabilities":{"Return Either<T, TaggedReason> with a Schema.TaggedError reason for why the value is absent; absence here is a failure that has a why, and Option<T> hides why the value is absent":1,"Take the instant as a parameter (or use a fixed epoch for pure conversions)":0}}
+63c4669d6dc0f69a	{"confidence":0.87,"kind":"Classify","label":"other","probabilities":{"inject the dependency":0,"justify the assertion":0.01,"narrow with a predicate":0,"other":0.89,"own the value type":0,"parse at the boundary":0,"use the stable API":0.1}}
 63d0f06668e1ae14	{"confidence":0.41,"kind":"Classify","label":"independent","probabilities":{"appropriate":0.39,"independent":0.61,"meaning_switched":0}}
 63d2293397f9e271	{"confidence":0.25,"kind":"Classify","label":"share_a_contract","probabilities":{"leave_it":0.04,"merge":0.34,"move":0.21,"share_a_contract":0.4,"split":0.01}}
 63d23e75bad39479	{"confidence":0.45,"kind":"Classify","label":"not_applicable","probabilities":{"domain_logic":0.06,"infrastructure":0,"input_adaptation":0.26,"mechanical":0.05,"not_applicable":0.51,"orchestration":0,"rendering":0,"request_validation":0.09,"transport_concern":0.03}}

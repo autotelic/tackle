@@ -1,7 +1,9 @@
 210011bd95597853	{"confidence":0.77,"kind":"Classify","label":"semantic_verdict","probabilities":{"magic_threshold":0.03,"name_meaning":0.04,"no_issue":0.1,"semantic_verdict":0.83}}
 2104bd7f3412c385	{"consistency":1,"kind":"Probability","probability":0.8166666666666668}
+210eada0c56b9191	{"consistency":1,"kind":"Probability","probability":0.03333333333333333}
 210fdf0b3d39a6cf	{"confidence":0.38,"kind":"Rate","label":"meaningfully_better","probabilities":{"meaningfully_better":0.44,"no_difference":0.06,"removes_a_hazard":0.14,"slightly_clearer":0.36},"rating":1.67}
 210ff4d51b6b8f5b	{"confidence":0.97,"kind":"Classify","label":"not_a_record","probabilities":{"mutable":0.02,"not_a_record":0.98,"supersede_only":0}}
+2110ef0c2cb06e6c	{"consistency":1,"kind":"Probability","probability":0.05000000000000001}
 2114abaa28252929	{"consistency":1,"kind":"Probability","probability":0.8633333333333333}
 21156147fe985821	{"confidence":0.35,"kind":"Classify","label":"independent","probabilities":{"appropriate":0.39,"independent":0.57,"meaning_switched":0.04}}
 211ad5408e2da736	{"confidence":0.49,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.66,"not_a_derivation":0.33,"reimplements":0.01}}
@@ -31,6 +33,7 @@
 215a3dbf1aa5ee4f	{"confidence":0.75,"kind":"Classify","label":"different_inputs","probabilities":{"different_inputs":0.81,"different_order":0.01,"different_work":0.18,"same_operation":0}}
 215dbca8b281ea5a	{"confidence":0.44,"kind":"Classify","label":"shared_vocabulary","probabilities":{"general":0.37,"names_a_caller":0,"shared_vocabulary":0.63}}
 215e4805e24ebfaf	{"confidence":0.35,"kind":"Classify","label":"move","probabilities":{"leave_it":0.17,"merge":0.05,"move":0.48,"share_a_contract":0.29,"split":0.01}}
+2160aae9baa4ccf7	{"consistency":1,"kind":"Probability","probability":0.61}
 21634ab2b6f0fd46	{"confidence":0.3,"kind":"Classify","label":"common_idiom","probabilities":{"coincidental":0.24,"common_idiom":0.53,"shared_helper":0.23}}
 21669a1a128b0228	{"consistency":1,"kind":"Probability","probability":0.87}
 216b87ba36eeab5c	{"confidence":0.7,"kind":"Classify","label":"member_1","probabilities":{"member_0":0.15,"member_1":0.85}}

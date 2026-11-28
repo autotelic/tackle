@@ -11,6 +11,7 @@
 3315dd1a1f4ac7d5	{"confidence":0.89,"kind":"Classify","label":"semantic_verdict","probabilities":{"magic_threshold":0.05,"name_meaning":0,"no_issue":0.03,"semantic_verdict":0.92}}
 331a7e4999494d0f	{"confidence":0.76,"kind":"Classify","label":"keep_variants","probabilities":{"collapse":0.1,"keep_variants":0.84,"no_issue":0.06}}
 331af17d6112fb35	{"confidence":0.33,"kind":"Rate","label":"meaningfully_better","probabilities":{"meaningfully_better":0.38,"no_difference":0.05,"removes_a_hazard":0.34,"slightly_clearer":0.23},"rating":2}
+331d556dccf82b0c	{"consistency":1,"kind":"Probability","probability":0.04}
 3320be1a810e50ce	{"confidence":0.47,"kind":"Classify","label":"merge","probabilities":{"leave_it":0.05,"merge":0.58,"move":0.24,"share_a_contract":0.11,"split":0.02}}
 332295e66c11f4fa	{"consistency":1,"kind":"Probability","probability":0.3}
 33269379649073ea	{"confidence":0.83,"kind":"Classify","label":"general","probabilities":{"general":0.89,"names_a_caller":0,"shared_vocabulary":0.11}}
@@ -35,7 +36,11 @@
 33670308518e90f9	{"confidence":0.64,"kind":"Classify","label":"not_applicable","probabilities":{"independent":0.18,"inferred":0.06,"not_applicable":0.76}}
 3367e0fa55d28924	{"confidence":0.76,"kind":"Classify","label":"rendering","probabilities":{"derivation":0.01,"domain_logic":0.09,"infrastructure":0,"input_adaptation":0.05,"mechanical":0,"not_applicable":0.03,"orchestration":0.04,"reconciliation":0,"recording":0,"rendering":0.78,"request_validation":0,"transport_concern":0}}
 3370afcbe1a5c670	{"confidence":0.83,"kind":"Classify","label":"general","probabilities":{"general":0.89,"names_a_caller":0,"shared_vocabulary":0.11}}
+3370bef833c5a886	{"consistency":1,"kind":"Probability","probability":0.05333333333333334}
 33727a4411c1cf2b	{"confidence":0.41,"kind":"Classify","label":"common_idiom","probabilities":{"coincidental":0.07,"common_idiom":0.61,"shared_helper":0.32}}
+337a638933b76527	{"confidence":1,"kind":"Classify","label":"Return Either<T, TaggedReason> with a Schema.TaggedError reason for why the value is absent; absence here is a failure that has a why, and Option<T> hides why the value is absent","probabilities":{"Return Either<T, TaggedReason> with a Schema.TaggedError reason for why the value is absent; absence here is a failure that has a why, and Option<T> hides why the value is absent":1,"Take the instant as a parameter (or use a fixed epoch for pure conversions)":0}}
+337a9d84dec5a852	{"consistency":1,"kind":"Probability","probability":0.07666666666666667}
+337ab57ecdf3518d	{"confidence":0.77,"kind":"Classify","label":"group 1","probabilities":{"group 1":0.81,"group 2":0.06,"group 3":0.1,"group 4":0.01,"group 5":0.01,"group 6":0.01}}
 33800c66f7cac666	{"confidence":0.9,"kind":"Classify","label":"member_0","probabilities":{"member_0":0.95,"member_1":0.05}}
 33941aa837794bca	{"confidence":0.52,"kind":"Classify","label":"move","probabilities":{"move":0.76,"no_issue":0.24}}
 3398a82d1dc8d686	{"confidence":0.35,"kind":"Classify","label":"domain_logic","probabilities":{"domain_logic":0.42,"infrastructure":0,"input_adaptation":0.04,"mechanical":0.04,"not_applicable":0.01,"orchestration":0.39,"rendering":0.1,"request_validation":0,"transport_concern":0}}
@@ -43,17 +48,20 @@
 33a5675f51366094	{"confidence":0.92,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.94,"stale_reference":0,"wrong_behavior":0.05,"wrong_contract":0.01}}
 33a5e9f4e6f3a6f9	{"confidence":0.44,"kind":"Classify","label":"member_0","probabilities":{"member_0":0.72,"member_1":0.28}}
 33a89854cac72172	{"confidence":0.26,"kind":"Classify","label":"move","probabilities":{"leave_it":0.03,"merge":0.29,"move":0.41,"share_a_contract":0.21,"split":0.06}}
+33aa16cbd0a00277	{"consistency":1,"kind":"Probability","probability":0.043333333333333335}
 33ac0fdb1197520e	{"confidence":0.68,"kind":"Classify","label":"different_inputs","probabilities":{"different_inputs":0.76,"different_order":0,"different_work":0.24,"same_operation":0}}
 33b5e60f557a4b4f	{"confidence":0.96,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.97,"stale_reference":0,"wrong_behavior":0.03,"wrong_contract":0}}
 33bb212e1dfe6c8f	{"confidence":0.36,"kind":"Classify","label":"move","probabilities":{"move":0.68,"no_issue":0.32}}
 33be7ff88c0ef012	{"confidence":0.93,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.95,"stale_reference":0.01,"wrong_behavior":0.03,"wrong_contract":0.01}}
 33c105393b12e54f	{"consistency":1,"kind":"Probability","probability":0.10333333333333335}
 33c3915363c7a7e0	{"confidence":0.82,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.88,"not_a_derivation":0.07,"reimplements":0.05}}
+33d17b4e079cd16e	{"consistency":1,"kind":"Probability","probability":0.04}
 33d6ffb424acd3bf	{"confidence":0.96,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.97,"stale_reference":0,"wrong_behavior":0.01,"wrong_contract":0.02}}
 33d90f9f63f39de6	{"confidence":0.98,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.99,"same_use_left":0.01,"same_use_right":0}}
 33d9c77bea19a718	{"confidence":0.96,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.97,"not_a_derivation":0.02,"reimplements":0.01}}
 33dd16834b5f5f59	{"confidence":0.92,"kind":"Classify","label":"detect_only","probabilities":{"detect_only":0.95,"not_an_invariant":0.04,"repair_path":0.01}}
 33e708b9374b7e57	{"confidence":0.49,"kind":"Classify","label":"appropriate","probabilities":{"appropriate":0.66,"independent":0.33,"meaning_switched":0.01}}
+33e7d5e6e75a70f6	{"consistency":1,"kind":"Probability","probability":0.04}
 33e9886e2d96c981	{"confidence":0.97,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.98,"stale_reference":0,"wrong_behavior":0.01,"wrong_contract":0.01}}
 33ec734246780c77	{"confidence":0.42,"kind":"Classify","label":"agrees","probabilities":{"agrees":0.61,"excludes":0.05,"not_applicable":0.34}}
 33ed78e3848f834b	{"confidence":0.91,"kind":"Classify","label":"neither","probabilities":{"fact":0.03,"neither":0.94,"recomputation":0.03}}

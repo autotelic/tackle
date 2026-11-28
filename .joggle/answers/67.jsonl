@@ -9,6 +9,7 @@
 671c36883f22b57d	{"confidence":0.89,"kind":"Classify","label":"rendering","probabilities":{"derivation":0.01,"domain_logic":0.07,"infrastructure":0,"input_adaptation":0,"mechanical":0.01,"not_applicable":0,"orchestration":0.01,"reconciliation":0,"recording":0,"rendering":0.9,"request_validation":0,"transport_concern":0}}
 67240cd300a3cd1c	{"confidence":0.86,"kind":"Classify","label":"library_core","probabilities":{"domain_core":0.01,"infrastructure":0.01,"library_core":0.88,"not_applicable":0.05,"rendering_edge":0,"transport_edge":0,"utilities":0.05}}
 67277521fa27096b	{"confidence":0.48,"kind":"Classify","label":"member_0","probabilities":{"member_0":0.74,"member_1":0.26}}
+67378e67634a6993	{"consistency":1,"kind":"Probability","probability":0.04}
 6737d5d19c67ee5f	{"confidence":0.56,"kind":"Classify","label":"common_idiom","probabilities":{"coincidental":0.13,"common_idiom":0.71,"shared_helper":0.16}}
 673c34b60f3afd59	{"confidence":0.19,"kind":"Classify","label":"move","probabilities":{"leave_it":0.17,"merge":0.23,"move":0.35,"share_a_contract":0.2,"split":0.05}}
 673c5a62dce83cbd	{"confidence":0.25,"kind":"Classify","label":"shared_vocabulary","probabilities":{"general":0.49,"names_a_caller":0.01,"shared_vocabulary":0.5}}

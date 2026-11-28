@@ -20,6 +20,7 @@
 544dafea8fa4aa93	{"confidence":0.96,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0,"must_be_current":0.03,"not_a_projection":0.97}}
 544e9679b4feb809	{"confidence":0.85,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0.01,"must_be_current":0.09,"not_a_projection":0.9}}
 544f8d019ab1a65f	{"consistency":1,"kind":"Probability","probability":0.5333333333333333}
+544fc5a880fcffe1	{"consistency":1,"kind":"Probability","probability":0.03}
 545123a2d9b28187	{"confidence":0.48,"kind":"Classify","label":"general","probabilities":{"general":0.65,"names_a_caller":0,"shared_vocabulary":0.35}}
 54529a9897cf93ef	{"confidence":0.24,"kind":"Classify","label":"neither","probabilities":{"deviation":0.13,"neither":0.49,"state":0.38}}
 5459d3abed823cf7	{"confidence":0.86,"kind":"Classify","label":"move","probabilities":{"move":0.93,"no_issue":0.07}}
@@ -29,8 +30,10 @@
 5466667c062500e2	{"confidence":0.64,"kind":"Classify","label":"member_0","probabilities":{"member_0":0.82,"member_1":0.18}}
 546761d92e4b2cf0	{"confidence":0.48,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.65,"not_a_derivation":0.35,"reimplements":0}}
 5469f3078d1c8bc2	{"confidence":0.72,"kind":"Classify","label":"different_work","probabilities":{"different_inputs":0.2,"different_order":0.01,"different_work":0.79,"same_operation":0}}
+546bbaf59783bc09	{"consistency":1,"kind":"Probability","probability":0.03}
 546eda98e9c41df1	{"confidence":0.25,"kind":"Classify","label":"collapse","probabilities":{"collapse":0.5,"keep_variants":0.48,"no_issue":0.02}}
 547169ae4136e68b	{"confidence":0.94,"kind":"Classify","label":"one_thing","probabilities":{"already_named":0.03,"one_thing":0.96,"unrelated":0.01}}
+547bcd8c6b9acbaa	{"confidence":1,"kind":"Classify","label":"Keep inference, validate with satisfies, or use a named owner contract","probabilities":{"Accept a single named payload object instead; two parameters of the same type transpose silently":0,"Keep inference, validate with satisfies, or use a named owner contract":1,"type UserId = string & Brand.Brand<\"UserId\">) so the compiler rejects transposed arguments":0,"Use an owner/schema-derived value type; parse external payloads before insertion":0}}
 547d891750facf3a	{"confidence":0.79,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.84,"stale_reference":0.01,"wrong_behavior":0.08,"wrong_contract":0.07}}
 547de13792951059	{"confidence":0.43,"kind":"Rate","label":"no_difference","probabilities":{"meaningfully_better":0.1,"no_difference":0.69,"removes_a_hazard":0.08,"slightly_clearer":0.13},"rating":0.55}
 548c8073927d97c1	{"confidence":0.57,"kind":"Classify","label":"different_inputs","probabilities":{"different_inputs":0.68,"different_order":0,"different_work":0.32,"same_operation":0}}
@@ -60,7 +63,9 @@
 54ddc6dff1493e05	{"consistency":1,"kind":"Probability","probability":0.9333333333333332}
 54e5a0d8f8ddc648	{"confidence":0.98,"kind":"Classify","label":"not_a_record","probabilities":{"mutable":0.01,"not_a_record":0.99,"supersede_only":0}}
 54ec014e137f6d92	{"confidence":0.61,"kind":"Classify","label":"shared_vocabulary","probabilities":{"general":0.26,"names_a_caller":0,"shared_vocabulary":0.74}}
+54ee4d51ab650ee8	{"confidence":1,"kind":"Classify","label":"justify the assertion","probabilities":{"inject the dependency":0,"justify the assertion":1,"narrow with a predicate":0,"other":0,"own the value type":0,"parse at the boundary":0,"use the stable API":0}}
 54f0cbe3611a2a00	{"confidence":0.77,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0.01,"must_be_current":0.14,"not_a_projection":0.85}}
+54f20a6da6206926	{"consistency":1,"kind":"Probability","probability":0.06}
 54f4b0e7662fa2ed	{"confidence":0.83,"kind":"Classify","label":"not_an_invariant","probabilities":{"detect_only":0.03,"not_an_invariant":0.89,"repair_path":0.08}}
 54f8601100224102	{"consistency":1,"kind":"Probability","probability":0.8333333333333331}
 54fb46a239371fb8	{"confidence":0.35,"kind":"Classify","label":"not_an_invariant","probabilities":{"detect_only":0.07,"not_an_invariant":0.57,"repair_path":0.36}}
