@@ -328,6 +328,374 @@ export const baseline = ({
   }
 }
 
+/** One scored observation: the truth, the head's answer or abstention, and its group. */
+export interface Decision {
+  readonly hash: string
+  readonly label: string
+  /** The head's answer, or null when it abstained (declined or was withheld). */
+  readonly predicted: string | null
+  /** The grouping key, so a promotion bootstrap resamples recipes and not items. */
+  readonly group: string
+}
+
+/** A paired table: truths and predictions of equal length. */
+export interface DecisionTable {
+  readonly labels: ReadonlyArray<string>
+  readonly predictions: ReadonlyArray<string | null>
+}
+
+/**
+ * Macro recall, both ways.
+ *
+ * `recall` counts an abstention as wrong: the truth is present, so its label's
+ * denominator includes the item and the head earns nothing for it. That is the primary
+ * metric the pre-registration names, and it is the number a coverage floor cannot
+ * flatter.
+ *
+ * `recallExcludingAbstentions` removes abstained items from the denominator and drops
+ * a label with no answers from the macro average. It is a separate column on purpose:
+ * a head can make this one look good by abstaining, and reading it without `coverage`
+ * is how a quiet model passes a gate.
+ */
+export interface MacroRecall {
+  /** How many labels have support in the table; chance is `1 / labels`. */
+  readonly labels: number
+  readonly support: number
+  readonly answered: number
+  readonly coverage: number
+  readonly chance: number
+  readonly recall: number
+  readonly recallExcludingAbstentions: number
+}
+
+/**
+ * Macro-averaged recall over the labels present, with abstentions counted wrong.
+ *
+ * The table is a pair of equal-length arrays, not the feature matrix: this metric is
+ * about answers, and reading it from features would answer a different question.
+ */
+export const macroRecall = (table: DecisionTable): MacroRecall => {
+  const stats = new Map<string, { support: number; answered: number; correct: number }>()
+  const total = Math.min(table.labels.length, table.predictions.length)
+  for (let index = 0; index < total; index += 1) {
+    const label = table.labels[index]
+    if (label === undefined) continue
+    const entry = stats.get(label) ?? { support: 0, answered: 0, correct: 0 }
+    entry.support += 1
+    const predicted = table.predictions[index]
+    if (predicted !== null && predicted !== undefined) {
+      entry.answered += 1
+      if (predicted === label) entry.correct += 1
+    }
+    stats.set(label, entry)
+  }
+
+  let recallSum = 0
+  let answeredRecallSum = 0
+  let answeredLabels = 0
+  let answered = 0
+  for (const entry of stats.values()) {
+    recallSum += entry.support === 0 ? 0 : entry.correct / entry.support
+    if (entry.answered > 0) {
+      answeredRecallSum += entry.correct / entry.answered
+      answeredLabels += 1
+    }
+    answered += entry.answered
+  }
+
+  const labels = stats.size
+  return {
+    labels,
+    support: total,
+    answered,
+    coverage: total === 0 ? 0 : round(answered / total),
+    chance: labels === 0 ? 0 : round(1 / labels),
+    recall: labels === 0 ? 0 : round(recallSum / labels),
+    recallExcludingAbstentions:
+      answeredLabels === 0 ? 0 : round(answeredRecallSum / answeredLabels),
+  }
+}
+
+/** A paired confidence interval for the difference of the primary metric. */
+export interface ConfidenceInterval {
+  readonly lower: number
+  readonly upper: number
+}
+
+/** The result of a paired group bootstrap, including the point estimate it brackets. */
+export interface PairedBootstrap extends ConfidenceInterval {
+  readonly metric: "macro recall"
+  readonly difference: number
+  readonly resamples: number
+  readonly groups: number
+  readonly seed: number
+}
+
+/** A 95% interval excludes zero when the lower bound is above it for an improvement. */
+const quantile = (sorted: ReadonlyArray<number>, share: number): number => {
+  if (sorted.length === 0) return 0
+  const position = (sorted.length - 1) * share
+  const lower = Math.floor(position)
+  const upper = Math.ceil(position)
+  const low = sorted[lower] ?? 0
+  const high = sorted[upper] ?? low
+  return low + (high - low) * (position - lower)
+}
+
+/**
+ * Resample groups, not items, and return the percentiles of the paired difference.
+ *
+ * The group is the unit of independence: items in one recipe share a structure, so an
+ * item bootstrap would report an interval narrower than the evidence. Both arms are
+ * always rebuilt from the same resampled groups, which is what makes the interval an
+ * interval of the *difference* rather than of two unrelated scores.
+ *
+ * The PRNG is mulberry32 with a fixed seed, so a re-run over one artifact prints the
+ * same interval and a promotion cannot be re-rolled into existence.
+ */
+export const pairedBootstrap = ({
+  head,
+  baseline,
+  groups,
+  resamples = 10000,
+  seed = 1,
+}: {
+  readonly head: DecisionTable
+  readonly baseline: DecisionTable
+  readonly groups: ReadonlyArray<string>
+  readonly resamples?: number
+  readonly seed?: number
+}): PairedBootstrap => {
+  const total = head.labels.length
+  if (baseline.labels.length !== total || groups.length !== total) {
+    throw new Error(
+      "pairedBootstrap needs equal-length head, baseline and groups (" +
+        String(total) +
+        "/" +
+        String(baseline.labels.length) +
+        "/" +
+        String(groups.length) +
+        ")",
+    )
+  }
+
+  const indexOfGroup = new Map<string, Array<number>>()
+  for (let index = 0; index < total; index += 1) {
+    const group = groups[index] ?? "item/" + String(index)
+    const members = indexOfGroup.get(group) ?? []
+    members.push(index)
+    indexOfGroup.set(group, members)
+  }
+  const names = [...indexOfGroup.keys()].sort((left, right) => left.localeCompare(right))
+  if (names.length === 0) {
+    return {
+      metric: "macro recall",
+      difference: 0,
+      lower: 0,
+      upper: 0,
+      resamples,
+      groups: 0,
+      seed,
+    }
+  }
+
+  const point = (table: DecisionTable): number => macroRecall(table).recall
+  const difference = round(point(head) - point(baseline))
+
+  let state = seed >>> 0
+  const random = (): number => {
+    state = (state + 0x6d2b79f5) >>> 0
+    let mixed = state
+    mixed = Math.imul(mixed ^ (mixed >>> 15), mixed | 1)
+    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61)
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296
+  }
+
+  const differences: Array<number> = []
+  for (let draw = 0; draw < Math.max(1, resamples); draw += 1) {
+    const picked: Array<number> = []
+    for (let step = 0; step < names.length; step += 1) {
+      const at = Math.min(names.length - 1, Math.floor(random() * names.length))
+      const name = names[at]
+      if (name === undefined) continue
+      for (const index of indexOfGroup.get(name) ?? []) picked.push(index)
+    }
+    const labels = picked.map((index) => head.labels[index] ?? "")
+    const headPredictions = picked.map((index) => head.predictions[index] ?? null)
+    const baselinePredictions = picked.map((index) => baseline.predictions[index] ?? null)
+    differences.push(
+      round(
+        macroRecall({ labels, predictions: headPredictions }).recall -
+          macroRecall({ labels, predictions: baselinePredictions }).recall,
+      ),
+    )
+  }
+  differences.sort((left, right) => left - right)
+  return {
+    metric: "macro recall",
+    difference,
+    lower: quantile(differences, 0.025),
+    upper: quantile(differences, 0.975),
+    resamples: Math.max(1, resamples),
+    groups: names.length,
+    seed,
+  }
+}
+
+/** The smallest support a label's recall can rest on before the result is thin. */
+export const MIN_ITEMS_PER_LABEL = 30
+/** The fewest groups a paired bootstrap can resample and mean much. */
+export const MIN_GROUPS = 5
+/** The signed margin a head must beat the prior by at the point estimate. */
+export const PROMOTION_MARGIN = 0.05
+/**
+ * A difference interval wider than this is uninformative about a 5-point effect.
+ *
+ * The threshold is deliberately coarse. A 0.10 half-width rule would classify every
+ * crossing-zero 5-point result as insufficient, but that case is a refusal the margin
+ * rule already names, not a data gap.
+ */
+export const MAX_DIFFERENCE_WIDTH = 0.5
+
+/** Whether a comparison has enough data to be a verdict at all. */
+export interface DataSufficiency {
+  readonly insufficient: boolean
+  readonly verdict: "insufficient_data" | "sufficient"
+  readonly reasons: ReadonlyArray<string>
+  readonly minSupport: number
+  readonly groups: number
+  readonly width: number | null
+}
+
+/**
+ * `insufficient_data` is not a failure.
+ *
+ * A label with fewer than 30 test items, fewer than five groups, or a difference
+ * interval too wide to resolve a five-point effect cannot support a promotion
+ * verdict. Recording that as "insufficient_data" keeps a thin corpus from being
+ * written down as a clean refusal.
+ */
+export const insufficientData = ({
+  table,
+  groups,
+  interval,
+  minItemsPerLabel = MIN_ITEMS_PER_LABEL,
+  minGroups = MIN_GROUPS,
+  maxWidth = MAX_DIFFERENCE_WIDTH,
+}: {
+  readonly table: DecisionTable
+  readonly groups: ReadonlyArray<string>
+  readonly interval?: ConfidenceInterval | undefined
+  readonly minItemsPerLabel?: number
+  readonly minGroups?: number
+  readonly maxWidth?: number
+}): DataSufficiency => {
+  const support = new Map<string, number>()
+  for (const label of table.labels) support.set(label, (support.get(label) ?? 0) + 1)
+  const reasons: Array<string> = []
+  let minSupport = support.size === 0 ? 0 : Number.POSITIVE_INFINITY
+  for (const [label, count] of support) {
+    minSupport = Math.min(minSupport, count)
+    if (count < minItemsPerLabel) {
+      reasons.push(
+        "label " +
+          label +
+          " has " +
+          String(count) +
+          " test items (< " +
+          String(minItemsPerLabel) +
+          ")",
+      )
+    }
+  }
+  const groupCount = new Set(groups).size
+  if (groupCount < minGroups) {
+    reasons.push(String(groupCount) + " groups (< " + String(minGroups) + ")")
+  }
+  const width = interval === undefined ? null : round(interval.upper - interval.lower)
+  if (width !== null && width > maxWidth) {
+    reasons.push(
+      "CI width " +
+        width.toFixed(2) +
+        " cannot distinguish a " +
+        String(Math.round(PROMOTION_MARGIN * 100)) +
+        "-point effect",
+    )
+  }
+  return {
+    insufficient: reasons.length > 0,
+    verdict: reasons.length > 0 ? "insufficient_data" : "sufficient",
+    reasons,
+    minSupport: Number.isFinite(minSupport) ? minSupport : 0,
+    groups: groupCount,
+    width,
+  }
+}
+
+/** One Noul's Brier skill, with the reference it was scored against. */
+export interface BrierSkill {
+  readonly bss: number
+  readonly brier: number
+  readonly reference: number
+  /** The training-group base rate an abstention is imputed at. */
+  readonly pbar: number
+  readonly coverage: number
+  readonly answered: number
+  readonly support: number
+}
+
+/**
+ * Brier skill score with abstentions imputed at the *training* base rate.
+ *
+ * `pbarFrom` is the outcomes of the training groups, never the test labels: estimating
+ * the base rate from the same rows that are scored would let the reference and the
+ * model share their error. A fully abstaining model is imputed at `pbar` everywhere,
+ * so its Brier score equals the reference and its skill is exactly zero -- abstaining
+ * buys nothing, and it cannot be mistaken for a good prediction.
+ */
+export const brierSkill = ({
+  predictions,
+  labels,
+  pbarFrom,
+}: {
+  readonly predictions: ReadonlyArray<number | null>
+  readonly labels: ReadonlyArray<0 | 1>
+  readonly pbarFrom: ReadonlyArray<0 | 1>
+}): BrierSkill => {
+  const pbar =
+    pbarFrom.length === 0
+      ? 0
+      : pbarFrom.reduce<number>((sum, value) => sum + value, 0) / pbarFrom.length
+  const total = Math.min(predictions.length, labels.length)
+  let brier = 0
+  let reference = 0
+  let answered = 0
+  for (let index = 0; index < total; index += 1) {
+    const label = labels[index] ?? 0
+    const prediction = predictions[index]
+    const imputed =
+      prediction !== null && prediction !== undefined && Number.isFinite(prediction)
+        ? prediction
+        : pbar
+    if (prediction !== null && prediction !== undefined && Number.isFinite(prediction)) {
+      answered += 1
+    }
+    brier += (label - imputed) ** 2
+    reference += (label - pbar) ** 2
+  }
+  const brierMean = total === 0 ? 0 : brier / total
+  const referenceMean = total === 0 ? 0 : reference / total
+  return {
+    bss: referenceMean === 0 ? 0 : round(1 - brierMean / referenceMean),
+    brier: round(brierMean),
+    reference: round(referenceMean),
+    pbar: round(pbar),
+    coverage: total === 0 ? 0 : round(answered / total),
+    answered,
+    support: total,
+  }
+}
+
 /** One label's result under a head, with both the count and the weighted rate. */
 export interface LabelEvaluation {
   readonly label: string
@@ -365,7 +733,13 @@ export interface EvaluationReport {
   readonly abstentionRate: number
   /** The subset of `abstained` the threshold withheld, rather than the head declining. */
   readonly withheld: number
+  /** The primary metric, with abstentions counted wrong, and its answered-only column. */
+  readonly macroRecall: MacroRecall
+  /** The answered share, `macroRecall.coverage`, named where a gate reads it. */
+  readonly coverage: number
   readonly labels: ReadonlyArray<LabelEvaluation>
+  /** Per-item answers, so the promotion gate can bootstrap the paired difference. */
+  readonly decisions: ReadonlyArray<Decision>
   readonly baseline: BaselineReport
   readonly note: string | null
 }
@@ -466,8 +840,12 @@ export const evaluate = ({
   let wrong = 0
   let abstained = 0
   let withheld = 0
+  const decisions: Array<Decision> = []
 
-  for (const item of items) {
+  for (let index = 0; index < items.length; index += 1) {
+    const item = items[index]
+    if (item === undefined) continue
+    const group = item.group ?? "item/" + String(index)
     const accumulator = accumulatorFor(item.label)
     accumulator.support += 1
     const weight = weightOf(item.label)
@@ -476,15 +854,23 @@ export const evaluate = ({
     const answer = head?.(item)
     if (answer === undefined) {
       abstained += 1
+      decisions.push({ hash: item.hash, label: item.label, predicted: null, group })
       continue
     }
     if (answer.probability !== undefined && Number.isFinite(answer.probability)) {
       if (answer.probability < bar) {
         withheld += 1
         abstained += 1
+        decisions.push({ hash: item.hash, label: item.label, predicted: null, group })
         continue
       }
     }
+    decisions.push({
+      hash: item.hash,
+      label: item.label,
+      predicted: answer.label,
+      group,
+    })
     const predicted = accumulatorFor(answer.label)
     predicted.predicted += 1
     predicted.weightedPredicted += weight
@@ -522,6 +908,10 @@ export const evaluate = ({
   }
 
   const total = items.length
+  const primary = macroRecall({
+    labels: decisions.map((decision) => decision.label),
+    predictions: decisions.map((decision) => decision.predicted),
+  })
   return {
     kind: "standin/evaluate",
     corpusHash,
@@ -539,7 +929,10 @@ export const evaluate = ({
     abstained,
     abstentionRate: total === 0 ? 0 : abstained / total,
     withheld,
+    macroRecall: primary,
+    coverage: primary.coverage,
     labels: rows,
+    decisions,
     baseline: baseline({ corpus: { items, corpusHash }, prior, majorityLabel, source, corpusPath }),
     note: head === undefined ? "no head: every item is unlooked" : null,
   }

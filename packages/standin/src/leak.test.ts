@@ -7,7 +7,10 @@ import { describe, expect, test } from "vitest"
 import { loadCorpus } from "./evaluate.ts"
 import { FEATURE_NAMES, featureSchemaHash } from "./features.ts"
 import {
+  DIVERSITY_FLOOR,
   SEPARABILITY_LIMIT,
+  diversity,
+  diversityGate,
   forbidden,
   leaks,
   purity,
@@ -133,11 +136,73 @@ describe("separability has teeth", () => {
   })
 })
 
+describe("diversity has teeth", () => {
+  test("a table whose features are all constant fails the gate", () => {
+    const labels = alternating(8)
+    const table = fixture(
+      ["atoms.count", "site.numbers", "helper.calls"],
+      labels.map(() => [1, 0, 2]),
+      labels,
+    )
+    const rows = diversity(table)
+    expect(rows.map((row) => row.values)).toEqual([1, 1, 1])
+    expect(rows.every((row) => row.constant)).toBe(true)
+    expect(diversityGate(rows).gate).toBe("fail")
+  })
+
+  test("one constant family fails the gate even when the table varies overall", () => {
+    const labels = alternating(8)
+    const table = fixture(
+      [
+        "atoms.count",
+        "atoms.refs",
+        "site.a",
+        "site.b",
+        "site.c",
+        "site.d",
+        "site.e",
+        "helper.a",
+        "helper.b",
+        "helper.c",
+      ],
+      labels.map((_, index) => [
+        index % 2,
+        index % 3,
+        index % 2,
+        index % 3,
+        index % 4,
+        index % 5,
+        index % 2,
+        1,
+        2,
+        3,
+      ]),
+      labels,
+    )
+    const report = diversityGate(diversity(table))
+    expect(report.varying).toBe(7)
+    expect(report.share).toBeGreaterThanOrEqual(DIVERSITY_FLOOR)
+    // Seven of ten columns vary, but every `helper` column is constant, so the
+    // corpus says nothing structural about helpers at all.
+    expect(report.gate).toBe("fail")
+  })
+
+  test("a corpus with a varying feature in every family passes", () => {
+    const labels = alternating(8)
+    const table = fixture(
+      ["atoms.count", "site.numbers", "helper.calls"],
+      labels.map((_, index) => [index % 3, index % 2, index % 4]),
+      labels,
+    )
+    expect(diversityGate(diversity(table)).gate).toBe("pass")
+  })
+})
+
 describe("the committed corpus", () => {
   const report = matrixOf({ items: corpus.items, corpusHash: corpus.corpusHash })
 
   test("is the corpus the baseline was built from", () => {
-    expect(report.corpusHash).toBe("1b8f6ce76ec1e22a")
+    expect(report.corpusHash).toBe("3a04271c51e9fba0")
     expect(report.shape).toEqual([120, FEATURE_NAMES.length])
     expect(report.balance.support).toBe(120)
     expect(report.balance.labels.map((row) => row.support)).toEqual([80, 40])
@@ -162,22 +227,32 @@ describe("the committed corpus", () => {
     expect(report.purity.every((row) => row.purity < 1)).toBe(true)
   })
 
-  test("passes the grouped separability gate the manifest records", () => {
-    const report = separabilityOf(corpus.items)
-    expect(report.folds).toBe(10)
-    expect(report.groups).toBeGreaterThanOrEqual(10)
-    expect(report.gate).toBe("pass")
-    expect(report.top).toHaveLength(5)
-    expect(report.features.every((row) => row.balanced <= SEPARABILITY_LIMIT)).toBe(true)
-
-    const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as Record<string, unknown>
-    const recorded = manifest["separability"] as
-      | { readonly top?: unknown; readonly gate?: unknown }
-      | undefined
-    expect(recorded?.gate).toBe("pass")
-    expect(recorded?.top).toEqual(
-      report.top.map((row) => ({ feature: row.feature, balanced: row.balanced })),
+  test("passes the diversity gate, and the separability gate is not a pass by default", () => {
+    // The corpus this pass replaced had 30 of 62 constant columns: separability
+    // passed because nothing could split, not because the label was independent of
+    // shape. Both numbers are asserted together so either failure alone is visible.
+    expect(report.diversity.varying).toBeGreaterThanOrEqual(
+      Math.ceil(FEATURE_NAMES.length * DIVERSITY_FLOOR),
     )
+    expect(report.diversity.constant).toBeLessThanOrEqual(
+      FEATURE_NAMES.length - Math.ceil(FEATURE_NAMES.length * DIVERSITY_FLOOR),
+    )
+    expect(report.diversity.share).toBeGreaterThanOrEqual(DIVERSITY_FLOOR)
+    expect(report.diversity.gate).toBe("pass")
+
+    const separabilityReport = separabilityOf(corpus.items)
+    expect(separabilityReport.folds).toBe(10)
+    expect(separabilityReport.groups).toBeGreaterThanOrEqual(10)
+    expect(separabilityReport.gate).toBe("pass")
+    expect(separabilityReport.top).toHaveLength(5)
+    expect(separabilityReport.features.every((row) => row.balanced <= SEPARABILITY_LIMIT)).toBe(
+      true,
+    )
+
+    // The matrix artifact owns the reports now; the generator's manifest keeps only
+    // hash, seed, versions, counts and groups.
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as Record<string, unknown>
+    expect(manifest["separability"]).toBeUndefined()
   })
 
   test("forbidden names the token it found", () => {
@@ -207,7 +282,7 @@ describe("standin matrix", () => {
     expect(result.stdout).toContain("leaks: 0")
 
     const written = JSON.parse(readFileSync(out, "utf8")) as Record<string, unknown>
-    expect(written["corpusHash"]).toBe("1b8f6ce76ec1e22a")
+    expect(written["corpusHash"]).toBe("3a04271c51e9fba0")
     expect(written["featureSchemaHash"]).toBe(featureSchemaHash(FEATURE_NAMES))
     expect(written["shape"]).toEqual([120, FEATURE_NAMES.length])
     expect(written["nan"]).toBe(0)
@@ -216,5 +291,13 @@ describe("standin matrix", () => {
     expect(written["stump"]).toHaveProperty("accuracy")
     expect(written["stump"]).toHaveProperty("balanced")
     expect(written["prior"]).toHaveProperty("weights")
+    const diversity = written["diversity"] as Record<string, unknown>
+    expect(diversity["gate"]).toBe("pass")
+    expect(diversity["varying"]).toBeGreaterThanOrEqual(44)
+    expect(diversity["constant"]).toBeLessThanOrEqual(18)
+    expect(typeof diversity["share"]).toBe("number")
+    const separability = written["separability"] as Record<string, unknown>
+    expect(separability["gate"]).toBe("pass")
+    expect(Array.isArray(separability["top"])).toBe(true)
   })
 })

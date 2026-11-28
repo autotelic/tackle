@@ -1,7 +1,7 @@
 {
-  "corpusHash": "1b8f6ce76ec1e22a",
+  "corpusHash": "3a04271c51e9fba0",
   "seed": 1,
-  "generatorVersion": "2",
+  "generatorVersion": "3",
   "predicateVersion": "1",
   "counts": {
     "reimplements": 40,
@@ -9,71 +9,47 @@
     "near_miss": 40
   },
   "groups": {
-    "single-path/legitimate_local/formatted/0": 4,
-    "single-path/legitimate_local/formatted/1": 4,
-    "single-path/legitimate_local/formatted/2": 1,
-    "single-path/legitimate_local/formatted/3": 5,
-    "single-path/legitimate_local/scaled/0": 2,
-    "single-path/legitimate_local/scaled/2": 1,
-    "single-path/legitimate_local/scaled/3": 3,
-    "single-path/legitimate_local/template/0": 3,
-    "single-path/legitimate_local/template/1": 4,
-    "single-path/legitimate_local/template/2": 2,
-    "single-path/legitimate_local/template/3": 5,
-    "single-path/legitimate_local/two-part/1": 2,
-    "single-path/legitimate_local/two-part/3": 4,
-    "single-path/near_miss/formatted/0": 4,
-    "single-path/near_miss/formatted/1": 4,
-    "single-path/near_miss/formatted/2": 1,
-    "single-path/near_miss/formatted/3": 5,
-    "single-path/near_miss/scaled/0": 2,
-    "single-path/near_miss/scaled/2": 1,
-    "single-path/near_miss/scaled/3": 3,
-    "single-path/near_miss/template/0": 3,
-    "single-path/near_miss/template/1": 4,
-    "single-path/near_miss/template/2": 2,
-    "single-path/near_miss/template/3": 5,
-    "single-path/near_miss/two-part/1": 2,
-    "single-path/near_miss/two-part/3": 4,
-    "single-path/reimplements/formatted/0": 4,
-    "single-path/reimplements/formatted/1": 4,
-    "single-path/reimplements/formatted/2": 1,
-    "single-path/reimplements/formatted/3": 5,
-    "single-path/reimplements/scaled/0": 2,
-    "single-path/reimplements/scaled/2": 1,
-    "single-path/reimplements/scaled/3": 3,
-    "single-path/reimplements/template/0": 3,
-    "single-path/reimplements/template/1": 4,
-    "single-path/reimplements/template/2": 2,
-    "single-path/reimplements/template/3": 5,
-    "single-path/reimplements/two-part/1": 2,
-    "single-path/reimplements/two-part/3": 4
+    "single-path/formatted/0/20": 3,
+    "single-path/formatted/0/32": 3,
+    "single-path/formatted/0/8": 3,
+    "single-path/formatted/1/21": 3,
+    "single-path/formatted/1/33": 3,
+    "single-path/formatted/1/9": 3,
+    "single-path/formatted/2/14": 3,
+    "single-path/formatted/2/2": 3,
+    "single-path/formatted/2/26": 3,
+    "single-path/formatted/2/38": 3,
+    "single-path/formatted/3/15": 3,
+    "single-path/formatted/3/27": 3,
+    "single-path/formatted/3/3": 3,
+    "single-path/formatted/3/39": 3,
+    "single-path/scaled/0/16": 3,
+    "single-path/scaled/0/28": 3,
+    "single-path/scaled/0/4": 3,
+    "single-path/scaled/2/10": 3,
+    "single-path/scaled/2/22": 3,
+    "single-path/scaled/2/34": 3,
+    "single-path/template/0/0": 3,
+    "single-path/template/0/12": 3,
+    "single-path/template/0/24": 3,
+    "single-path/template/0/36": 3,
+    "single-path/template/1/1": 3,
+    "single-path/template/1/13": 3,
+    "single-path/template/1/25": 3,
+    "single-path/template/1/37": 3,
+    "single-path/template/2/18": 3,
+    "single-path/template/2/30": 3,
+    "single-path/template/2/6": 3,
+    "single-path/template/3/19": 3,
+    "single-path/template/3/31": 3,
+    "single-path/template/3/7": 3,
+    "single-path/two-part/1/17": 3,
+    "single-path/two-part/1/29": 3,
+    "single-path/two-part/1/5": 3,
+    "single-path/two-part/3/11": 3,
+    "single-path/two-part/3/23": 3,
+    "single-path/two-part/3/35": 3
   },
   "predicateFailures": 0,
-  "duplicates": 0,
-  "separability": {
-    "top": [
-      {
-        "feature": "atoms.count",
-        "balanced": 0.5
-      },
-      {
-        "feature": "atoms.helpers.count",
-        "balanced": 0.5
-      },
-      {
-        "feature": "atoms.helpers.max",
-        "balanced": 0.5
-      },
-      {
-        "feature": "atoms.refs.count",
-        "balanced": 0.5
-      },
-      {
-        "feature": "atoms.refs.max",
-        "balanced": 0.5
-      }
-    ],
-    "gate": "pass"
-  }
+  "duplicates": 0
 }

@@ -1,7 +1,7 @@
 {
   "kind": "standin/matrix",
   "corpus": "packages/joggle/testdata/single-path-corpus.jsonl",
-  "corpusHash": "1b8f6ce76ec1e22a",
+  "corpusHash": "3a04271c51e9fba0",
   "featureSchemaHash": "1d754c2d9620bc9c",
   "shape": [
     120,
@@ -27,49 +27,49 @@
     {
       "feature": "atoms.count",
       "purity": 0.666666666667,
-      "values": 1,
+      "values": 3,
       "leak": false
     },
     {
       "feature": "atoms.helpers.count",
       "purity": 0.666666666667,
-      "values": 1,
+      "values": 4,
       "leak": false
     },
     {
       "feature": "atoms.helpers.max",
       "purity": 0.666666666667,
-      "values": 1,
+      "values": 4,
       "leak": false
     },
     {
       "feature": "atoms.refs.count",
       "purity": 0.666666666667,
-      "values": 1,
+      "values": 8,
       "leak": false
     },
     {
       "feature": "atoms.refs.max",
       "purity": 0.666666666667,
-      "values": 1,
+      "values": 4,
       "leak": false
     },
     {
       "feature": "site.count",
       "purity": 0.666666666667,
-      "values": 1,
+      "values": 3,
       "leak": false
     },
     {
       "feature": "site.chars.bucket",
       "purity": 0.666666666667,
-      "values": 3,
+      "values": 4,
       "leak": false
     },
     {
       "feature": "site.lines.bucket",
       "purity": 0.666666666667,
-      "values": 1,
+      "values": 5,
       "leak": false
     },
     {
@@ -105,7 +105,7 @@
     {
       "feature": "site.arity.1",
       "purity": 0.666666666667,
-      "values": 7,
+      "values": 11,
       "leak": false
     },
     {
@@ -123,13 +123,13 @@
     {
       "feature": "site.calls",
       "purity": 0.666666666667,
-      "values": 3,
+      "values": 6,
       "leak": false
     },
     {
       "feature": "site.members",
       "purity": 0.666666666667,
-      "values": 3,
+      "values": 6,
       "leak": false
     },
     {
@@ -153,7 +153,7 @@
     {
       "feature": "site.identifiers",
       "purity": 0.666666666667,
-      "values": 3,
+      "values": 6,
       "leak": false
     },
     {
@@ -165,13 +165,13 @@
     {
       "feature": "site.numbers",
       "purity": 0.666666666667,
-      "values": 4,
+      "values": 6,
       "leak": false
     },
     {
       "feature": "site.strings",
       "purity": 0.666666666667,
-      "values": 4,
+      "values": 8,
       "leak": false
     },
     {
@@ -183,13 +183,13 @@
     {
       "feature": "site.operators",
       "purity": 0.666666666667,
-      "values": 6,
+      "values": 11,
       "leak": false
     },
     {
       "feature": "site.ident.camel",
       "purity": 0.666666666667,
-      "values": 3,
+      "values": 5,
       "leak": false
     },
     {
@@ -201,13 +201,13 @@
     {
       "feature": "site.ident.single",
       "purity": 0.666666666667,
-      "values": 2,
+      "values": 5,
       "leak": false
     },
     {
       "feature": "site.ident.pascal",
       "purity": 0.666666666667,
-      "values": 2,
+      "values": 4,
       "leak": false
     },
     {
@@ -243,13 +243,13 @@
     {
       "feature": "helper.chars.bucket.max",
       "purity": 0.666666666667,
-      "values": 2,
+      "values": 3,
       "leak": false
     },
     {
       "feature": "helper.lines.bucket.max",
       "purity": 0.666666666667,
-      "values": 1,
+      "values": 3,
       "leak": false
     },
     {
@@ -261,115 +261,115 @@
     {
       "feature": "helper.depth.mean",
       "purity": 0.666666666667,
-      "values": 9,
+      "values": 15,
       "leak": false
     },
     {
       "feature": "helper.arity.max",
       "purity": 0.666666666667,
-      "values": 1,
+      "values": 3,
       "leak": false
     },
     {
       "feature": "helper.arity.0",
       "purity": 0.666666666667,
-      "values": 2,
+      "values": 5,
       "leak": false
     },
     {
       "feature": "helper.arity.1",
       "purity": 0.666666666667,
-      "values": 6,
+      "values": 16,
       "leak": false
     },
     {
       "feature": "helper.arity.2",
       "purity": 0.666666666667,
-      "values": 1,
+      "values": 7,
       "leak": false
     },
     {
       "feature": "helper.arity.3plus",
       "purity": 0.666666666667,
-      "values": 1,
+      "values": 5,
       "leak": false
     },
     {
       "feature": "helper.calls",
       "purity": 0.666666666667,
-      "values": 4,
+      "values": 14,
       "leak": false
     },
     {
       "feature": "helper.members",
       "purity": 0.666666666667,
-      "values": 3,
+      "values": 10,
       "leak": false
     },
     {
       "feature": "helper.conditionals",
       "purity": 0.666666666667,
-      "values": 1,
+      "values": 5,
       "leak": false
     },
     {
       "feature": "helper.loops",
       "purity": 0.666666666667,
-      "values": 1,
+      "values": 5,
       "leak": false
     },
     {
       "feature": "helper.functions",
       "purity": 0.666666666667,
-      "values": 1,
+      "values": 6,
       "leak": false
     },
     {
       "feature": "helper.identifiers",
       "purity": 0.666666666667,
-      "values": 3,
+      "values": 20,
       "leak": false
     },
     {
       "feature": "helper.numbers",
       "purity": 0.666666666667,
-      "values": 4,
+      "values": 14,
       "leak": false
     },
     {
       "feature": "helper.strings",
       "purity": 0.666666666667,
-      "values": 4,
+      "values": 10,
       "leak": false
     },
     {
       "feature": "helper.ident.camel",
       "purity": 0.666666666667,
-      "values": 3,
+      "values": 9,
       "leak": false
     },
     {
       "feature": "helper.ident.snake",
       "purity": 0.666666666667,
-      "values": 1,
+      "values": 5,
       "leak": false
     },
     {
       "feature": "helper.ident.single",
       "purity": 0.666666666667,
-      "values": 2,
+      "values": 15,
       "leak": false
     },
     {
       "feature": "helper.ident.pascal",
       "purity": 0.666666666667,
-      "values": 2,
+      "values": 7,
       "leak": false
     },
     {
       "feature": "helper.ident.other",
       "purity": 0.666666666667,
-      "values": 1,
+      "values": 5,
       "leak": false
     },
     {
@@ -387,13 +387,13 @@
     {
       "feature": "helper.has.conditional",
       "purity": 0.666666666667,
-      "values": 1,
+      "values": 2,
       "leak": false
     },
     {
       "feature": "helper.has.loop",
       "purity": 0.666666666667,
-      "values": 1,
+      "values": 2,
       "leak": false
     }
   ],
@@ -403,6 +403,289 @@
     "accuracy": 0.666666666667,
     "balanced": 0.5,
     "correct": 80
+  },
+  "diversity": {
+    "varying": 50,
+    "constant": 12,
+    "share": 0.806451612903,
+    "gate": "pass"
+  },
+  "separability": {
+    "folds": 10,
+    "groups": 40,
+    "features": [
+      {
+        "feature": "atoms.count",
+        "balanced": 0.5
+      },
+      {
+        "feature": "atoms.helpers.count",
+        "balanced": 0.5
+      },
+      {
+        "feature": "atoms.helpers.max",
+        "balanced": 0.5
+      },
+      {
+        "feature": "atoms.refs.count",
+        "balanced": 0.5
+      },
+      {
+        "feature": "atoms.refs.max",
+        "balanced": 0.5
+      },
+      {
+        "feature": "helper.arity.0",
+        "balanced": 0.5
+      },
+      {
+        "feature": "helper.arity.1",
+        "balanced": 0.5
+      },
+      {
+        "feature": "helper.arity.2",
+        "balanced": 0.5
+      },
+      {
+        "feature": "helper.arity.3plus",
+        "balanced": 0.5
+      },
+      {
+        "feature": "helper.arity.max",
+        "balanced": 0.5
+      },
+      {
+        "feature": "helper.calls",
+        "balanced": 0.5
+      },
+      {
+        "feature": "helper.chars.bucket.max",
+        "balanced": 0.5
+      },
+      {
+        "feature": "helper.conditionals",
+        "balanced": 0.5
+      },
+      {
+        "feature": "helper.depth.max",
+        "balanced": 0.5
+      },
+      {
+        "feature": "helper.depth.mean",
+        "balanced": 0.5
+      },
+      {
+        "feature": "helper.functions",
+        "balanced": 0.5
+      },
+      {
+        "feature": "helper.has.call",
+        "balanced": 0.5
+      },
+      {
+        "feature": "helper.has.conditional",
+        "balanced": 0.5
+      },
+      {
+        "feature": "helper.has.loop",
+        "balanced": 0.5
+      },
+      {
+        "feature": "helper.has.member",
+        "balanced": 0.5
+      },
+      {
+        "feature": "helper.ident.camel",
+        "balanced": 0.5
+      },
+      {
+        "feature": "helper.ident.other",
+        "balanced": 0.5
+      },
+      {
+        "feature": "helper.ident.pascal",
+        "balanced": 0.5
+      },
+      {
+        "feature": "helper.ident.single",
+        "balanced": 0.5
+      },
+      {
+        "feature": "helper.ident.snake",
+        "balanced": 0.5
+      },
+      {
+        "feature": "helper.identifiers",
+        "balanced": 0.5
+      },
+      {
+        "feature": "helper.lines.bucket.max",
+        "balanced": 0.5
+      },
+      {
+        "feature": "helper.loops",
+        "balanced": 0.5
+      },
+      {
+        "feature": "helper.members",
+        "balanced": 0.5
+      },
+      {
+        "feature": "helper.numbers",
+        "balanced": 0.5
+      },
+      {
+        "feature": "helper.strings",
+        "balanced": 0.5
+      },
+      {
+        "feature": "site.arity.0",
+        "balanced": 0.5
+      },
+      {
+        "feature": "site.arity.1",
+        "balanced": 0.5
+      },
+      {
+        "feature": "site.arity.2",
+        "balanced": 0.5
+      },
+      {
+        "feature": "site.arity.3plus",
+        "balanced": 0.5
+      },
+      {
+        "feature": "site.arity.max",
+        "balanced": 0.5
+      },
+      {
+        "feature": "site.arity.mean",
+        "balanced": 0.5
+      },
+      {
+        "feature": "site.calls",
+        "balanced": 0.5
+      },
+      {
+        "feature": "site.chars.bucket",
+        "balanced": 0.5
+      },
+      {
+        "feature": "site.conditionals",
+        "balanced": 0.5
+      },
+      {
+        "feature": "site.count",
+        "balanced": 0.5
+      },
+      {
+        "feature": "site.depth.max",
+        "balanced": 0.5
+      },
+      {
+        "feature": "site.depth.mean",
+        "balanced": 0.5
+      },
+      {
+        "feature": "site.functions",
+        "balanced": 0.5
+      },
+      {
+        "feature": "site.has.call",
+        "balanced": 0.5
+      },
+      {
+        "feature": "site.has.conditional",
+        "balanced": 0.5
+      },
+      {
+        "feature": "site.has.loop",
+        "balanced": 0.5
+      },
+      {
+        "feature": "site.has.member",
+        "balanced": 0.5
+      },
+      {
+        "feature": "site.ident.camel",
+        "balanced": 0.5
+      },
+      {
+        "feature": "site.ident.other",
+        "balanced": 0.5
+      },
+      {
+        "feature": "site.ident.pascal",
+        "balanced": 0.5
+      },
+      {
+        "feature": "site.ident.single",
+        "balanced": 0.5
+      },
+      {
+        "feature": "site.ident.snake",
+        "balanced": 0.5
+      },
+      {
+        "feature": "site.identifiers",
+        "balanced": 0.5
+      },
+      {
+        "feature": "site.keywords",
+        "balanced": 0.5
+      },
+      {
+        "feature": "site.lines.bucket",
+        "balanced": 0.5
+      },
+      {
+        "feature": "site.loops",
+        "balanced": 0.5
+      },
+      {
+        "feature": "site.members",
+        "balanced": 0.5
+      },
+      {
+        "feature": "site.numbers",
+        "balanced": 0.5
+      },
+      {
+        "feature": "site.operators",
+        "balanced": 0.5
+      },
+      {
+        "feature": "site.strings",
+        "balanced": 0.5
+      },
+      {
+        "feature": "site.templates",
+        "balanced": 0.5
+      }
+    ],
+    "top": [
+      {
+        "feature": "atoms.count",
+        "balanced": 0.5
+      },
+      {
+        "feature": "atoms.helpers.count",
+        "balanced": 0.5
+      },
+      {
+        "feature": "atoms.helpers.max",
+        "balanced": 0.5
+      },
+      {
+        "feature": "atoms.refs.count",
+        "balanced": 0.5
+      },
+      {
+        "feature": "atoms.refs.max",
+        "balanced": 0.5
+      }
+    ],
+    "gate": "pass"
   },
   "leaks": 0,
   "forbidden": [],

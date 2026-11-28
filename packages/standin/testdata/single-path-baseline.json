@@ -1,7 +1,7 @@
 {
   "kind": "standin/baseline",
   "corpus": "packages/joggle/testdata/single-path-corpus.jsonl",
-  "corpusHash": "1b8f6ce76ec1e22a",
+  "corpusHash": "3a04271c51e9fba0",
   "support": 120,
   "labels": [
     {

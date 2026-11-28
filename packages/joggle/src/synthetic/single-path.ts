@@ -88,9 +88,10 @@ export type SyntheticProvenance = {
    * A stable grouping key, fixed before the family is known to the predicate.
    *
    * Grouped cross-validation needs a split that is not re-derived from the
-   * label, so the generator records the recipe (family, shape, seed bucket)
-   * that built the item. Two items in one group share a structure; a fold that
-   * holds the group out has not seen it.
+   * label, so the generator records the recipe (shape, bucket, plan) that built
+   * the item. The three families render one plan, so a group spans the labels and
+   * its structure is identical in each; a fold that holds the group out has seen
+   * none of it.
    */
   readonly group: string
 }
@@ -116,24 +117,6 @@ export type CorpusCounts = {
   readonly near_miss: number
 }
 
-/** One feature's out-of-fold balanced accuracy, as the separability pass reports it. */
-export type CorpusSeparabilityRow = {
-  readonly feature: string
-  readonly balanced: number
-}
-
-/**
- * The separability audit's place in the manifest.
- *
- * The generator does not import the auditor (the seam is a format), so this
- * section is added by `standin separability` after the corpus is written. It is
- * optional here because a freshly generated manifest has not been audited yet.
- */
-export type CorpusSeparability = {
-  readonly top: ReadonlyArray<CorpusSeparabilityRow>
-  readonly gate: "pass" | "fail"
-}
-
 /** The committed record of one corpus emission. */
 export type CorpusManifest = {
   readonly corpusHash: string
@@ -145,13 +128,12 @@ export type CorpusManifest = {
   readonly groups: Readonly<Record<string, number>>
   readonly predicateFailures: number
   readonly duplicates: number
-  readonly separability?: CorpusSeparability | undefined
 }
 
 /** The rule whose question this corpus asks. */
 export const SINGLE_PATH_RULE_ID = "joggle/single-path"
 /** The generator's version: bumping it retires every committed corpus. */
-export const GENERATOR_VERSION = "2"
+export const GENERATOR_VERSION = "3"
 /** The predicate's name, recorded on every item so a label can be re-derived. */
 export const PREDICATE_ID = "single-path.v1"
 /** The predicate's version: a changed probe set or evaluator is a new predicate. */
@@ -296,8 +278,8 @@ const SCALES: readonly string[] = ["1.2", "2.5", "0.5", "1.8"]
 /** Divisors and second-part precisions, likewise length-preserving. */
 const RATES: readonly string[] = ["100", "250", "365"]
 const SECONDS: readonly number[] = [1, 2, 3]
-/** Whitespace, which changes the bytes without changing the value. */
-const LAYOUTS: readonly string[] = ["tight", "spaced"]
+/** Whitespace, including line breaks, which changes the bytes without changing the value. */
+const LAYOUTS: readonly string[] = ["tight", "spaced", "line", "block"]
 /** A redundant pair of parentheses, also value-preserving. */
 const OUTERS: readonly string[] = ["bare", "wrapped"]
 /** A value-preserving string concat on one side; it adds a string and an operator. */
@@ -305,6 +287,28 @@ const LEADS: readonly string[] = ["bare", "text"]
 const TAILS: readonly string[] = ["bare", "text"]
 /** A redundant pair of parentheses around the input. */
 const INPUTS: readonly string[] = ["value", "wrapped"]
+/** Reference names a site can interpolate; the count is the structural variable. */
+const REF_POOL: readonly string[] = ["value", "rate", "total", "digits"]
+
+/**
+ * Helper-body preludes, cycled by the plan.
+ *
+ * The predicate reads only the returned expression, so these statements vary the
+ * body's shape -- identifiers, calls, arity, depth, loops, conditionals and literals --
+ * without changing the label. None contains the word `return`, because
+ * `returnedExpression` takes the first one it finds.
+ */
+const PRELUDE_STYLES: ReadonlyArray<ReadonlyArray<string>> = [
+  [],
+  ["const raw_value = value"],
+  ["const doubled = value * 2", "const label = value.toString()"],
+  ["const MAX = value", "if (value < 0) {", "  value = value", "}"],
+  ["for (let step = 0; step < 3; step += 1) {", "  value = value", "}"],
+  ["const clamp = (input) => Math.min(0, Math.max(input, 0))"],
+  ["const parts = [value, value, value]", "const joined = value.toFixed(2)"],
+  ['const unit = "USD"', "const bounded = Math.max(value, 0, 1)"],
+  ["const rawText = value", "const nearest = Math.min(value, value)"],
+]
 
 /**
  * The semantic side of a rendering: what text surrounds the value and how the
@@ -342,6 +346,20 @@ type Plan = {
   readonly unit: string
   readonly helperFile: string
   readonly helperName: string
+  /** How many atoms the item holds. One is the minimum the rule asks about. */
+  readonly atoms: number
+  /** How many helper bodies the main atom offers. The first is the plan's own side. */
+  readonly helpers: number
+  /** How many reference names each site declares. */
+  readonly refs: number
+  /** Which `PRELUDE_STYLES` entry every helper body carries. */
+  readonly prelude: ReadonlyArray<string>
+  /** Sites for the extra atoms; each differs semantically from the plan's site. */
+  readonly extraSides: ReadonlyArray<Side>
+  /** Extra helper sides; each differs semantically from the plan's site. */
+  readonly decoySides: ReadonlyArray<Side>
+  /** The plan's identity, so a group names the structure and not the label. */
+  readonly index: number
 }
 
 /** One value an expression evaluates to. Tagged, so narrowing never needs `typeof`. */
@@ -797,9 +815,22 @@ export const generate = ({
     }
   }
 
+  /**
+   * The whitespace around `+`, including line breaks.
+   *
+   * A line break is whitespace to the evaluator and a different body size to the
+   * scanner, which is exactly the kind of variety a matrix has to see.
+   */
+  const glueOf = (layout: string): string => {
+    if (layout === "spaced") return " + "
+    if (layout === "line") return " +\n  "
+    if (layout === "block") return "\n  + "
+    return "+"
+  }
+
   const render = (recipe: RecipeId, side: Side, decoration: Decoration): string => {
     const input = decoration.input === "wrapped" ? "(value)" : "value"
-    const glue = decoration.layout === "spaced" ? " + " : "+"
+    const glue = glueOf(decoration.layout)
     const core = renderRecipe(recipe, side, glue, input)
     const led = decoration.lead === "text" ? '""' + glue + core : core
     const tailed = decoration.tail === "text" ? led + glue + '""' : led
@@ -908,39 +939,90 @@ export const generate = ({
     const numbers = NUMBER_CYCLE[index % NUMBER_CYCLE.length] ?? 0
     const cursor = cursors.get(numbers) ?? 0
     cursors.set(numbers, cursor + 1)
+    const recipe = recipeFor(numbers, cursor)
+    const side = randomSide()
+    // Structure is chosen here, before a family is chosen: atoms, helpers, refs and
+    // the helper prelude are the plan's, so the three renderings of one plan cannot
+    // differ in any column a structural feature reads.
+    const atoms = 1 + (index % 3)
+    const helpers = 1 + (index % 4)
     plan.push({
-      recipe: recipeFor(numbers, cursor),
-      side: randomSide(),
+      recipe,
+      side,
       site: randomDecoration(),
       helper: randomDecoration(),
-      bucket: Math.floor(random() * 4),
+      bucket: index % 4,
       siteFile: pick(SITE_FILES, "src/receipt.ts"),
       unit: pick(UNITS, "renderReceipt"),
       helperFile: pick(HELPER_FILES, "src/money.ts"),
       helperName: pick(HELPER_NAMES, "formatAmount"),
+      atoms,
+      helpers,
+      refs: 1 + (index % REF_POOL.length),
+      prelude: PRELUDE_STYLES[index % PRELUDE_STYLES.length] ?? [],
+      // A substitution is length-preserving, so a decoy or an extra site changes the
+      // value and not the shape. Every one of them differs from the plan's site.
+      extraSides: Array.from({ length: atoms - 1 }, () => substitute(side, recipe, 1)),
+      decoySides: Array.from({ length: helpers - 1 }, (_, at) =>
+        substitute(side, recipe, 1 + (at % 2)),
+      ),
+      index,
     })
   }
 
+  const bodyOf = (name: string, expression: string, prelude: ReadonlyArray<string>): string =>
+    "function " + name + "(value) {\n" +
+    prelude.map((line) => "  " + line + "\n").join("") +
+    "  return " + expression + "\n}"
+
   const build = (family: SinglePathFamily, entry: Plan): SyntheticItem => {
-    const siteExpression = render(entry.recipe.id, entry.side, entry.site)
     const helperSide = family === "reimplements"
       ? entry.side
       : substitute(entry.side, entry.recipe, family === "near_miss" ? 1 : 2)
-    const helperExpression = render(entry.recipe.id, helperSide, entry.helper)
+    const helperSides = [helperSide, ...entry.decoySides]
 
-    const atom: SyntheticAtom = {
-      site: { unit: entry.unit, file: entry.siteFile, refs: ["value"], source: siteExpression },
-      helpers: [
-        {
-          name: entry.helperName,
+    const atomOf = (siteSide: Side): SyntheticAtom => {
+      const siteExpression = render(entry.recipe.id, siteSide, entry.site)
+      const helpers = helperSides.map((side, at) => {
+        const name = at === 0 ? entry.helperName : entry.helperName + String(at + 1)
+        return {
+          name,
           file: entry.helperFile,
-          body: `function ${entry.helperName}(value) {\n  return ${helperExpression}\n}`,
+          body: bodyOf(name, render(entry.recipe.id, side, entry.helper), entry.prelude),
+        }
+      })
+      return {
+        site: {
+          unit: entry.unit,
+          file: entry.siteFile,
+          refs: REF_POOL.slice(0, entry.refs),
+          source: siteExpression,
         },
-      ],
+        helpers,
+      }
     }
+
+    const atoms: Record<string, SyntheticAtom> = {}
+    const atom = atomOf(entry.side)
     const id = atomId(atom)
+    atoms[id] = atom
+    // An extra atom carries a site and no helpers: its site is a second structural
+    // observation the rule can be asked about, and a helper list of its own would be a
+    // second chance to cover the plan's site by accident.
+    for (const extraSide of entry.extraSides) {
+      const extra: SyntheticAtom = {
+        site: {
+          unit: entry.unit,
+          file: entry.siteFile,
+          refs: REF_POOL.slice(0, entry.refs),
+          source: render(entry.recipe.id, extraSide, entry.site),
+        },
+        helpers: [],
+      }
+      atoms[atomId(extra)] = extra
+    }
     const question = verdictQuestion(id)
-    const itemState: SinglePathState = { atoms: { [id]: atom } }
+    const itemState: SinglePathState = { atoms }
     return {
       question: {
         ruleId: SINGLE_PATH_RULE_ID,
@@ -963,7 +1045,9 @@ export const generate = ({
         source: "synthetic",
         truth: evaluate(itemState).executed,
         family,
-        group: "single-path/" + family + "/" + entry.recipe.kind + "/" + String(entry.bucket),
+        // The plan, not the family: the three renderings share one structure, so a
+        // fold that holds a group out has seen none of that structure on either label.
+        group: "single-path/" + entry.recipe.kind + "/" + String(entry.bucket) + "/" + String(entry.index),
       },
     }
   }

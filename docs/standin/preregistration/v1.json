@@ -13,8 +13,8 @@
   },
   "corpus": {
     "path": "packages/joggle/testdata/single-path-corpus.jsonl",
-    "corpusHash": "1b8f6ce76ec1e22a",
-    "generatorVersion": "2",
+    "corpusHash": "3a04271c51e9fba0",
+    "generatorVersion": "3",
     "predicateVersion": "1",
     "seed": 1,
     "role": "training and separability diagnosis only -- never the scoring set"
@@ -55,9 +55,21 @@
     "insufficientData": "if a label has fewer than 30 test items, or the CI is too wide to distinguish a 5-point effect, record insufficient_data -- not a failure"
   },
   "baselines": [
-    { "name": "prior", "definition": "always the majority label", "scores": "macro recall 1/K exactly" },
-    { "name": "structural stump", "definition": "best single feature, fitted on training groups, scored on held-out groups", "scores": "macro recall, out-of-fold" },
-    { "name": "open decision model 0.8B", "definition": "smallest open decision model, our exact state and question definitions, its own prompt format, trained on none of our split, version pinned", "reports": "macro recall, BA*, coverage, cost, latency" }
+    {
+      "name": "prior",
+      "definition": "always the majority label",
+      "scores": "macro recall 1/K exactly"
+    },
+    {
+      "name": "structural stump",
+      "definition": "best single feature, fitted on training groups, scored on held-out groups",
+      "scores": "macro recall, out-of-fold"
+    },
+    {
+      "name": "open decision model 0.8B",
+      "definition": "smallest open decision model, our exact state and question definitions, its own prompt format, trained on none of our split, version pinned",
+      "reports": "macro recall, BA*, coverage, cost, latency"
+    }
   ],
   "stoppingRule": {
     "priorWins": "if the prior beats the head on the primary metric, stop training this shape",
