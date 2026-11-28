@@ -465,6 +465,43 @@ the sum over stages.
 
 ---
 
+## 8. The technique map: seven implementations, one recipe
+
+Read together, `gpu-lexer`, `gpu-time`, `gpu-query`, `gpu-cron`, `neural-flexbox`, `TinySarf` and
+`Truffler` are the same recipe with different nouns.
+
+| project        | params / size                  | the technique we take                                                                                                                                                                                            |
+| -------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| gpu-lexer      | 50,681 int6 weights, 30.28 KiB | mechanical CPU featurisation (shape, length, edge chars, neighbour pairs); sparse embedding; bidirectional affine scans; binary tree merge for whole-file context; **agreement with Shiki**, repo-disjoint split |
+| gpu-time       | small, 35 token roles          | no word list at all — character shape, case, length, hashes; roles + a separate boundary score; TypeScript builds the schedule; rejected expressions carry diagnostics                                           |
+| gpu-query      | 29,597                         | **a port of gpu-time's architecture** with a new lexicon, label set, generator and resolver; schema injected as feature rows _without field names_; refuses role sequences that cannot form a legal clause       |
+| gpu-cron       | 35,783, 40 KB budget           | six-bit **fake quantisation in the last epochs**; WGSL runtime with zero deps; **browser outputs compared to quantised trainer fixtures**; a size budget enforced by a script                                    |
+| neural-flexbox | 36,354, 33 KiB brotli          | 152k **synthetic** layouts measured in Chromium; balanced/invariant cases; int8 with float scales; a **model card with p95 and max**, not a mean                                                                 |
+| TinySarf       | 220k + 25k CNNs                | teacher-generated labels (CAMeL) with licence and attribution; top-k ambiguity as an output; an explicit "no human gold evaluation" status                                                                       |
+| Truffler       | no model                       | labelled answers as an **embedding**: one float per label, weighted dot product in SQL, streaming rerank — deterministic code around a judgement provider                                                        |
+
+The shared recipe, in order:
+
+1. **Mechanise the input on the CPU.** No tokenizer, no vocabulary, no learned embedding table for words.
+   Features are hashed and shaped; the model sees sparse integer rows.
+2. **One architecture, many tasks.** gpu-query is gpu-time with a swapped lexicon, label set and
+   generator — not a new model. This is the pattern for joggle: one panel scorer across rules.
+3. **Linear context, not attention.** `state[t] = gate[t] * state[t-1] + candidate[t]` (a blocked
+   parallel prefix scan), plus a local convolution and a tree merge. O(n), quantises well, maps to a GPU.
+4. **A deterministic assembler after the model** that can reject what it cannot compile.
+5. **Synthesis with structure-first splits** — assign meanings/families to disjoint splits _before_
+   rendering, so paraphrases cannot leak across them.
+6. **Teacher labels are named, not hidden** (Shiki, CAMeL, Jev), and quality is stated as agreement.
+7. **Quantise, then prove parity** against the trainer's own outputs, under a byte budget in CI.
+8. **Report tails**: p95, max, false-accept counts, and what the model is not for.
+
+Three consequences for this plan. The head in ticket 4 should be a **featurised ~40k-parameter
+model**, not a 22 MB sentence encoder: every shipped example in this set is in that range, and the
+burst of "one function, one tiny net" models came from exactly that trade. `standin`'s promotion gate
+should gain a **size budget and a parity check**, because a head that cannot be quantised is not
+shippable here. And the corpus generator should assign **families to splits before rendering**, the
+way gpu-cron does, or the near-miss family will leak into verification and inflate it.
+
 ## 9. Open questions
 
 - Does the room report belong on the next tool-call boundary, or on the agent's own turn boundary?
