@@ -535,6 +535,46 @@ Gates that follow: exact-clone rules return zero findings on the **live** namesp
 fact only; dependency-graph and ability evals are reported separately; and Unison stays out of the
 training split until a per-language transfer gate passes.
 
+## 8c. The plan is three slices, not seven phases
+
+We already shipped three vertical slices (corpus, abstaining provider, baseline + gate) while describing a
+seven-phase ladder. The ladder was a waterfall we did not follow and should not start now.
+
+**Two records get pinned**, because every corpus row joins on them: the **question identity**
+(instructions + criteria + state-path schema + extraction version, hashed) and the **atom reference**
+(what a state path points at, structurally). Everything else — Item, Manifest, Corpus, metrics — is
+extracted from the first consumer, and deleted if unused.
+
+**The head family splits in two, and the split is load-bearing:**
+
+| head           | input                                                                         | crosses languages? | trained on Unison? |
+| -------------- | ----------------------------------------------------------------------------- | ------------------ | ------------------ |
+| **structural** | node kind, arity, subtree hashes, dependency edge shapes, size, pair relation | yes                | yes, as a tier     |
+| **lexical**    | token similarity (not identity), spelling distance, identifier shape          | no                 | never              |
+
+`naming-drift` and `one-concept-one-type` need token **similarity** — same concept, different spelling. Hash
+the name tokens and every drift pair becomes "different", which is what a genuine difference looks like too.
+So the lexical head keeps raw-ish tokens, per language, and takes the teacher; the structural head is the one
+that can be normalised across languages, and it cannot carry `same_definition` at all: an Elixir pipe chain
+and a TS method chain are the same computation with different shapes, and any normaliser coarse enough to
+equate them also equates things that are not the same.
+
+**One pass = one rule end to end**: corpus, featurise, baseline, train-or-delete decision, gate. Shared
+infrastructure is extracted from the second and third rule, not designed before the first. Order by influence
+from the ablation, not by ease. The test for a well-shaped pass: it names the **number that moved**. A pass
+that refactors extractors for all languages has no number and is a horizontal phase in disguise.
+
+**Kill criteria**, all measurable with what exists:
+
+1. **The prior wins.** If the prior-weighted baseline beats the trained head on the frozen verification set
+   across the top-influence shapes, stop — at 85% majority, a constant is the product.
+2. **Abstention eats the gain.** If reaching the promotion threshold needs coverage under ~70%, stop: the tool
+   is a filter, not a judge.
+3. **The advantage is repo-shaped.** Grouped CV by repo/unit first, before any item-level split. A margin that
+   exists only item-wise is a memorised repo.
+4. **Fewer than three viable shapes.** If fewer than three shapes clear influence > 0 _and_ per-label support,
+   there is nothing general to train: stop and spend the passes deleting questions.
+
 ## 9. Open questions
 
 - Does the room report belong on the next tool-call boundary, or on the agent's own turn boundary?
