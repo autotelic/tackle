@@ -52,7 +52,7 @@ export interface Row {
   readonly phase: string
   readonly head?: string
   readonly checkpoint?: { readonly sha?: string }
-  readonly notify?: { readonly session?: string; readonly transport?: string }
+  readonly notify?: { readonly session?: string; readonly transport?: string } | undefined
   readonly running?: { readonly pass?: number } | null
   readonly pendingEvents?: number
   readonly nextEvent?: { readonly id?: string } | null

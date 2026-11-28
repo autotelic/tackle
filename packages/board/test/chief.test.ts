@@ -297,6 +297,7 @@ test("the handoff record carries the mandate and where the conversation is", () 
     workstream: planned.workstream,
   })
   const target = handoffFile({ session, home: h })
+  mkdirSync(chiefDir({ session, home: h }), { recursive: true })
   writeFileSync(target, JSON.stringify(record, null, 2) + "\n")
   const written = JSON.parse(readFileSync(target, "utf8")) as { readonly mandate: string }
   expect(written.mandate).toBe(planned.mandate)
