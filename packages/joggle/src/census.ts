@@ -5,6 +5,7 @@ import { containmentPairs, exactGroups, fieldGroups } from "./candidates.ts"
 import { canonical } from "./canonical.ts"
 import { policy } from "./policy.ts"
 import { everyFile } from "./rule.ts"
+import { reversalClassSupport, type SupportedFor } from "./rules/reversal.ts"
 import { singlePathCandidates } from "./rules/single-path.ts"
 import { shortHash } from "./state.ts"
 import { unitFields, type Unit, type Workspace } from "./workspace.ts"
@@ -46,11 +47,29 @@ export interface CandidateSeed {
   readonly state: Schema.Json
 }
 
+/**
+ * One generator class, mapped to the rule stage that consumes it.
+ *
+ * The type is deliberately wider than reversal's: each generator declares its
+ * own class names, and the split must still be computed from a mapping rather
+ * than from a name the census happened to see.
+ */
+export interface ClassSupport {
+  readonly className: string
+  /** The rule stage, named in the rule's own vocabulary. */
+  readonly stage: string
+  readonly supportedFor: SupportedFor
+  readonly decisionId: string | null
+  readonly requires: ReadonlyArray<ReadonlyArray<string>>
+}
+
 /** The generator for one rule, and the stages it can attribute a candidate to. */
 export interface NaturalGenerator {
   readonly ruleId: string
   /** Every stage, including the ones that produced nothing this run. */
   readonly classNames: ReadonlyArray<string>
+  /** The class-to-stage table this generator's split is computed from. */
+  readonly classSupport: ReadonlyArray<ClassSupport>
   readonly candidates: (workspace: Workspace) => ReadonlyArray<CandidateSeed>
 }
 
@@ -210,12 +229,22 @@ const reversalCandidates = (workspace: Workspace): ReadonlyArray<CandidateSeed> 
 const GENERATORS: ReadonlyArray<NaturalGenerator> = [
   {
     ruleId: "joggle/reversal",
-    classNames: ["groups", "exact", "contained"],
+    classNames: reversalClassSupport.map((support) => support.className),
+    classSupport: reversalClassSupport,
     candidates: reversalCandidates,
   },
   {
     ruleId: "joggle/single-path",
     classNames: ["sites"],
+    classSupport: [
+      {
+        className: "sites",
+        stage: "verdict",
+        supportedFor: "expand",
+        decisionId: "verdict",
+        requires: [["site"], ["helpers"]],
+      },
+    ],
     candidates: (workspace) => {
       const textOf = new Map(workspace.files.map((file) => [file.path, file.text]))
       return singlePathCandidates({ workspace, scope: everyFile }).map((candidate) => {
@@ -297,6 +326,101 @@ export interface NaturalRepoInput {
   readonly workspace: Workspace
 }
 
+/**
+ * The three buckets a candidate count is split into.
+ *
+ * `decidable` is exact + contained: the stages whose answer is a fact the run
+ * already computed. `judgement` is the expand stage: the only count that can
+ * yield labels. `unreachable` is a candidate whose class the mapping does not
+ * know, or whose state lacks a fact its stage needs. A class is never counted as
+ * yield just because its generator ran.
+ */
+export interface ClassSplit {
+  readonly decidable: number
+  readonly judgement: number
+  readonly unreachable: number
+  /** What each count feeds. `unreachable` feeds nothing, so its value is null. */
+  readonly supportedFor: Readonly<
+    Record<"decidable" | "judgement" | "unreachable", SupportedFor | null>
+  >
+}
+
+/** A JSON object, as a schema so the fact check is parsed rather than typeof'd. */
+const JsonObject = Schema.Record(Schema.String, Schema.Json)
+
+/** True when a candidate's state carries every fact its stage declares. */
+const hasFacts = (
+  state: Schema.Json,
+  requires: ReadonlyArray<ReadonlyArray<string>>,
+): boolean => {
+  for (const path of requires) {
+    let current: Schema.Json | undefined = state
+    for (const key of path) {
+      if (!Schema.is(JsonObject)(current)) return false
+      current = current[key]
+    }
+    if (current === undefined) return false
+  }
+  return true
+}
+
+/**
+ * The stage mapping for one candidate, or undefined when it is unreachable.
+ *
+ * The mapping is the rule's own (`reversalClassSupport`), not a table per repo:
+ * a repository cannot change which stage consumes a class, and a class that is
+ * missing from the mapping is unreachable rather than silently counted.
+ */
+export const classSupportOf = (
+  candidate: { readonly className: string; readonly state: Schema.Json },
+  mapping: ReadonlyArray<ClassSupport> = reversalClassSupport,
+): ClassSupport | undefined => {
+  const support = mapping.find((entry) => entry.className === candidate.className)
+  if (support === undefined) return undefined
+  return hasFacts(candidate.state, support.requires) ? support : undefined
+}
+
+/** The empty split, so every report carries the same bucket names. */
+export const emptySplit = (): ClassSplit => ({
+  decidable: 0,
+  judgement: 0,
+  unreachable: 0,
+  supportedFor: { decidable: "fact", judgement: "expand", unreachable: null },
+})
+
+/**
+ * Split candidates into decidable facts, judgements, and unreachable rows.
+ *
+ * Derived from the rule's stage map and each candidate's state -- never from a
+ * repository name or a per-repo count.
+ */
+export const splitOf = (
+  candidates: ReadonlyArray<{
+    readonly className: string
+    readonly state: Schema.Json
+  }>,
+  mapping: ReadonlyArray<ClassSupport> = reversalClassSupport,
+): ClassSplit => {
+  const split = emptySplit()
+  let decidable = 0
+  let judgement = 0
+  let unreachable = 0
+  for (const candidate of candidates) {
+    const support = classSupportOf(candidate, mapping)
+    if (support === undefined) unreachable += 1
+    else if (support.supportedFor === "fact") decidable += 1
+    else judgement += 1
+  }
+  return { ...split, decidable, judgement, unreachable }
+}
+
+const addSplit = (input: { readonly total: ClassSplit; readonly next: ClassSplit }): ClassSplit => ({
+  decidable: input.total.decidable + input.next.decidable,
+  judgement: input.total.judgement + input.next.judgement,
+  unreachable: input.total.unreachable + input.next.unreachable,
+  supportedFor: input.total.supportedFor,
+})
+
 export interface RepoCensus {
   readonly repo: string
   readonly path: string
@@ -305,6 +429,7 @@ export interface RepoCensus {
   readonly files: number
   readonly candidates: number
   readonly classes: Readonly<Record<string, number>>
+  readonly split: ClassSplit
 }
 
 export interface OrgCensus {
@@ -312,6 +437,7 @@ export interface OrgCensus {
   readonly repos: number
   readonly candidates: number
   readonly classes: Readonly<Record<string, number>>
+  readonly split: ClassSplit
 }
 
 export interface Census {
@@ -319,6 +445,10 @@ export interface Census {
   readonly repos: ReadonlyArray<RepoCensus>
   readonly orgs: ReadonlyArray<OrgCensus>
   readonly candidates: number
+  /** The pooled buckets: the same mapping, summed over every repo. */
+  readonly split: ClassSplit
+  /** The class-to-decision table the split was computed from. */
+  readonly classSupport: ReadonlyArray<ClassSupport>
 }
 
 export interface EffectiveGroups {
@@ -342,6 +472,10 @@ export interface Feasibility {
   readonly candidates: number
   /** Candidates pooled per generator class, across every repo. */
   readonly pooledPerClass: Readonly<Record<string, number>>
+  /** The same counts, split by the stage they feed. */
+  readonly split: ClassSplit
+  /** The class-to-decision table the split was computed from. */
+  readonly classSupport: ReadonlyArray<ClassSupport>
   /** Per repo, the share of its candidates whose hash occurs in another repo. */
   readonly crossRepoDuplicateShare: Readonly<Record<string, number>>
   /** The same share over the pooled set rather than repo by repo. */
@@ -408,12 +542,13 @@ export const censusOf = (input: {
   const repoRows: Array<RepoCensus> = []
   const orgClasses = new Map<
     string,
-    { repos: number; candidates: number; classes: Map<string, number> }
+    { repos: number; candidates: number; classes: Map<string, number>; split: ClassSplit }
   >()
 
   for (const repo of input.repos) {
     const counts = zeroCounts(generator.classNames)
     const seeds = generator.candidates(repo.workspace)
+    const split = splitOf(seeds, generator.classSupport)
     for (const seed of seeds) {
       counts.set(seed.className, (counts.get(seed.className) ?? 0) + 1)
       measured.push({
@@ -445,14 +580,17 @@ export const censusOf = (input: {
       files: repo.workspace.files.length,
       candidates: seeds.length,
       classes: countsObject(counts),
+      split,
     })
     const org = orgClasses.get(repo.org) ?? {
       repos: 0,
       candidates: 0,
       classes: zeroCounts(generator.classNames),
+      split: emptySplit(),
     }
     org.repos += 1
     org.candidates += seeds.length
+    org.split = addSplit({ total: org.split, next: split })
     for (const [name, value] of counts) org.classes.set(name, (org.classes.get(name) ?? 0) + value)
     orgClasses.set(repo.org, org)
   }
@@ -464,6 +602,7 @@ export const censusOf = (input: {
       repos: value.repos,
       candidates: value.candidates,
       classes: countsObject(value.classes),
+      split: value.split,
     }))
 
   const repoHashes = new Map<string, Set<string>>()
@@ -509,6 +648,8 @@ export const censusOf = (input: {
       repos: repoRows,
       orgs: orgRows,
       candidates: measured.length,
+      split: splitOf(measured, generator.classSupport),
+      classSupport: generator.classSupport,
     },
     feasibility: {
       ruleId: input.ruleId,
@@ -516,6 +657,8 @@ export const censusOf = (input: {
       orgs: orgRows.length,
       candidates: measured.length,
       pooledPerClass: countsObject(pooled),
+      split: splitOf(measured, generator.classSupport),
+      classSupport: generator.classSupport,
       crossRepoDuplicateShare,
       crossRepoDuplicateSharePooled: pooledDuplicateShare,
       effectiveGroups: {
@@ -528,7 +671,9 @@ export const censusOf = (input: {
       note:
         "Labels do not exist yet: this census counts unlabelled candidates, so support is unknown by construction. " +
         "A class is the generator stage that produced a candidate, not a label; pooledPerClass is therefore a yield, " +
-        "not evidence that the >=30-items-per-label bar is met. effectiveGroups.clusters is the real count " +
+        "not evidence that the >=30-items-per-label bar is met. split derives the buckets from the rule's own stage map " +
+        "(exact + contained are decidable facts; groups is the expand judgement; a class outside the map or missing a fact " +
+        "its stage requires is unreachable). effectiveGroups.clusters is the real count " +
         "(distinct structural hashes); effectiveGroups.crudeAlternative is the requested 1 + (1 - crossRepoDuplicateSharePooled) " +
         "sanity number and is not a cluster count.",
     },

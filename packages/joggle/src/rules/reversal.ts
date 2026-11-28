@@ -1,9 +1,11 @@
 import { Effect, Result, Schema } from "effect"
 import { Decision, DecisionModel } from "effect/ai"
 import { containmentPairs, exactGroups, fieldGroups } from "../candidates.ts"
+import { canonical } from "../canonical.ts"
 import { policy } from "../policy.ts"
 import { locator, messages, reporter } from "../reporting.ts"
 import { budgetNote, outcome, qualityOf, type Rule, type Scope } from "../rule.ts"
+import { shortHash } from "../state.ts"
 import { stagedInput, type StageOutcome } from "../stages.ts"
 import { verdictOf } from "../verdict.ts"
 import type { Diagnostic, Drop } from "../schema.ts"
@@ -40,7 +42,11 @@ const ExpandPanel = Schema.Struct({
   ),
 })
 
-const expandDefinition = Decision.make({
+/**
+ * The expand question, exported because the corpus writes the SAME question into
+ * every labelled line rather than retyping its labels and criteria.
+ */
+export const expandDefinition = Decision.make({
   input: stagedInput(ExpandPanel),
   decisions: {
     expand: Decision.classify({
@@ -61,6 +67,77 @@ const expandDefinition = Decision.make({
     }),
   },
 })
+
+/**
+ * The expand question as a corpus records it: the decision's name, the labels it
+ * offers, and a hash of the criteria. The hash is what lets a label be checked
+ * against the wording that produced it.
+ */
+export interface ExpandQuestion {
+  readonly decisionId: "expand"
+  readonly labelSet: ReadonlyArray<string>
+  readonly criteriaHash: string
+}
+
+export const expandQuestion: ExpandQuestion = {
+  decisionId: "expand",
+  labelSet: Object.keys(expandDefinition.decisions.expand.criteria),
+  criteriaHash: shortHash(canonical(expandDefinition.decisions.expand.criteria)),
+}
+
+/**
+ * Which generator class the census attributes each stage of this rule to.
+ *
+ * The census names the generator stage that produced a candidate; the rule names
+ * the stage that consumes it. This is the only place the two vocabularies meet,
+ * so a split (fact vs judgement) is derived from the rule's own sequence rather
+ * than from a per-repository guess. `requires` names the state a candidate must
+ * carry before its stage can be reached; a candidate missing one is unreachable,
+ * not a judgement.
+ */
+export type ReversalClass = "groups" | "exact" | "contained"
+
+/** Which half of the rule a candidate count feeds. */
+export type SupportedFor = "fact" | "expand"
+
+export interface ReversalClassSupport {
+  readonly className: ReversalClass
+  readonly stage: "contract" | "combine" | "expand"
+  readonly supportedFor: SupportedFor
+  readonly decisionId: "expand" | null
+  readonly requires: ReadonlyArray<ReadonlyArray<string>>
+}
+
+export const reversalClassSupport: ReadonlyArray<ReversalClassSupport> = [
+  {
+    className: "groups",
+    stage: "expand",
+    supportedFor: "expand",
+    decisionId: "expand",
+    requires: [
+      ["panel", "fields"],
+      ["panel", "occurrences"],
+      ["panel", "declarations"],
+    ],
+  },
+  {
+    className: "exact",
+    stage: "contract",
+    supportedFor: "fact",
+    decisionId: null,
+    requires: [["panel", "declarations"]],
+  },
+  {
+    className: "contained",
+    stage: "combine",
+    supportedFor: "fact",
+    decisionId: null,
+    requires: [
+      ["panel", "wholeFields"],
+      ["panel", "partFields"],
+    ],
+  },
+]
 
 /** A declaration's identity for "the same site". */
 const siteKey = (unit: Unit): string =>

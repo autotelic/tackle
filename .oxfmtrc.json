@@ -12,6 +12,8 @@
     "packages/joggle/**",
     "packages/treadle/**",
     "packages/joggle/tests/fixtures/**",
+    "docs/standin/census/**/*.json",
+    "docs/standin/labelled/**",
     "packages/standin/testdata/single-path-features.json",
     "examples/*/tools/ui-catalog/**",
     "packages/board/view/cutlist/**",
