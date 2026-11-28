@@ -191,6 +191,9 @@ export const notifyPass = async (input: {
   const record = await readWorkstream({ id: receipt.workstream, home: input.home })
   const notify = record?.notify
   if (notify === undefined) return undefined
+  // The board extension reads the truth itself; sending through intercom as well would make
+  // one pass two messages with different transports.
+  if ((notify.transport ?? "intercom") === "board") return undefined
   if (!(notify.outcomes ?? defaultNotifyOutcomes).includes(outcome)) return undefined
   const desk = newestDesk(
     (await listDesk({ home: input.home })).filter((item) => item.workstream === receipt.workstream),

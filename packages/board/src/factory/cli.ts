@@ -54,7 +54,7 @@ const usage = [
   "factory — adopt in-flight work as durable workstreams",
   "",
   "Usage:",
-  "  factory adopt --path <worktree> --project <linear> --label <label> [--pr <n> | --delivery trunk] [--reports <dir>] [--repo <owner/name>] [--room <id> --room-root <path>] [--notify <session> [--notify-outcomes done,blocked,gate,failed]] [--phase reconcile|build|compress|land] [--id <id>]",
+  "  factory adopt --path <worktree> --project <linear> --label <label> [--pr <n> | --delivery trunk] [--reports <dir>] [--repo <owner/name>] [--room <id> --room-root <path>] [--notify <session> [--notify-outcomes done,blocked,gate,failed] [--notify-transport intercom|board]] [--phase reconcile|build|compress|land] [--id <id>]",
   "  factory status [--json] [--wait <seconds>]",
   "  factory credentials list [--json]",
   "  factory credentials set --id <id> --kind github|opencode|mcp|service|generic --env NAME[=HOST] [--env ...] [--description <text>]",
@@ -77,7 +77,7 @@ const usage = [
   "  factory ready --id <id> [--at <iso>] [--timeout <ms>]",
   "  factory compress --id <id> [--task <text>] [--answer <desk-answer.json>]",
   "  factory gates --id <id> --file <gates.json>",
-  "  factory notify --id <id> --session <session> [--outcomes done,blocked,gate,failed]",
+  "  factory notify --id <id> --session <session> [--outcomes done,blocked,gate,failed] [--transport intercom|board]",
   "  factory notify --id <id> --clear",
   "  factory attention --id <id> [--session <session>] [--once] [--heartbeat] [--interval <ms>] [--max-interval <ms>]",
   "  factory conventions --id <id> [--path AGENTS.md]",
@@ -927,6 +927,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
         id: { type: "string" },
         session: { type: "string" },
         outcomes: { type: "string" },
+        transport: { type: "string" },
         clear: { type: "boolean", default: false },
       },
       allowPositionals: false,
@@ -948,10 +949,14 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     const unknown = (requested ?? []).filter((outcome) => !Schema.is(NotifyOutcome)(outcome))
     if (unknown.length > 0)
       return fail("--outcomes must be done, blocked, gate or failed: " + unknown.join(", "))
+    const transport = parsed.values.transport
+    if (transport !== undefined && transport !== "intercom" && transport !== "board")
+      return fail("--transport must be intercom or board")
     const notify: Notify | undefined = parsed.values.clear
       ? undefined
       : {
           session: parsed.values.session as string,
+          ...(transport === undefined ? {} : { transport }),
           ...(requested === undefined
             ? {}
             : {
@@ -1495,6 +1500,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       "room-root": { type: "string" },
       notify: { type: "string" },
       "notify-outcomes": { type: "string" },
+      "notify-transport": { type: "string" },
       pr: { type: "string" },
       id: { type: "string" },
       phase: { type: "string", default: "reconcile" },
@@ -1533,9 +1539,12 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     roomId === undefined || roomRoot === undefined ? undefined : { id: roomId, root: roomRoot }
   const notifySession = parsed.values.notify
   const outcomes = parsed.values["notify-outcomes"]
-  // An outcome list with no session names nobody to tell: it is a typo, not a default.
-  if (outcomes !== undefined && notifySession === undefined)
-    return fail("--notify-outcomes needs --notify <session>")
+  const transport = parsed.values["notify-transport"]
+  // An outcome or transport with no session names nobody to tell: it is a typo, not a default.
+  if ((outcomes !== undefined || transport !== undefined) && notifySession === undefined)
+    return fail("--notify-outcomes and --notify-transport need --notify <session>")
+  if (transport !== undefined && transport !== "intercom" && transport !== "board")
+    return fail("--notify-transport must be intercom or board")
   const requested =
     outcomes === undefined
       ? undefined
@@ -1551,6 +1560,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       ? undefined
       : {
           session: notifySession,
+          ...(transport === undefined ? {} : { transport }),
           ...(requested === undefined
             ? {}
             : {

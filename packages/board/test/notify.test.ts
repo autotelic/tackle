@@ -103,6 +103,27 @@ test("adopt records the notify target, and a record written before it decodes un
   }
 }, 20_000)
 
+test("a board-transport workstream does not shell out to intercom", async () => {
+  const f = fixture()
+  try {
+    const intercom = fakeIntercom(f)
+    expect((await adopted(f, { notify: { session: "herdr", transport: "board" } })).ok).toBe(true)
+    await taskEvent(f)
+    const result = await runPass({
+      id: "permissions-1862",
+      worker: "true",
+      at: "2026-11-23T00:02:00.000Z",
+      home: f.home,
+    })
+    expect(result.ok).toBe(true)
+    expect(intercom.sent()).toHaveLength(0)
+    expect(result.receipt?.notify).toBeUndefined()
+  } finally {
+    delete process.env.PI_INTERCOM_CLI
+    rmSync(f.root, { recursive: true, force: true })
+  }
+}, 20_000)
+
 test("a done pass tells the session once, with the truth fields", async () => {
   const f = fixture()
   try {

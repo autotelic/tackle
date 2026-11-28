@@ -52,6 +52,8 @@ export type NotifyOutcome = typeof NotifyOutcome.Type
 export const Notify = Schema.Struct({
   session: Schema.String,
   outcomes: Schema.optional(Schema.Array(NotifyOutcome)),
+  /** Where the notice goes: the local intercom adapter, or the board extension. */
+  transport: Schema.optional(Schema.Literals(["intercom", "board"])),
 })
 export type Notify = typeof Notify.Type
 
