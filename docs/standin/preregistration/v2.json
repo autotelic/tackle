@@ -1,0 +1,89 @@
+{
+  "version": "v2",
+  "status": "draft -- natural-group source and split hashes pending",
+  "programme": "batten",
+  "artifact": "tenon",
+  "operation": "spile",
+  "gates": {
+    "A": {
+      "name": "fidelity",
+      "claim": "the head reproduces the teacher on natural questions, offline",
+      "classify": "macro recall vs teacher >= 0.90 AND recall of the teacher's minority-label answers >= 0.70",
+      "noul": "sign agreement at the rule threshold >= 0.90 AND mean absolute difference from the teacher probability <= 0.15",
+      "coverageFloor": 0.7,
+      "priorRow": "mandatory -- the constant baseline is printed beside the head in every table",
+      "precondition": "influence > 0 for the shape, by the ablation"
+    },
+    "B": {
+      "name": "correctness",
+      "claim": "the head is better than the teacher on the question, not just similar",
+      "labels": "human review, or sandbox execution where the truth is behavioural",
+      "status": "not buildable yet",
+      "onlyGateThatMayPromote": true
+    },
+    "receipt": "a required field clearedGate: 'A-fidelity' | 'B-correctness' -- 'promoted' must never be readable as the stronger claim"
+  },
+  "scoring": {
+    "primarySplit": "natural",
+    "groupKey": "repository",
+    "minRepos": 5,
+    "minTestItemsPerLabelPooled": 30,
+    "minPerLabelPerTestRepo": 5,
+    "labelSource": {
+      "A": "Jev, with provenance: model id, provider, decision version, answer-set hash",
+      "B": "human review (Jev may pre-label; disagreements escalate), or sandbox execution"
+    },
+    "builderRule": "the corpus builder never executes repository code"
+  },
+  "corpus": {
+    "syntheticDemo": {
+      "path": "packages/joggle/testdata/single-path-corpus.jsonl",
+      "corpusHash": "3a04271c51e9fba0",
+      "generatorVersion": "3",
+      "role": "training and separability diagnosis only -- never a scoring set"
+    },
+    "naturalGroupSource": "pending -- pinned repositories at pinned commits",
+    "trainingSplitHash": "pending",
+    "verificationSplitHash": "pending"
+  },
+  "firstHead": {
+    "rule": "joggle/single-path",
+    "why": "its label is the actual question, not a fact code already computes",
+    "criterion": "the first head is chosen because its label is a judgement and its labels exist (teacher for Gate A, human or execution for Gate B) -- NOT by candidate volume, and NOT by code-decidable labels",
+    "cost": "the first head ships no user value; it proves the machinery"
+  },
+  "metrics": {
+    "classifyPrimary": "macro recall over labels present, with unanswered counted wrong",
+    "classifySecondary": ["accuracy on the natural set", "per-label recall", "precision at the rule threshold", "macro recall with abstentions excluded"]
+  },
+  "margin": {
+    "pointEstimate": 0.05,
+    "confidenceInterval": "95% paired repository bootstrap of the difference, 10000 resamples, fixed seed, same groups both arms",
+    "rule": "point estimate >= 0.05 AND the CI excludes zero",
+    "provisional": "CI excludes zero with a lower bound under 0.05, OR one repository supplies more than 60% of the positives",
+    "insufficientData": "a label with fewer than 30 pooled test items, fewer than 5 repos, a test repo missing a label, or a CI too wide to distinguish 5 points"
+  },
+  "baselines": [
+    { "name": "prior", "definition": "always the majority label", "scores": "macro recall 1/L" },
+    { "name": "structural stump", "definition": "best single feature, fitted on training groups, scored out-of-fold" },
+    { "name": "open decision model 0.8B", "definition": "our exact state and question definitions, its own prompt format, trained on none of our split, version pinned; reports macro recall, coverage, cost, latency" }
+  ],
+  "stoppingRule": [
+    "the prior wins on the primary metric -> stop training this shape",
+    "reaching the bar needs coverage below 0.70 -> stop",
+    "the advantage vanishes under grouped CV by repository -> stop",
+    "fewer than three shapes clear influence > 0 and per-label support -> stop and delete questions instead"
+  ],
+  "discipline": [
+    "the public Decision Index is a secondary diagnostic, never a gate",
+    "the balanced corpus is never a scoring set",
+    "no companion Noul ships without measured influence > 0",
+    "any label recoverable from a field in model-visible state invalidates the item"
+  ],
+  "signatures": {
+    "preregistration": "pending -- human operator via a factory desk answer; the agent prepares, never signs",
+    "promotion": "pending -- human operator; the maintainer may veto conformance, must not promote",
+    "separationOfDuties": "the same person does not sign both",
+    "record": "every promotion receipt names clearedGate"
+  }
+}
