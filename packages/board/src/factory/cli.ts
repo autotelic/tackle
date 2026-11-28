@@ -882,6 +882,13 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       })
       // A running pass writes receipts and touches its record while its printed truth stays
       // the same. The line, not the signature, is what a chief reads; do not send it twice.
+      // A plain start is also not news: seed the baseline instead of sending it. `--once`
+      // asks for that first line explicitly, and `--heartbeat` asks for every interval.
+      if (lastText === null && !force && !heartbeat) {
+        lastText = text
+        console.log("factory: " + record.id + " attention baseline")
+        return row.record.phase === "done" ? "stopped" : "same"
+      }
       if (!force && !heartbeat && text === lastText) {
         console.log("factory: " + record.id + " attention unchanged")
         return "same"
@@ -899,7 +906,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     }
 
     let interval = initial
-    const initialSend = await sendAttention(true)
+    const initialSend = await sendAttention(parsed.values.once)
     if (parsed.values.once || initialSend === "stopped") return
     for (;;) {
       const waited = await waitForAttention({
