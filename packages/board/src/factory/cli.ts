@@ -76,6 +76,8 @@ const usage = [
   "  factory ready --id <id> [--at <iso>] [--timeout <ms>]",
   "  factory compress --id <id> [--task <text>] [--answer <desk-answer.json>]",
   "  factory gates --id <id> --file <gates.json>",
+  "  factory notify --id <id> --session <session> [--outcomes done,blocked,gate,failed]",
+  "  factory notify --id <id> --clear",
   "  factory conventions --id <id> [--path AGENTS.md]",
   "  factory retire --id <id> [--close-pr]",
   "  factory daemon start --worker <command> [--interval <ms>]",
@@ -814,6 +816,61 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       control: true,
     })
     console.log("factory: " + record.id + " conventions " + path + " @ " + sha.slice(0, 12))
+    return
+  }
+
+  if (command === "notify") {
+    const parsed = parseArgs({
+      args: argv.slice(1),
+      options: {
+        id: { type: "string" },
+        session: { type: "string" },
+        outcomes: { type: "string" },
+        clear: { type: "boolean", default: false },
+      },
+      allowPositionals: false,
+    })
+    if (parsed.values.id === undefined) return fail("notify needs --id")
+    if (parsed.values.clear && parsed.values.session !== undefined)
+      return fail("--clear and --session are exclusive")
+    if (!parsed.values.clear && parsed.values.session === undefined)
+      return fail("notify needs --session or --clear")
+    const record = await readWorkstream({ id: parsed.values.id })
+    if (record === undefined) return fail("WorkstreamNotFound")
+    const requested =
+      parsed.values.outcomes === undefined
+        ? undefined
+        : parsed.values.outcomes
+            .split(",")
+            .map((outcome) => outcome.trim())
+            .filter((outcome) => outcome !== "")
+    const unknown = (requested ?? []).filter((outcome) => !Schema.is(NotifyOutcome)(outcome))
+    if (unknown.length > 0)
+      return fail("--outcomes must be done, blocked, gate or failed: " + unknown.join(", "))
+    const notify: Notify | undefined = parsed.values.clear
+      ? undefined
+      : {
+          session: parsed.values.session as string,
+          ...(requested === undefined
+            ? {}
+            : {
+                outcomes: requested.filter((outcome): outcome is NotifyOutcome =>
+                  Schema.is(NotifyOutcome)(outcome),
+                ),
+              }),
+        }
+    await writeWorkstream({
+      record: { ...record, notify, updatedAt: new Date().toISOString() },
+      control: true,
+    })
+    console.log(
+      "factory: " +
+        record.id +
+        " notify " +
+        (notify === undefined
+          ? "cleared"
+          : notify.session + " " + (notify.outcomes ?? defaultNotifyOutcomes).join(",")),
+    )
     return
   }
 

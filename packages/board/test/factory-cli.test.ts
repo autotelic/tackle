@@ -138,6 +138,42 @@ test("retire turns a workstream off without deleting its record", () => {
   }
 })
 
+test("notify installs and clears the return edge on an adopted workstream", () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-notify-"))
+  try {
+    const home = join(root, "home")
+    mkdirSync(join(home, "workstreams"), { recursive: true })
+    const file = join(home, "workstreams", record.id + ".json")
+    writeFileSync(file, JSON.stringify(record, null, 2) + "\n")
+    const run = (...args: ReadonlyArray<string>): string =>
+      execFileSync(process.execPath, ["--conditions=development", cli, ...args], {
+        encoding: "utf8",
+        env: { ...process.env, FACTORY_HOME: home },
+      })
+
+    const installed = run(
+      "notify",
+      "--id",
+      record.id,
+      "--session",
+      "chief",
+      "--outcomes",
+      "blocked,gate",
+    )
+    expect(installed).toContain("notify chief blocked,gate")
+    expect(JSON.parse(readFileSync(file, "utf8")).notify).toEqual({
+      session: "chief",
+      outcomes: ["blocked", "gate"],
+    })
+
+    const cleared = run("notify", "--id", record.id, "--clear")
+    expect(cleared).toContain("notify cleared")
+    expect(JSON.parse(readFileSync(file, "utf8")).notify).toBeUndefined()
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 /**
  * The truth a chief-of-staff loop needs, on the surface it already reads.
  *
