@@ -1,0 +1,27 @@
+{
+  "ruleId": "joggle/reversal",
+  "repos": 5,
+  "orgs": 4,
+  "candidates": 3263,
+  "pooledPerClass": {
+    "contained": 423,
+    "exact": 2664,
+    "groups": 176
+  },
+  "crossRepoDuplicateShare": {
+    "tackle": 0.002327,
+    "shakti-v2": 0.006402,
+    "zod": 0.024242,
+    "drizzle-orm": 0.001757,
+    "fastify": 0
+  },
+  "crossRepoDuplicateSharePooled": 0.004291,
+  "effectiveGroups": {
+    "threshold": "structuralHash",
+    "clusters": 3179,
+    "crudeAlternative": 1.995709,
+    "crudeFormula": "1 + (1 - crossRepoDuplicateSharePooled)"
+  },
+  "support": "unknown",
+  "note": "Labels do not exist yet: this census counts unlabelled candidates, so support is unknown by construction. A class is the generator stage that produced a candidate, not a label; pooledPerClass is therefore a yield, not evidence that the >=30-items-per-label bar is met. effectiveGroups.clusters is the real count (distinct structural hashes); effectiveGroups.crudeAlternative is the requested 1 + (1 - crossRepoDuplicateSharePooled) sanity number and is not a cluster count."
+}

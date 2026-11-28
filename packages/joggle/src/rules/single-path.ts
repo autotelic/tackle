@@ -43,10 +43,18 @@ const RULE_ID = "joggle/single-path"
 // at a helper's return. A helper that returns only `void`, `number` or another
 // non-string scalar cannot be the single string path, so it is not offered. The
 // filter never drops a helper whose return type is unknown.
-type Helper = {
+export type Helper = {
   readonly name: string
   readonly file: string
   readonly body: string
+}
+
+/** One inline string site, the declaration around it, and the helpers offered. */
+export interface SinglePathCandidate {
+  readonly unit: Unit
+  readonly file: string
+  readonly site: StringSite
+  readonly helpers: ReadonlyArray<Helper>
 }
 
 /**
@@ -113,6 +121,65 @@ export const verdictQuestion = (atomId: string) => ({
   },
 })
 
+/**
+ * The sites the rule asks about, before any atom or plan is built.
+ *
+ * Exported so the natural census measures the SAME generator the rule runs.
+ * Two copies of this loop would let the census report a yield the rule never
+ * had, which is exactly the kind of number that looks like progress.
+ *
+ * @param input.workspace - The parsed checkout.
+ * @param input.scope - Which files the run is about.
+ * @param input.nodeTypes - The checker's expression types, when the run resolved them.
+ * @returns one candidate per string site in a file that calls a shared helper.
+ */
+export const singlePathCandidates = (input: {
+  readonly workspace: Workspace
+  readonly scope: Scope
+  readonly nodeTypes?: RunContext["nodeTypes"]
+}): ReadonlyArray<SinglePathCandidate> => {
+  const workspace = input.workspace
+  const callerFiles = callersOf(workspace)
+  const byIdentity = new Map<string, Unit>()
+  for (const unit of workspace.units) byIdentity.set(unit.file + "#" + unit.name, unit)
+  const filesByPath = new Map(workspace.files.map((file) => [file.path, file]))
+
+  const candidates: Array<SinglePathCandidate> = []
+  for (const file of workspace.files) {
+    if (input.scope.changed !== undefined && !inScope(input.scope, file.path)) continue
+    // The helpers this file already calls and other files call too: a function
+    // the file uses is a function it can use again, and a helper only this file
+    // calls is not yet a shared path.
+    const used = new Set<string>()
+    for (const unit of file.units) for (const call of unit.calls) used.add(call)
+    const helpers: Array<Helper> = []
+    for (const identity of used) {
+      const callers = callerFiles.get(identity)
+      if (callers === undefined || callers.size < 2) continue
+      const declaration = byIdentity.get(identity)
+      if (declaration === undefined) continue
+      if (!canBuildString(returnTypesOf(declaration, filesByPath.get(declaration.file), input.nodeTypes))) continue
+      helpers.push({
+        name: declaration.name,
+        file: declaration.file,
+        body: declaration.text.slice(0, 240),
+      })
+    }
+    if (helpers.length === 0) continue
+    const bounded = helpers.slice(0, policy.evidence.maxMembers)
+    const helperNames = new Set(helpers.map((helper) => helper.name))
+    for (const unit of file.units) {
+      if (helperNames.has(unit.name)) continue // the helper is where the string belongs
+      if (unit.text.length > policy.evidence.maxSourceChars) continue
+      for (const site of file.facts.stringSites) {
+        if (site.start < unit.start || site.end > unit.end) continue
+        candidates.push({ unit, file: file.path, site, helpers: bounded })
+      }
+    }
+  }
+  return candidates
+}
+
 export const singlePath: PlannedRule = {
   id: RULE_ID,
   severity: "warn",
@@ -128,45 +195,9 @@ export const singlePath: PlannedRule = {
   }),
   plan: Effect.fn("joggle/single-path")(function* (workspace: Workspace, scope: Scope, context: RunContext) {
     const report = reporter(singlePath, locator(workspace))
-    const callerFiles = callersOf(workspace)
-    const byIdentity = new Map<string, Unit>()
-    for (const unit of workspace.units) byIdentity.set(unit.file + "#" + unit.name, unit)
     const textOf = new Map(workspace.files.map((file) => [file.path, file.text]))
-    const filesByPath = new Map(workspace.files.map((file) => [file.path, file]))
-
-    const candidates: Array<{ unit: Unit; file: string; site: StringSite; helpers: ReadonlyArray<Helper> }> = []
-    for (const file of workspace.files) {
-      if (scope.changed !== undefined && !inScope(scope, file.path)) continue
-      // The helpers this file already calls and other files call too: a function
-      // the file uses is a function it can use again, and a helper only this file
-      // calls is not yet a shared path.
-      const used = new Set<string>()
-      for (const unit of file.units) for (const call of unit.calls) used.add(call)
-      const helpers: Array<Helper> = []
-      for (const identity of used) {
-        const callers = callerFiles.get(identity)
-        if (callers === undefined || callers.size < 2) continue
-        const declaration = byIdentity.get(identity)
-        if (declaration === undefined) continue
-        if (!canBuildString(returnTypesOf(declaration, filesByPath.get(declaration.file), context.nodeTypes))) continue
-        helpers.push({
-          name: declaration.name,
-          file: declaration.file,
-          body: declaration.text.slice(0, 240),
-        })
-      }
-      if (helpers.length === 0) continue
-      const bounded = helpers.slice(0, policy.evidence.maxMembers)
-      const helperNames = new Set(helpers.map((helper) => helper.name))
-      for (const unit of file.units) {
-        if (helperNames.has(unit.name)) continue // the helper is where the string belongs
-        if (unit.text.length > policy.evidence.maxSourceChars) continue
-        for (const site of file.facts.stringSites) {
-          if (site.start < unit.start || site.end > unit.end) continue
-          candidates.push({ unit, file: file.path, site, helpers: bounded })
-        }
-      }
-    }
+    // The same generator the natural census reads, with the run's own scope.
+    const candidates = singlePathCandidates({ workspace, scope, nodeTypes: context.nodeTypes })
 
     if (candidates.length === 0) {
       return {
