@@ -38,7 +38,19 @@ there is no CI and no generalisation. So:
   repos carry both labels with >=5 each;
 - a signal on one repo is a reason to find more repos of the **same discipline**, never a reason to
   promote;
-- the reserved verdicts are `pilot_underpowered`, `pilot_no_signal`, and `insufficient_data`.
+- the reserved verdicts are `pilot_underpowered`, `pilot_no_signal`, `pilot_repo_specific`
+  (signal, but only on one repository's idiom), and `insufficient_data`;
+- `pilot_repo_specific` is never a promotion: an app-idiom signal is a hypothesis that needs other
+  applications, not a result.
+
+**Delete the head, not the rule.** Reversal's stage 1 (exact copies) and stage 2 (contained sets)
+are facts and stay rule output; the stage-3 question -- is this field set one thing? -- is the part
+that may never have enough natural support to distil. If it doesn't, the stage-3 head is retired and
+the rule keeps earning its keep.
+
+And the experiment did not test applications: the three repos added (mikro-orm, typeorm, trpc) are
+libraries and frameworks too. So we have one application and eight libraries; the population the rule
+is for has not been sampled yet, and more libraries cannot answer it.
 
 Synthetic data stays the generator proof and the separability fixture. It becomes training data only
 once a natural set exists to measure it against — otherwise the generator defines the task.
