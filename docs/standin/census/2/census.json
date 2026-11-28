@@ -1,0 +1,392 @@
+{
+  "ruleId": "joggle/reversal",
+  "repos": [
+    {
+      "repo": "tackle",
+      "path": "/Users/togmund/autotelic/tackle",
+      "org": "autotelic",
+      "commit": "0ca7febf563e90fee3807b1380840753003763f8",
+      "files": 1697,
+      "candidates": 1719,
+      "classes": {
+        "contained": 64,
+        "exact": 1636,
+        "groups": 19
+      },
+      "split": {
+        "decidable": 1700,
+        "judgement": 19,
+        "unreachable": 0,
+        "supportedFor": {
+          "decidable": "fact",
+          "judgement": "expand",
+          "unreachable": null
+        }
+      }
+    },
+    {
+      "repo": "shakti-v2",
+      "path": "/Users/togmund/autotelic/shakti-v2",
+      "org": "autotelic",
+      "commit": "4992f61bd3298df4117460002b8e4b8032c089d4",
+      "files": 3093,
+      "candidates": 781,
+      "classes": {
+        "contained": 236,
+        "exact": 396,
+        "groups": 149
+      },
+      "split": {
+        "decidable": 632,
+        "judgement": 149,
+        "unreachable": 0,
+        "supportedFor": {
+          "decidable": "fact",
+          "judgement": "expand",
+          "unreachable": null
+        }
+      }
+    },
+    {
+      "repo": "zod",
+      "path": "/tmp/census-repos/zod",
+      "org": "colinhacks",
+      "commit": "d40c329910436e528d3c26cb1b9179e05abebf05",
+      "files": 526,
+      "candidates": 165,
+      "classes": {
+        "contained": 41,
+        "exact": 121,
+        "groups": 3
+      },
+      "split": {
+        "decidable": 162,
+        "judgement": 3,
+        "unreachable": 0,
+        "supportedFor": {
+          "decidable": "fact",
+          "judgement": "expand",
+          "unreachable": null
+        }
+      }
+    },
+    {
+      "repo": "drizzle-orm",
+      "path": "/tmp/census-repos/drizzle-orm",
+      "org": "drizzle-team",
+      "commit": "3bcb6a27ec1f4f1602aeeb0af2f5aec61010d72d",
+      "files": 969,
+      "candidates": 569,
+      "classes": {
+        "contained": 82,
+        "exact": 482,
+        "groups": 5
+      },
+      "split": {
+        "decidable": 564,
+        "judgement": 5,
+        "unreachable": 0,
+        "supportedFor": {
+          "decidable": "fact",
+          "judgement": "expand",
+          "unreachable": null
+        }
+      }
+    },
+    {
+      "repo": "fastify",
+      "path": "/tmp/census-repos/fastify",
+      "org": "fastify",
+      "commit": "c38830f1c658e11d0599ad15cf226f4f7ace7091",
+      "files": 284,
+      "candidates": 29,
+      "classes": {
+        "contained": 0,
+        "exact": 29,
+        "groups": 0
+      },
+      "split": {
+        "decidable": 29,
+        "judgement": 0,
+        "unreachable": 0,
+        "supportedFor": {
+          "decidable": "fact",
+          "judgement": "expand",
+          "unreachable": null
+        }
+      }
+    },
+    {
+      "repo": "mikro-orm",
+      "path": "/tmp/census-repos/mikro-orm",
+      "org": "mikro-orm",
+      "commit": "dd82982c125fcee846a7e6382b08816a543ff988",
+      "files": 2178,
+      "candidates": 178,
+      "classes": {
+        "contained": 61,
+        "exact": 107,
+        "groups": 10
+      },
+      "split": {
+        "decidable": 168,
+        "judgement": 10,
+        "unreachable": 0,
+        "supportedFor": {
+          "decidable": "fact",
+          "judgement": "expand",
+          "unreachable": null
+        }
+      }
+    },
+    {
+      "repo": "typeorm",
+      "path": "/tmp/census-repos/typeorm",
+      "org": "typeorm",
+      "commit": "bd0585e55be986d199a45f56d47d298da6f5711e",
+      "files": 3623,
+      "candidates": 288,
+      "classes": {
+        "contained": 40,
+        "exact": 238,
+        "groups": 10
+      },
+      "split": {
+        "decidable": 278,
+        "judgement": 10,
+        "unreachable": 0,
+        "supportedFor": {
+          "decidable": "fact",
+          "judgement": "expand",
+          "unreachable": null
+        }
+      }
+    },
+    {
+      "repo": "trpc",
+      "path": "/tmp/census-repos/trpc",
+      "org": "trpc",
+      "commit": "07180f3a07094649340d864db9f5cb4a22dfbe7b",
+      "files": 1412,
+      "candidates": 177,
+      "classes": {
+        "contained": 42,
+        "exact": 132,
+        "groups": 3
+      },
+      "split": {
+        "decidable": 174,
+        "judgement": 3,
+        "unreachable": 0,
+        "supportedFor": {
+          "decidable": "fact",
+          "judgement": "expand",
+          "unreachable": null
+        }
+      }
+    }
+  ],
+  "orgs": [
+    {
+      "org": "autotelic",
+      "repos": 2,
+      "candidates": 2500,
+      "classes": {
+        "contained": 300,
+        "exact": 2032,
+        "groups": 168
+      },
+      "split": {
+        "decidable": 2332,
+        "judgement": 168,
+        "unreachable": 0,
+        "supportedFor": {
+          "decidable": "fact",
+          "judgement": "expand",
+          "unreachable": null
+        }
+      }
+    },
+    {
+      "org": "colinhacks",
+      "repos": 1,
+      "candidates": 165,
+      "classes": {
+        "contained": 41,
+        "exact": 121,
+        "groups": 3
+      },
+      "split": {
+        "decidable": 162,
+        "judgement": 3,
+        "unreachable": 0,
+        "supportedFor": {
+          "decidable": "fact",
+          "judgement": "expand",
+          "unreachable": null
+        }
+      }
+    },
+    {
+      "org": "drizzle-team",
+      "repos": 1,
+      "candidates": 569,
+      "classes": {
+        "contained": 82,
+        "exact": 482,
+        "groups": 5
+      },
+      "split": {
+        "decidable": 564,
+        "judgement": 5,
+        "unreachable": 0,
+        "supportedFor": {
+          "decidable": "fact",
+          "judgement": "expand",
+          "unreachable": null
+        }
+      }
+    },
+    {
+      "org": "fastify",
+      "repos": 1,
+      "candidates": 29,
+      "classes": {
+        "contained": 0,
+        "exact": 29,
+        "groups": 0
+      },
+      "split": {
+        "decidable": 29,
+        "judgement": 0,
+        "unreachable": 0,
+        "supportedFor": {
+          "decidable": "fact",
+          "judgement": "expand",
+          "unreachable": null
+        }
+      }
+    },
+    {
+      "org": "mikro-orm",
+      "repos": 1,
+      "candidates": 178,
+      "classes": {
+        "contained": 61,
+        "exact": 107,
+        "groups": 10
+      },
+      "split": {
+        "decidable": 168,
+        "judgement": 10,
+        "unreachable": 0,
+        "supportedFor": {
+          "decidable": "fact",
+          "judgement": "expand",
+          "unreachable": null
+        }
+      }
+    },
+    {
+      "org": "trpc",
+      "repos": 1,
+      "candidates": 177,
+      "classes": {
+        "contained": 42,
+        "exact": 132,
+        "groups": 3
+      },
+      "split": {
+        "decidable": 174,
+        "judgement": 3,
+        "unreachable": 0,
+        "supportedFor": {
+          "decidable": "fact",
+          "judgement": "expand",
+          "unreachable": null
+        }
+      }
+    },
+    {
+      "org": "typeorm",
+      "repos": 1,
+      "candidates": 288,
+      "classes": {
+        "contained": 40,
+        "exact": 238,
+        "groups": 10
+      },
+      "split": {
+        "decidable": 278,
+        "judgement": 10,
+        "unreachable": 0,
+        "supportedFor": {
+          "decidable": "fact",
+          "judgement": "expand",
+          "unreachable": null
+        }
+      }
+    }
+  ],
+  "candidates": 3906,
+  "split": {
+    "decidable": 3707,
+    "judgement": 199,
+    "unreachable": 0,
+    "supportedFor": {
+      "decidable": "fact",
+      "judgement": "expand",
+      "unreachable": null
+    }
+  },
+  "classSupport": [
+    {
+      "className": "groups",
+      "stage": "expand",
+      "supportedFor": "expand",
+      "decisionId": "expand",
+      "requires": [
+        [
+          "panel",
+          "fields"
+        ],
+        [
+          "panel",
+          "occurrences"
+        ],
+        [
+          "panel",
+          "declarations"
+        ]
+      ]
+    },
+    {
+      "className": "exact",
+      "stage": "contract",
+      "supportedFor": "fact",
+      "decisionId": null,
+      "requires": [
+        [
+          "panel",
+          "declarations"
+        ]
+      ]
+    },
+    {
+      "className": "contained",
+      "stage": "combine",
+      "supportedFor": "fact",
+      "decisionId": null,
+      "requires": [
+        [
+          "panel",
+          "wholeFields"
+        ],
+        [
+          "panel",
+          "partFields"
+        ]
+      ]
+    }
+  ]
+}
