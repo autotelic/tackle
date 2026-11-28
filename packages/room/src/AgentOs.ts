@@ -98,6 +98,11 @@ export const createAgentOsRoom = (
       // The room runs a model-backed worker. Core's default network policy blocks the provider;
       // the room's own declaration is allow until the policy is a declared, inspectable field.
       options.permissions = { network: { default: "allow", rules: [] } }
+      // A coding pass is long-lived. Core's default JS CPU/wall ceilings stop a worker mid-run;
+      // the room's pass budget is the factory's concern, not a hidden guest limit.
+      options.limits = {
+        jsRuntime: { cpuTimeLimitMs: 86_400_000, wallClockLimitMs: 86_400_000 },
+      }
       if (input.stateDir !== undefined)
         options.database = {
           type: "sqlite_file",
