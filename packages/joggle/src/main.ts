@@ -29,6 +29,7 @@ import { cacheDirFor, runCacheDirFor, scopedAnswerCacheDir, shortHash } from "./
 import {
   candidatesJsonl,
   censusOf,
+  classSupportOf,
   commitOf,
   naturalGenerator,
   naturalRuleIds,
@@ -36,6 +37,7 @@ import {
   type NaturalRepoInput,
 } from "./census.ts"
 import { canonical } from "./canonical.ts"
+import { distributionJson, distributionOf, labelledJsonl, teacherLabelled } from "./labelling.ts"
 import { loadConfig, isEnabled, severityFor } from "./config.ts"
 import { layer as gitLayer, Service as Git } from "./git.ts"
 import { loadPlugins, withDefaults } from "./plugins.ts"
@@ -58,6 +60,7 @@ import {
 import { verdictOf } from "./verdict.ts"
 import { everyFile, qualityOf, type DecisionAnswers, type PlannedRule, type Rule } from "./rule.ts"
 import { allRules, builtIn, Rules } from "./rules/index.ts"
+import { expandQuestion } from "./rules/reversal.ts"
 import { layerFromConfig as tsgoLayer } from "./tsgo.ts"
 import { emptyTypeIndex, loadTypeFacts, type TypeFactRequest, type TypeIndex } from "./typetrace.ts"
 import {
@@ -1385,14 +1388,20 @@ const corpusCommand = Command.make(
     ),
     out: Flag.String("out").pipe(
       Flag.withDescription(
-        "Where to write the corpus. Synthetic mode writes a JSONL file and its manifest at <out>.manifest.json; natural mode writes candidates.jsonl, census.json and feasibility.json into this directory.",
+        "Where to write the corpus. Synthetic mode writes a JSONL file and its manifest at <out>.manifest.json; natural mode writes candidates.jsonl, census.json and feasibility.json into this directory. With --label teacher it writes labelled.jsonl and distribution.json instead.",
       ),
     ),
     natural: Flag.Boolean("natural").pipe(
       Flag.withDescription(
-        "Census the natural candidates of real checkouts instead of generating synthetic items. No labels and no model calls; the corpus stays unlabelled.",
+        "Census the natural candidates of real checkouts instead of generating synthetic items. No labels and no model calls; the corpus stays unlabelled unless --label is given.",
       ),
       Flag.withDefault(false),
+    ),
+    label: Flag.String("label").pipe(
+      Flag.withDescription(
+        "Label the census's judgement candidates with a teacher. `teacher` is the only supported value: it answers the rule's expand decision through the decision layer, and writes labelled.jsonl plus distribution.json. Natural mode only. Nothing is promoted or trained.",
+      ),
+      Flag.optional,
     ),
     repo: Flag.String("repo").pipe(
       Flag.withDescription(
@@ -1412,6 +1421,21 @@ const corpusCommand = Command.make(
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const output = path.resolve(process.cwd(), config.out)
+      const label = Option.getOrUndefined(config.label)
+      if (label !== undefined && !config.natural) {
+        return yield* WorkspaceError.make({
+          path: output,
+          operation: "corpus",
+          cause: "--label is natural mode only: pass --natural with it",
+        })
+      }
+      if (label !== undefined && label !== "teacher") {
+        return yield* WorkspaceError.make({
+          path: output,
+          operation: "corpus",
+          cause: "unsupported --label " + label + "; teacher is the only value",
+        })
+      }
       if (config.natural) {
         if (config.repo.length === 0) {
           return yield* WorkspaceError.make({
@@ -1458,6 +1482,64 @@ const corpusCommand = Command.make(
         }
         const artifacts = censusOf({ ruleId: config.rule, repos })
         yield* fs.makeDirectory(output, { recursive: true })
+        if (label === "teacher") {
+          // The judgement class only: exact and contained are facts, and labelling
+          // them would report a yield the rule never asks about.
+          const judgement = artifacts.candidates.filter(
+            (candidate) => classSupportOf(candidate)?.supportedFor === "expand",
+          )
+          // Machine-local, like every other judged run: this cache is not an
+          // artifact, and a pilot must not leave one in the repository.
+          const cacheDir = yield* runCacheDirFor(output)
+          const apiKey = yield* Config.option(Config.String("TYPESAFE_API_KEY"))
+          const labelled = yield* teacherLabelled({ candidates: judgement }).pipe(
+            Effect.provide(
+              decisionLayer({
+                cacheDir,
+                wireCacheDir: cacheDir,
+                progressFile: path.join(cacheDir, "progress.json"),
+                offline: false,
+                apiKey,
+              }),
+            ),
+          )
+          const distribution = distributionOf({
+            lines: labelled,
+            labelSet: expandQuestion.labelSet,
+            question: expandQuestion,
+            repos: artifacts.census.repos.map((row) => ({
+              repo: row.repo,
+              org: row.org,
+              commit: row.commit,
+            })),
+          })
+          yield* fs.writeFileString(
+            path.join(output, "labelled.jsonl"),
+            labelledJsonl(labelled),
+          )
+          yield* fs.writeFileString(
+            path.join(output, "distribution.json"),
+            distributionJson(distribution),
+          )
+          const counts = Object.entries(distribution.pooled.labels)
+            .map(([name, count]) => name + "=" + String(count))
+            .join(",")
+          yield* write(
+            "joggle: labelled " +
+              String(distribution.pooled.labelled) +
+              " of " +
+              String(distribution.pooled.rows) +
+              " judgement candidate(s) into " +
+              output +
+              "; " +
+              counts +
+              "; " +
+              String(distribution.pooled.misses) +
+              " miss(es); support " +
+              distribution.support,
+          )
+          return
+        }
         yield* fs.writeFileString(
           path.join(output, "candidates.jsonl"),
           candidatesJsonl(artifacts.candidates),
@@ -1546,9 +1628,11 @@ const corpusCommand = Command.make(
     }),
 ).pipe(
   Command.withDescription(
-    "Emit a seeded synthetic corpus for one rule's judged question, with the label re-derived from the state by a code predicate and a manifest recording the hash, the counts and the predicate's own failures. With --natural, instead census the unlabelled candidates real checkouts offer: no labels, no model, no repository code executed.",
+    "Emit a seeded synthetic corpus for one rule's judged question, with the label re-derived from the state by a code predicate and a manifest recording the hash, the counts and the predicate's own failures. With --natural, instead census the unlabelled candidates real checkouts offer: no labels, no model, no repository code executed. With --natural --label teacher, answer the census's judgement candidates through the decision layer and write labelled.jsonl and distribution.json; nothing is promoted or trained.",
   ),
-  Command.withShortDescription("Emit a code-labelled synthetic corpus, or census natural candidates."),
+  Command.withShortDescription(
+    "Emit a code-labelled synthetic corpus, census natural candidates, or pilot-label their judgement class.",
+  ),
   Command.withExamples([
     {
       command: "joggle corpus --rule joggle/single-path --seed 1 --count 120 --out corpus.jsonl",
@@ -1558,6 +1642,11 @@ const corpusCommand = Command.make(
       command:
         "joggle corpus --rule joggle/reversal --natural --repo ../zod --repo ../fastify --out /tmp/census",
       description: "Census the unlabelled candidates in two checkouts.",
+    },
+    {
+      command:
+        "joggle corpus --rule joggle/reversal --natural --label teacher --repo ../shakti-v2 --out /tmp/labelled",
+      description: "Pilot-label the judgement candidates; writes labelled.jsonl and distribution.json.",
     },
   ]),
 )

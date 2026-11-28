@@ -8,6 +8,66 @@
     "exact": 2664,
     "groups": 176
   },
+  "split": {
+    "decidable": 3087,
+    "judgement": 176,
+    "unreachable": 0,
+    "supportedFor": {
+      "decidable": "fact",
+      "judgement": "expand",
+      "unreachable": null
+    }
+  },
+  "classSupport": [
+    {
+      "className": "groups",
+      "stage": "expand",
+      "supportedFor": "expand",
+      "decisionId": "expand",
+      "requires": [
+        [
+          "panel",
+          "fields"
+        ],
+        [
+          "panel",
+          "occurrences"
+        ],
+        [
+          "panel",
+          "declarations"
+        ]
+      ]
+    },
+    {
+      "className": "exact",
+      "stage": "contract",
+      "supportedFor": "fact",
+      "decisionId": null,
+      "requires": [
+        [
+          "panel",
+          "declarations"
+        ]
+      ]
+    },
+    {
+      "className": "contained",
+      "stage": "combine",
+      "supportedFor": "fact",
+      "decisionId": null,
+      "requires": [
+        [
+          "panel",
+          "wholeFields"
+        ],
+        [
+          "panel",
+          "partFields"
+        ]
+      ]
+    }
+  ],
   "crossRepoDuplicateShare": {
     "tackle": 0.002327,
     "shakti-v2": 0.006402,
@@ -23,5 +83,5 @@
     "crudeFormula": "1 + (1 - crossRepoDuplicateSharePooled)"
   },
   "support": "unknown",
-  "note": "Labels do not exist yet: this census counts unlabelled candidates, so support is unknown by construction. A class is the generator stage that produced a candidate, not a label; pooledPerClass is therefore a yield, not evidence that the >=30-items-per-label bar is met. effectiveGroups.clusters is the real count (distinct structural hashes); effectiveGroups.crudeAlternative is the requested 1 + (1 - crossRepoDuplicateSharePooled) sanity number and is not a cluster count."
+  "note": "Labels do not exist yet: this census counts unlabelled candidates, so support is unknown by construction. A class is the generator stage that produced a candidate, not a label; pooledPerClass is therefore a yield, not evidence that the >=30-items-per-label bar is met. split derives the buckets from the rule's own stage map (exact + contained are decidable facts; groups is the expand judgement; a class outside the map or missing a fact its stage requires is unreachable). effectiveGroups.clusters is the real count (distinct structural hashes); effectiveGroups.crudeAlternative is the requested 1 + (1 - crossRepoDuplicateSharePooled) sanity number and is not a cluster count."
 }

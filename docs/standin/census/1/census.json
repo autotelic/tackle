@@ -12,6 +12,16 @@
         "contained": 64,
         "exact": 1636,
         "groups": 19
+      },
+      "split": {
+        "decidable": 1700,
+        "judgement": 19,
+        "unreachable": 0,
+        "supportedFor": {
+          "decidable": "fact",
+          "judgement": "expand",
+          "unreachable": null
+        }
       }
     },
     {
@@ -25,6 +35,16 @@
         "contained": 236,
         "exact": 396,
         "groups": 149
+      },
+      "split": {
+        "decidable": 632,
+        "judgement": 149,
+        "unreachable": 0,
+        "supportedFor": {
+          "decidable": "fact",
+          "judgement": "expand",
+          "unreachable": null
+        }
       }
     },
     {
@@ -38,6 +58,16 @@
         "contained": 41,
         "exact": 121,
         "groups": 3
+      },
+      "split": {
+        "decidable": 162,
+        "judgement": 3,
+        "unreachable": 0,
+        "supportedFor": {
+          "decidable": "fact",
+          "judgement": "expand",
+          "unreachable": null
+        }
       }
     },
     {
@@ -51,6 +81,16 @@
         "contained": 82,
         "exact": 482,
         "groups": 5
+      },
+      "split": {
+        "decidable": 564,
+        "judgement": 5,
+        "unreachable": 0,
+        "supportedFor": {
+          "decidable": "fact",
+          "judgement": "expand",
+          "unreachable": null
+        }
       }
     },
     {
@@ -64,6 +104,16 @@
         "contained": 0,
         "exact": 29,
         "groups": 0
+      },
+      "split": {
+        "decidable": 29,
+        "judgement": 0,
+        "unreachable": 0,
+        "supportedFor": {
+          "decidable": "fact",
+          "judgement": "expand",
+          "unreachable": null
+        }
       }
     }
   ],
@@ -76,6 +126,16 @@
         "contained": 300,
         "exact": 2032,
         "groups": 168
+      },
+      "split": {
+        "decidable": 2332,
+        "judgement": 168,
+        "unreachable": 0,
+        "supportedFor": {
+          "decidable": "fact",
+          "judgement": "expand",
+          "unreachable": null
+        }
       }
     },
     {
@@ -86,6 +146,16 @@
         "contained": 41,
         "exact": 121,
         "groups": 3
+      },
+      "split": {
+        "decidable": 162,
+        "judgement": 3,
+        "unreachable": 0,
+        "supportedFor": {
+          "decidable": "fact",
+          "judgement": "expand",
+          "unreachable": null
+        }
       }
     },
     {
@@ -96,6 +166,16 @@
         "contained": 82,
         "exact": 482,
         "groups": 5
+      },
+      "split": {
+        "decidable": 564,
+        "judgement": 5,
+        "unreachable": 0,
+        "supportedFor": {
+          "decidable": "fact",
+          "judgement": "expand",
+          "unreachable": null
+        }
       }
     },
     {
@@ -106,8 +186,78 @@
         "contained": 0,
         "exact": 29,
         "groups": 0
+      },
+      "split": {
+        "decidable": 29,
+        "judgement": 0,
+        "unreachable": 0,
+        "supportedFor": {
+          "decidable": "fact",
+          "judgement": "expand",
+          "unreachable": null
+        }
       }
     }
   ],
-  "candidates": 3263
+  "candidates": 3263,
+  "split": {
+    "decidable": 3087,
+    "judgement": 176,
+    "unreachable": 0,
+    "supportedFor": {
+      "decidable": "fact",
+      "judgement": "expand",
+      "unreachable": null
+    }
+  },
+  "classSupport": [
+    {
+      "className": "groups",
+      "stage": "expand",
+      "supportedFor": "expand",
+      "decisionId": "expand",
+      "requires": [
+        [
+          "panel",
+          "fields"
+        ],
+        [
+          "panel",
+          "occurrences"
+        ],
+        [
+          "panel",
+          "declarations"
+        ]
+      ]
+    },
+    {
+      "className": "exact",
+      "stage": "contract",
+      "supportedFor": "fact",
+      "decisionId": null,
+      "requires": [
+        [
+          "panel",
+          "declarations"
+        ]
+      ]
+    },
+    {
+      "className": "contained",
+      "stage": "combine",
+      "supportedFor": "fact",
+      "decisionId": null,
+      "requires": [
+        [
+          "panel",
+          "wholeFields"
+        ],
+        [
+          "panel",
+          "partFields"
+        ]
+      ]
+    }
+  ]
 }

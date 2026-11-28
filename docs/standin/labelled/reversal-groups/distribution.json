@@ -1,0 +1,100 @@
+{
+  "ruleId": "joggle/reversal",
+  "class": "groups",
+  "labelSet": [
+    "one_thing",
+    "unrelated",
+    "already_named"
+  ],
+  "question": {
+    "decisionId": "expand",
+    "labelSet": [
+      "one_thing",
+      "unrelated",
+      "already_named"
+    ],
+    "criteriaHash": "933f7d6e650c85af"
+  },
+  "repos": [
+    {
+      "repo": "drizzle-orm",
+      "org": "drizzle-team",
+      "commit": "3bcb6a27ec1f4f1602aeeb0af2f5aec61010d72d",
+      "rows": 5,
+      "labelled": 5,
+      "misses": 0,
+      "labels": {
+        "one_thing": 3,
+        "unrelated": 2
+      },
+      "minorityShare": 0.4
+    },
+    {
+      "repo": "fastify",
+      "org": "fastify",
+      "commit": "c38830f1c658e11d0599ad15cf226f4f7ace7091",
+      "rows": 0,
+      "labelled": 0,
+      "misses": 0,
+      "labels": {},
+      "minorityShare": 0
+    },
+    {
+      "repo": "shakti-v2",
+      "org": "autotelic",
+      "commit": "4992f61bd3298df4117460002b8e4b8032c089d4",
+      "rows": 149,
+      "labelled": 149,
+      "misses": 0,
+      "labels": {
+        "already_named": 11,
+        "one_thing": 99,
+        "unrelated": 39
+      },
+      "minorityShare": 0.33557
+    },
+    {
+      "repo": "tackle",
+      "org": "autotelic",
+      "commit": "0ca7febf563e90fee3807b1380840753003763f8",
+      "rows": 19,
+      "labelled": 19,
+      "misses": 0,
+      "labels": {
+        "already_named": 1,
+        "one_thing": 17,
+        "unrelated": 1
+      },
+      "minorityShare": 0.105263
+    },
+    {
+      "repo": "zod",
+      "org": "colinhacks",
+      "commit": "d40c329910436e528d3c26cb1b9179e05abebf05",
+      "rows": 3,
+      "labelled": 3,
+      "misses": 0,
+      "labels": {
+        "one_thing": 2,
+        "unrelated": 1
+      },
+      "minorityShare": 0.333333
+    }
+  ],
+  "pooled": {
+    "rows": 176,
+    "labelled": 176,
+    "misses": 0,
+    "labels": {
+      "already_named": 12,
+      "one_thing": 121,
+      "unrelated": 43
+    },
+    "minorityShare": 0.3125,
+    "majorityLabel": "one_thing",
+    "rarestLabel": "already_named",
+    "supplyingRepo": "shakti-v2"
+  },
+  "support": "pilot",
+  "note": "This distribution is a property of these 5 repos, not of joggle/reversal. shakti-v2 supplies most `groups` candidates (84.7%), so the minority labels may be one codebase's idiom. At least one label has fewer than 30 pooled items: this is a pilot, and nothing here is promoted or trained."
+}
