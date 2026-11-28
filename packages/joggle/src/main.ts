@@ -1372,7 +1372,7 @@ const corpusCommand = Command.make(
     ),
     count: Flag.Int("count").pipe(
       Flag.withDescription("How many items to emit."),
-      Flag.withDefault(100),
+      Flag.withDefault(120),
     ),
     out: Flag.String("out").pipe(
       Flag.withDescription(
@@ -1438,8 +1438,8 @@ const corpusCommand = Command.make(
   Command.withShortDescription("Emit a code-labelled synthetic corpus."),
   Command.withExamples([
     {
-      command: "joggle corpus --rule joggle/single-path --seed 1 --count 100 --out corpus.jsonl",
-      description: "Emit the 100-item verification split beside its manifest.",
+      command: "joggle corpus --rule joggle/single-path --seed 1 --count 120 --out corpus.jsonl",
+      description: "Emit the 120-item verification split beside its manifest.",
     },
   ]),
 )

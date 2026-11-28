@@ -5,7 +5,9 @@ import {
   leaks,
   purity,
   recoverability,
+  separability,
   type PurityRow,
+  type SeparabilityReport,
   type Stump,
   type Table,
 } from "./leak.ts"
@@ -24,6 +26,11 @@ import {
 export interface MatrixItem {
   readonly state: unknown
   readonly label: string
+}
+
+/** A matrix item that also carries the generator's grouping key. */
+export interface GroupedItem extends MatrixItem {
+  readonly group?: string | undefined
 }
 
 /** Label support, so a matrix cannot be read as if it were balanced when it is not. */
@@ -74,6 +81,19 @@ export const tableOf = (items: ReadonlyArray<MatrixItem>): Table => {
     rows,
     labels: items.map((item) => item.label),
   }
+}
+
+/**
+ * Grouped separability for one corpus.
+ *
+ * The group key comes from `provenance.group`. A corpus without one still gets a
+ * report -- one group per item -- because a missing key is silence about the split,
+ * not permission to read the label. The report says how many groups it saw, so a
+ * caller can tell a grouped split from the per-item fallback.
+ */
+export const separabilityOf = (items: ReadonlyArray<GroupedItem>): SeparabilityReport => {
+  const groups = items.map((item, index) => item.group ?? "item/" + String(index))
+  return separability(tableOf(items), groups)
 }
 
 const nonFinite = (table: Table): number => {

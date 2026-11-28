@@ -3,9 +3,10 @@ import { createHash } from "node:crypto"
 /*
  * The baseline, the evaluation, and the numbers the promotion gate reads.
  *
- * A corpus emitted for `joggle/single-path` is balanced on purpose: equal support
- * is what makes a near-miss visible. It is also what makes a naive majority
- * baseline look like 50%. The ledger says the same shape is 85% majority, so
+ * A corpus emitted for `joggle/single-path` is balanced by family on purpose:
+ * equal support for the three recipes is what makes a near-miss visible. The two
+ * rule labels are 40/80 because `near_miss` is a legitimate local, which is also
+ * why a naive majority baseline cannot use the corpus's own support. The ledger says the same shape is 85% majority, so
  * every number here is reported twice -- once balanced, once prior-weighted --
  * under different names. Borrowing one for the other is the mistake this file
  * exists to make impossible: a balanced corpus flatters a head by construction,
@@ -29,9 +30,10 @@ export const OBSERVED_MAJORITY_LABEL = "legitimate_local"
 /**
  * Where `OBSERVED_PRIOR` comes from.
  *
- * The corpus is balanced 50/50; the ledger is not. This sentence travels with
- * every artifact so a reader can tell a prior-weighted number from a balanced
- * one without opening the ledger.
+ * The corpus is balanced by family (40 reimplements, 40 legitimate_local, 40
+ * near_miss), so the rule labels are 40/80 by construction; the ledger is not
+ * balanced at all. This sentence travels with every artifact so a reader can
+ * tell a prior-weighted number from a balanced one without opening the ledger.
  */
 export const OBSERVED_PRIOR_SOURCE =
   "ledger shape legitimate_local/not_a_derivation/reimplements, n=1,753, 85% majority"
@@ -56,6 +58,14 @@ export interface CorpusItem {
   readonly label: string
   readonly question: unknown
   readonly state: unknown
+  /**
+   * The generator's grouping key, when the corpus carries one.
+   *
+   * A grouped split must not re-derive its folds from the label, so the key travels
+   * with the item. An older corpus that lacks it degrades to one group per item; the
+   * separability audit names that fallback instead of pretending the split is grouped.
+   */
+  readonly group?: string | undefined
 }
 
 /** A parsed corpus and the hash its manifest would carry. */
@@ -150,11 +160,17 @@ export const loadCorpus = (text: string): Corpus => {
     if (!isRecord(parsed)) continue
     const label = parsed["label"]
     if (typeof label !== "string") continue
+    const provenance = parsed["provenance"]
+    const group =
+      isRecord(provenance) && typeof provenance["group"] === "string"
+        ? provenance["group"]
+        : undefined
     items.push({
       hash: itemHashOf({ question: parsed["question"], state: parsed["state"] }),
       label,
       question: parsed["question"],
       state: parsed["state"],
+      group,
     })
   }
   return { items, corpusHash: corpusHashOf(raw) }

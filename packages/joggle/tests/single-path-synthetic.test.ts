@@ -1,10 +1,12 @@
 import { expect, it } from "@effect/vitest"
+import { separabilityOf, featurise } from "@autotelic/standin"
 import { readFileSync } from "node:fs"
 import { canonical } from "../src/canonical.ts"
 import {
   corpusManifest,
   generate,
   truth,
+  type SinglePathFamily,
   type SinglePathState,
   type SyntheticItem,
 } from "../src/synthetic/single-path.ts"
@@ -15,7 +17,37 @@ import {
  * re-ran the generator's own branches would agree with itself; these check the
  * predicate against every item the corpus actually holds.
  */
-const items = generate({ seed: 1, count: 100 })
+const SEED = 1
+const COUNT = 120
+const items = generate({ seed: SEED, count: COUNT })
+const FAMILIES: ReadonlyArray<SinglePathFamily> = [
+  "reimplements",
+  "legitimate_local",
+  "near_miss",
+]
+
+/** One structural feature's value, read from state through standin's vocabulary. */
+const featureValue = (item: SyntheticItem, feature: string): number => {
+  const row = featurise(item)
+  const at = row.names.indexOf(feature)
+  return at === -1 ? 0 : (row.values[at] ?? 0)
+}
+
+/** The (numeric literals, operators) signature of one item's site source. */
+const signatureOf = (item: SyntheticItem): string =>
+  String(featureValue(item, "site.numbers")) + "/" + String(featureValue(item, "site.operators"))
+
+const ofFamily = (family: SinglePathFamily): ReadonlyArray<SyntheticItem> =>
+  items.filter((item) => item.provenance.family === family)
+
+const distribution = (family: SinglePathFamily): ReadonlyArray<readonly [string, number]> => {
+  const counts = new Map<string, number>()
+  for (const item of ofFamily(family)) {
+    const signature = signatureOf(item)
+    counts.set(signature, (counts.get(signature) ?? 0) + 1)
+  }
+  return [...counts.entries()].sort(([left], [right]) => left.localeCompare(right))
+}
 
 /** A copy of an item whose helper returns nothing at all. */
 const emptied = (item: SyntheticItem): SinglePathState => {
@@ -43,13 +75,16 @@ const emptied = (item: SyntheticItem): SinglePathState => {
 it("re-derives every item's label from its state", () => {
   const mismatched = items.filter((item) => truth(item.state) !== item.label)
   expect(mismatched.map((item) => item.provenance.family)).toEqual([])
-  expect(items.length).toBe(100)
+  expect(items.length).toBe(COUNT)
 })
 
 it("is deterministic from the seed alone, and seed-sensitive", () => {
-  const replay = corpusManifest({ items: generate({ seed: 1, count: 100 }), seed: 1 })
-  const current = corpusManifest({ items, seed: 1 })
-  const other = corpusManifest({ items: generate({ seed: 2, count: 100 }), seed: 2 })
+  const replay = corpusManifest({ items: generate({ seed: SEED, count: COUNT }), seed: SEED })
+  const current = corpusManifest({ items, seed: SEED })
+  const other = corpusManifest({
+    items: generate({ seed: 2, count: COUNT }),
+    seed: 2,
+  })
   expect(replay.corpusHash).toBe(current.corpusHash)
   expect(other.corpusHash).not.toBe(current.corpusHash)
 })
@@ -57,16 +92,51 @@ it("is deterministic from the seed alone, and seed-sensitive", () => {
 it("emits no duplicate state", () => {
   const states = new Set(items.map((item) => canonical(item.state)))
   expect(states.size).toBe(items.length)
-  expect(corpusManifest({ items, seed: 1 }).duplicates).toBe(0)
+  expect(corpusManifest({ items, seed: SEED }).duplicates).toBe(0)
 })
 
-it("balances the labels within ten per cent, with the adversarial negative present", () => {
-  const counts = corpusManifest({ items, seed: 1 }).counts
-  expect(Math.abs(counts.reimplements - counts.legitimate_local)).toBeLessThanOrEqual(
-    items.length * 0.1,
-  )
-  expect(counts.near_miss).toBeGreaterThan(0)
-  expect(counts.reimplements + counts.legitimate_local).toBe(items.length)
+it("balances the three families at forty each, and counts the labels the predicate derives", () => {
+  const manifest = corpusManifest({ items, seed: SEED })
+  expect(manifest.counts.reimplements).toBe(40)
+  expect(manifest.counts.near_miss).toBe(40)
+  // `near_miss` is a recipe for a legitimate local, so the rule labels are 40/80 by
+  // construction. The balance that matters here is the one the generator controls: the
+  // three families, which keeps every structural cell represented against both labels.
+  expect(manifest.counts.legitimate_local).toBe(80)
+  expect(manifest.counts.reimplements + manifest.counts.legitimate_local).toBe(COUNT)
+  for (const family of FAMILIES) expect(ofFamily(family)).toHaveLength(40)
+})
+
+it("puts zero, one and several numeric literals in every family", () => {
+  for (const family of FAMILIES) {
+    const counts = new Set(ofFamily(family).map((item) => featureValue(item, "site.numbers")))
+    // The first corpus had one literal in every violation and every near miss; a
+    // stump on that count separated 64% of the split. Zero, one and several must
+    // all be present in all three families for the count to be uninformative.
+    expect(counts.has(0)).toBe(true)
+    expect(counts.has(1)).toBe(true)
+    expect([...counts].some((count) => count >= 2)).toBe(true)
+  }
+})
+
+it("gives every family the same joint numeric/operator distribution", () => {
+  const baseline = distribution("reimplements")
+  expect(distribution("legitimate_local")).toEqual(baseline)
+  expect(distribution("near_miss")).toEqual(baseline)
+
+  for (const family of FAMILIES) {
+    const familyItems = ofFamily(family)
+    const byNumbers = new Map<number, number>()
+    for (const item of familyItems) {
+      const count = featureValue(item, "site.numbers")
+      byNumbers.set(count, (byNumbers.get(count) ?? 0) + 1)
+    }
+    // No literal count may be more than 40% of a family: that is the cell that
+    // would let a head learn "count the numbers" instead of the rule.
+    for (const support of byNumbers.values()) {
+      expect(support).toBeLessThanOrEqual(familyItems.length * 0.4)
+    }
+  }
 })
 
 it("never carries the label or a field naming it inside the state", () => {
@@ -79,6 +149,19 @@ it("never carries the label or a field naming it inside the state", () => {
   expect(leaked.map((item) => item.provenance.family)).toEqual([])
 })
 
+it("stamps a stable group on every item and counts the groups in the manifest", () => {
+  for (const item of items) {
+    expect(item.provenance.group.startsWith("single-path/" + item.provenance.family + "/")).toBe(
+      true,
+    )
+  }
+  const manifest = corpusManifest({ items, seed: SEED })
+  const total = Object.values(manifest.groups).reduce((sum, support) => sum + support, 0)
+  expect(total).toBe(COUNT)
+  // Ten-fold grouped CV needs at least ten groups; the committed corpus has more.
+  expect(Object.keys(manifest.groups).length).toBeGreaterThanOrEqual(10)
+})
+
 it("rejects a re-implements item whose helper body was emptied", () => {
   const original = items.find((item) => item.label === "reimplements")
   expect(original).toBeDefined()
@@ -88,7 +171,7 @@ it("rejects a re-implements item whose helper body was emptied", () => {
   expect(truth(corrupted)).toBe("legitimate_local")
 })
 
-it("commits the seed-1 split the generator emits", () => {
+it("commits the seed-1 corpus and the manifest the separability gate audited", () => {
   const committed = readFileSync(
     new URL("../testdata/single-path-corpus.jsonl", import.meta.url),
     "utf8",
@@ -98,7 +181,28 @@ it("commits the seed-1 split the generator emits", () => {
       new URL("../testdata/single-path-corpus.jsonl.manifest.json", import.meta.url),
       "utf8",
     ),
-  )
+  ) as Record<string, unknown>
+
   expect(committed).toBe(items.map((item) => JSON.stringify(item)).join("\n") + "\n")
-  expect(manifest).toEqual(corpusManifest({ items, seed: 1 }))
+
+  // The generator owns the hash, counts and groups; the auditor adds only the
+  // separability section. Comparing the rest by equality keeps the manifest from
+  // drifting while letting the standin pass write its own record.
+  const { separability, ...generated } = manifest
+  expect(generated).toEqual(corpusManifest({ items, seed: SEED }))
+
+  const report = separabilityOf(
+    items.map((item) => ({
+      state: item.state,
+      label: item.label,
+      group: item.provenance.group,
+    })),
+  )
+  expect(separability).toEqual({
+    top: report.top.map((row) => ({ feature: row.feature, balanced: row.balanced })),
+    gate: report.gate,
+  })
+  expect(report.gate).toBe("pass")
+  expect(report.top).toHaveLength(5)
+  expect(report.features.every((row) => row.balanced <= 0.55)).toBe(true)
 })

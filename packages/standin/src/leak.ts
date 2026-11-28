@@ -222,6 +222,164 @@ export const recoverability = (table: Table): Stump => {
 }
 
 /**
+ * The out-of-fold balanced accuracy above which one feature is a signature, not a signal.
+ *
+ * A balanced corpus makes chance 0.50. Five points of slack is the most a structural
+ * feature is allowed to beat it by after the groups are held out; anything above that
+ * means the generator left the label in the shape. The gate is deliberately blunt, like
+ * `forbidden`: a feature that is merely correlated is still a feature a head will learn.
+ */
+export const SEPARABILITY_LIMIT = 0.55
+
+/** One feature's grouped, held-out score. */
+export interface SeparabilityRow {
+  readonly feature: string
+  readonly balanced: number
+}
+
+/** The separability audit: every feature, the top five, and the gate's verdict. */
+export interface SeparabilityReport {
+  /** How many grouped folds the table was split into (at most ten). */
+  readonly folds: number
+  /** How many distinct `provenance.group` values the split saw. */
+  readonly groups: number
+  /** Every feature, ordered by out-of-fold balanced accuracy, highest first. */
+  readonly features: ReadonlyArray<SeparabilityRow>
+  /** The five features a reader should look at first. */
+  readonly top: ReadonlyArray<SeparabilityRow>
+  readonly gate: "pass" | "fail"
+}
+
+/** One fold's fitted stump: the threshold, and the majority label on each side. */
+type Fit = {
+  readonly threshold: number | null
+  readonly left: string | null
+  readonly right: string | null
+}
+
+/**
+ * Fit one feature's stump on a training subset by balanced accuracy.
+ *
+ * Balanced, not raw: the corpus is 40/80 on the two rule labels because `near_miss` is a
+ * recipe for the majority label. Fitting on raw accuracy would let a stump ignore the
+ * minority class and still look good on the rows it was fitted to. If no threshold exists,
+ * the fit is the constant-majority predictor and carries no split.
+ */
+const fitStump = (table: Table, column: number, indexes: ReadonlyArray<number>): Fit => {
+  const labels = indexes.map((index) => table.labels[index] ?? "")
+  const values = indexes.map((index) => table.rows[index]?.[column])
+  const finite = [
+    ...new Set(
+      values.filter((value): value is number => value !== undefined && Number.isFinite(value)),
+    ),
+  ].sort((left, right) => left - right)
+
+  const constant = majorityOf(countsBy(labels))
+  const constantPredictions = labels.map(() => constant ?? "")
+  let best: Fit = { threshold: null, left: constant, right: constant }
+  let bestScore = balancedOf(labels, constantPredictions)
+
+  for (let index = 0; index + 1 < finite.length; index += 1) {
+    const leftValue = finite[index]
+    const rightValue = finite[index + 1]
+    if (leftValue === undefined || rightValue === undefined) continue
+    const threshold = (leftValue + rightValue) / 2
+    const leftCounts = new Map<string, number>()
+    const rightCounts = new Map<string, number>()
+    for (let at = 0; at < indexes.length; at += 1) {
+      const value = values[at]
+      const label = labels[at] ?? ""
+      if (value === undefined || !Number.isFinite(value)) continue
+      const side = value <= threshold ? leftCounts : rightCounts
+      side.set(label, (side.get(label) ?? 0) + 1)
+    }
+    const left = majorityOf(leftCounts)
+    const right = majorityOf(rightCounts)
+    const predictions = values.map((value, at) => {
+      const fallback = labels[at] ?? ""
+      if (value === undefined || !Number.isFinite(value)) return left ?? right ?? fallback
+      return value <= threshold ? (left ?? fallback) : (right ?? fallback)
+    })
+    const score = balancedOf(labels, predictions)
+    if (score > bestScore) {
+      bestScore = score
+      best = { threshold, left, right }
+    }
+  }
+  return best
+}
+
+/**
+ * Every feature's out-of-fold balanced accuracy, under ten-fold grouped cross-validation.
+ *
+ * `recoverability` fits and scores on the same rows, so it is an upper bound and a
+ * coincidence can look like a signal. This holds out whole `provenance.group` values:
+ * a feature that reads the label only because the generator used one shape for one
+ * family scores at chance on the groups it did not see. The group assignment is sorted
+ * and deterministic, so two runs over one corpus report the same folds.
+ *
+ * A group that appears once (the committed corpus has several) is its own held-out
+ * observation. That is intentional: the unit of leakage is the recipe, and a singleton
+ * recipe still must not predict its own label.
+ *
+ * @param table - the feature matrix, one row per item.
+ * @param groups - the group key for each row, from `provenance.group`.
+ * @returns every feature's score, the top five, and whether every score is at or below
+ *   `SEPARABILITY_LIMIT`.
+ */
+export const separability = (table: Table, groups: ReadonlyArray<string>): SeparabilityReport => {
+  const rowCount = table.rows.length
+  const groupOf = (index: number): string => groups[index] ?? "item/" + String(index)
+  const unique = [...new Set(table.rows.map((_, index) => groupOf(index)))].sort((left, right) =>
+    left.localeCompare(right),
+  )
+  const folds = Math.min(10, Math.max(1, unique.length))
+  const foldOf = new Map<string, number>()
+  unique.forEach((group, index) => foldOf.set(group, index % folds))
+
+  const members: Array<Array<number>> = Array.from({ length: folds }, () => [])
+  for (let index = 0; index < rowCount; index += 1) {
+    const fold = foldOf.get(groupOf(index)) ?? 0
+    members[fold]?.push(index)
+  }
+
+  const features = table.featureNames.map((feature, column) => {
+    const predictions: Array<string> = Array.from({ length: rowCount }, () => "")
+    for (let fold = 0; fold < folds; fold += 1) {
+      const test = members[fold] ?? []
+      if (test.length === 0) continue
+      const train: Array<number> = []
+      for (let other = 0; other < folds; other += 1) {
+        if (other === fold) continue
+        for (const index of members[other] ?? []) train.push(index)
+      }
+      const fit = fitStump(table, column, train)
+      for (const index of test) {
+        const value = table.rows[index]?.[column]
+        const label = table.labels[index] ?? ""
+        if (fit.threshold === null || value === undefined || !Number.isFinite(value)) {
+          predictions[index] = fit.left ?? label
+          continue
+        }
+        predictions[index] = value <= fit.threshold ? (fit.left ?? label) : (fit.right ?? label)
+      }
+    }
+    return { feature, balanced: balancedOf(table.labels, predictions) }
+  })
+
+  const ordered = [...features].sort(
+    (left, right) => right.balanced - left.balanced || left.feature.localeCompare(right.feature),
+  )
+  return {
+    folds,
+    groups: unique.length,
+    features: ordered,
+    top: ordered.slice(0, 5),
+    gate: ordered.every((row) => row.balanced <= SEPARABILITY_LIMIT) ? "pass" : "fail",
+  }
+}
+
+/**
  * Tokens no feature name may contain.
  *
  * `label` and `identity` are the two words this package uses for the answer; any token

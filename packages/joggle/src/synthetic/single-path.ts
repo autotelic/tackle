@@ -84,6 +84,15 @@ export type SyntheticProvenance = {
   readonly source: "synthetic"
   readonly truth: string
   readonly family: SinglePathFamily
+  /**
+   * A stable grouping key, fixed before the family is known to the predicate.
+   *
+   * Grouped cross-validation needs a split that is not re-derived from the
+   * label, so the generator records the recipe (family, shape, seed bucket)
+   * that built the item. Two items in one group share a structure; a fold that
+   * holds the group out has not seen it.
+   */
+  readonly group: string
 }
 
 /** One line of the corpus: a question, the state, its code-verified label. */
@@ -107,6 +116,24 @@ export type CorpusCounts = {
   readonly near_miss: number
 }
 
+/** One feature's out-of-fold balanced accuracy, as the separability pass reports it. */
+export type CorpusSeparabilityRow = {
+  readonly feature: string
+  readonly balanced: number
+}
+
+/**
+ * The separability audit's place in the manifest.
+ *
+ * The generator does not import the auditor (the seam is a format), so this
+ * section is added by `standin separability` after the corpus is written. It is
+ * optional here because a freshly generated manifest has not been audited yet.
+ */
+export type CorpusSeparability = {
+  readonly top: ReadonlyArray<CorpusSeparabilityRow>
+  readonly gate: "pass" | "fail"
+}
+
 /** The committed record of one corpus emission. */
 export type CorpusManifest = {
   readonly corpusHash: string
@@ -114,14 +141,17 @@ export type CorpusManifest = {
   readonly generatorVersion: string
   readonly predicateVersion: string
   readonly counts: CorpusCounts
+  /** Support per `provenance.group`, sorted by key, for grouped cross-validation. */
+  readonly groups: Readonly<Record<string, number>>
   readonly predicateFailures: number
   readonly duplicates: number
+  readonly separability?: CorpusSeparability | undefined
 }
 
 /** The rule whose question this corpus asks. */
 export const SINGLE_PATH_RULE_ID = "joggle/single-path"
 /** The generator's version: bumping it retires every committed corpus. */
-export const GENERATOR_VERSION = "1"
+export const GENERATOR_VERSION = "2"
 /** The predicate's name, recorded on every item so a label can be re-derived. */
 export const PREDICATE_ID = "single-path.v1"
 /** The predicate's version: a changed probe set or evaluator is a new predicate. */
@@ -182,49 +212,136 @@ const HELPER_NAMES: readonly [string, ...ReadonlyArray<string>] = [
   "formatMoney",
   "renderAmount",
 ]
-/** The literal a formatted amount is prefixed with. */
-const PREFIXES: readonly [string, ...ReadonlyArray<string>] = [
-  '"\u0024"',
-  '"\u20ac"',
-  '"\u00a3"',
-  '"USD "',
-  '"CHF "',
-]
-/** The literal it is suffixed with; `""` keeps the concat without adding text. */
-const SUFFIXES: readonly [string, ...ReadonlyArray<string>] = [
-  '""',
-  '" USD"',
-  '" EUR"',
-  '"%"',
-  '" net"',
-]
-/** The decimal places a formatter chooses. */
-const PRECISIONS: readonly [number, ...ReadonlyArray<number>] = [0, 1, 2, 3]
-/** The numeric form a formatter applies before it formats. */
-const FORMS: readonly [string, ...ReadonlyArray<string>] = ["plain", "rounded", "absolute"]
-/** Whitespace, which changes the bytes without changing the value. */
-const LAYOUTS: readonly [string, ...ReadonlyArray<string>] = ["tight", "spaced"]
-/** A redundant pair of parentheses, also value-preserving. */
-const WRAPS: readonly [string, ...ReadonlyArray<string>] = ["bare", "wrapped"]
-/** A redundant pair of parentheses around the input. */
-const INPUTS: readonly [string, ...ReadonlyArray<string>] = ["value", "(value)"]
-/** A step around the precision cycle, never zero. */
-const STEPS: readonly [number, ...ReadonlyArray<number>] = [0, 1, 2]
-/** The coarse dimensions a legitimate local site differs along. */
-const DIMENSIONS: readonly [string, ...ReadonlyArray<string>] = [
-  "digits",
-  "prefix",
-  "suffix",
-  "form",
+/**
+ * The expression recipes a generated site can take.
+ *
+ * The generator chooses this before the family is chosen,
+ * and the same recipe builds the matching body, a near miss and a legitimate
+ * local. `numbers` is the count the recipe carries into the site source; it is
+ * the feature the first corpus leaked on, so it is now a property of the plan
+ * rather than of the label.
+ */
+type RecipeId =
+  | "template"
+  | "template-call"
+  | "formatted"
+  | "rounded"
+  | "absolute"
+  | "scaled"
+  | "scaled-rounded"
+  | "scaled-absolute"
+  | "ratio"
+  | "two-part"
+
+/** The coarse recipe in a group key: enough to group, not enough to name a label. */
+type RecipeKind = "template" | "formatted" | "scaled" | "two-part"
+
+/** One expression recipe, and the shape bucket a group key records. */
+type Recipe = {
+  readonly id: RecipeId
+  readonly kind: RecipeKind
+  readonly numbers: number
+}
+
+const RECIPES: readonly Recipe[] = [
+  { id: "template", kind: "template", numbers: 0 },
+  { id: "template-call", kind: "template", numbers: 0 },
+  { id: "formatted", kind: "formatted", numbers: 1 },
+  { id: "rounded", kind: "formatted", numbers: 1 },
+  { id: "absolute", kind: "formatted", numbers: 1 },
+  { id: "scaled", kind: "scaled", numbers: 2 },
+  { id: "scaled-rounded", kind: "scaled", numbers: 2 },
+  { id: "scaled-absolute", kind: "scaled", numbers: 2 },
+  { id: "ratio", kind: "scaled", numbers: 2 },
+  { id: "two-part", kind: "two-part", numbers: 3 },
 ]
 
-/** One side of the comparison: what a body renders, before cosmetic layout. */
+/**
+ * The numeric-literal budget, cycled by the plan.
+ *
+ * Thirty-three percent zero, thirty-three percent one, and the rest two or
+ * three: no bucket is more than 40% of a family, so a literal count cannot be
+ * read as the label. The first version's every violation and near miss carried
+ * a literal; this is the correction.
+ */
+const NUMBER_CYCLE: readonly number[] = [0, 0, 1, 1, 2, 3]
+
+/**
+ * Prefixes, grouped by literal length.
+ *
+ * A substitution takes the other member of a group, so a semantic change never
+ * changes the source length. `"+$"` and `"-$"` are the sign pair; the rest
+ * differ by unit or locale, which is what a helper gets wrong.
+ */
+const PREFIX_GROUPS: readonly (readonly string[])[] = [
+  ['"\u0024"', '"\u20ac"', '"\u00a3"'],
+  ['"USD "', '"CHF "', '"EUR "'],
+  ['"+\u0024"', '"-\u0024"'],
+]
+
+/** Suffixes, likewise grouped by length. None is empty, so every shape has a swap. */
+const SUFFIX_GROUPS: readonly (readonly string[])[] = [
+  ['" USD"', '" EUR"', '" CHF"', '" CAD"'],
+  ['" net"', '" tax"', '" due"'],
+  ['" (dr)"', '" (cr)"'],
+  ['"%"', '"\u2030"'],
+]
+
+/** Separators in a two-part rendering; all the same length. */
+const SEPARATORS: readonly string[] = ['" / "', '" - "', '" | "']
+/** Decimal places a formatter chooses. One character each, so a swap is silent. */
+const PRECISIONS: readonly number[] = [0, 1, 2, 3]
+/** Scale factors with the same source length, so `* 1.2` -> `* 2.5` changes no count. */
+const SCALES: readonly string[] = ["1.2", "2.5", "0.5", "1.8"]
+/** Divisors and second-part precisions, likewise length-preserving. */
+const RATES: readonly string[] = ["100", "250", "365"]
+const SECONDS: readonly number[] = [1, 2, 3]
+/** Whitespace, which changes the bytes without changing the value. */
+const LAYOUTS: readonly string[] = ["tight", "spaced"]
+/** A redundant pair of parentheses, also value-preserving. */
+const OUTERS: readonly string[] = ["bare", "wrapped"]
+/** A value-preserving string concat on one side; it adds a string and an operator. */
+const LEADS: readonly string[] = ["bare", "text"]
+const TAILS: readonly string[] = ["bare", "text"]
+/** A redundant pair of parentheses around the input. */
+const INPUTS: readonly string[] = ["value", "wrapped"]
+
+/**
+ * The semantic side of a rendering: what text surrounds the value and how the
+ * number is shaped. Two sides that differ here compute different strings; a
+ * substitution changes exactly one field and leaves the expression's structure
+ * untouched.
+ */
 type Side = {
-  readonly form: string
-  readonly digits: number
   readonly prefix: string
   readonly suffix: string
+  readonly separator: string
+  readonly digits: number
+  readonly scale: string
+  readonly rate: string
+  readonly second: number
+}
+
+/** The cosmetic choices that change bytes without changing the value. */
+type Decoration = {
+  readonly layout: string
+  readonly outer: string
+  readonly lead: string
+  readonly tail: string
   readonly input: string
+}
+
+/** One plan entry: the structure shared by a matching item and its two negatives. */
+type Plan = {
+  readonly recipe: Recipe
+  readonly side: Side
+  readonly site: Decoration
+  readonly helper: Decoration
+  readonly bucket: number
+  readonly siteFile: string
+  readonly unit: string
+  readonly helperFile: string
+  readonly helperName: string
 }
 
 /** One value an expression evaluates to. Tagged, so narrowing never needs `typeof`. */
@@ -540,11 +657,21 @@ export const truth = (state: SinglePathState): SinglePathLabel => evaluate(state
  * Generate a corpus, deterministically, from a seed and a count.
  *
  * The label is `truth`'s answer, never a family's intent: the three families
- * only choose which recipe builds a state, and a recipe that failed to build the
- * state it meant to would be a mislabelled item, not a mislabelled predicate.
+ * only choose how a shared plan is made true or false, and a recipe that failed
+ * to build the state it meant to would be a mislabelled item, not a
+ * mislabelled predicate.
+ *
+ * A plan entry fixes the structure -- shape, side, decorations and names --
+ * before a family is chosen. The three families then render the same plan with
+ * semantics that either agree or differ, so a structural feature cannot tell
+ * which family produced an item. `reimplements` uses the plan's side unchanged;
+ * `near_miss` changes exactly one semantic field; `legitimate_local` changes
+ * two. Every substitution is length-preserving in the source, so the site's
+ * literal and operator counts are the plan's, not the family's.
  *
  * @param request - the PRNG seed and how many items to emit.
- * @returns the items, label-balanced within one item.
+ * @returns the items, with the three families present in equal share when the
+ *   count permits it.
  */
 export const generate = ({
   seed,
@@ -564,88 +691,250 @@ export const generate = ({
     return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296
   }
 
-  const pick = <T>(values: readonly [T, ...ReadonlyArray<T>]): T =>
-    values[Math.floor(random() * values.length)] ?? values[0]
+  // A fallback makes an empty list a declared impossibility rather than a cast:
+  // every caller passes one of the non-empty pools above.
+  const pick = <T>(values: ReadonlyArray<T>, fallback: T): T =>
+    values[Math.floor(random() * values.length)] ?? fallback
 
-  const besides = <T>(values: readonly [T, ...ReadonlyArray<T>], current: T): T => {
-    const next = pick(values)
-    return next === current ? (values.find((value) => value !== current) ?? next) : next
-  }
-
-  const coreOf = (side: Side, input: string): string => {
-    if (side.form === "rounded") return `Math.round(${input}).toFixed(${side.digits})`
-    if (side.form === "absolute") return `Math.abs(${input}).toFixed(${side.digits})`
-    return `${input}.toFixed(${side.digits})`
-  }
-
-  const render = (side: Side, layout: string, wrap: string, inputStyle: string): string => {
-    // The cosmetic parenthesis wraps the input TERM, so it decorates a near
-    // miss' different operand instead of replacing it.
-    const input = inputStyle === "wrapped" ? `(${side.input})` : side.input
-    const glue = layout === "spaced" ? " + " : "+"
-    const joined = side.prefix + glue + coreOf(side, input) + glue + side.suffix
-    return wrap === "wrapped" ? `(${joined})` : joined
-  }
-
-  // The input terms that keep the call shape and change the value. `Math.round`
-  // is not offered against a shape that already rounds, because rounding twice
-  // is the identity and the item would not be a near miss at all.
-  const nearMissInputs = (form: string): readonly [string, ...ReadonlyArray<string>] => {
-    if (form === "rounded") return ["Math.abs(value)", "(value * 100)"]
-    if (form === "absolute") return ["(value * 100)", "Math.round(value)"]
-    return ["Math.abs(value)", "(value * 100)", "Math.round(value)"]
-  }
-
-  const build = (family: SinglePathFamily): SyntheticItem => {
-    const prefix = pick(PREFIXES)
-    const suffix = pick(SUFFIXES)
-    const digits = pick(PRECISIONS)
-    const form = pick(FORMS)
-    const helperFile = pick(HELPER_FILES)
-    const helperName = pick(HELPER_NAMES)
-    const siteFile = pick(SITE_FILES)
-    const unit = pick(UNITS)
-
-    let site: Side = { form, digits, prefix, suffix, input: "value" }
-    if (family === "legitimate_local") {
-      const dimension = pick(DIMENSIONS)
-      if (dimension === "digits" || dimension === "prefix" || dimension === "suffix") {
-        // One step around a four- or five-element cycle can never land on the
-        // value it started from, so the difference is guaranteed, not hoped for.
-        if (dimension === "digits") {
-          site = { ...site, digits: (digits + 1 + pick(STEPS)) % PRECISIONS.length }
-        }
-        if (dimension === "prefix") {
-          site = { ...site, prefix: besides(PREFIXES, prefix) }
-        }
-        if (dimension === "suffix") {
-          site = { ...site, suffix: besides(SUFFIXES, suffix) }
-        }
-      }
-      if (dimension === "form") {
-        const next = pick(FORMS)
-        site = { ...site, form: next === form ? (form === "plain" ? "rounded" : "plain") : next }
-      }
+  const renderRecipe = (recipe: RecipeId, side: Side, glue: string, input: string): string => {
+    const prefix = side.prefix
+    const suffix = side.suffix
+    const digits = String(side.digits)
+    switch (recipe) {
+      case "template":
+        return prefix + glue + input + glue + suffix
+      case "template-call":
+        return prefix + glue + input + ".toString()" + glue + suffix
+      case "formatted":
+        return prefix + glue + input + ".toFixed(" + digits + ")" + glue + suffix
+      case "rounded":
+        return prefix +
+          glue +
+          "Math.round(" +
+          input +
+          ").toFixed(" +
+          digits +
+          ")" +
+          glue +
+          suffix
+      case "absolute":
+        return prefix +
+          glue +
+          "Math.abs(" +
+          input +
+          ").toFixed(" +
+          digits +
+          ")" +
+          glue +
+          suffix
+      case "scaled":
+        return prefix +
+          glue +
+          "(" +
+          input +
+          " * " +
+          side.scale +
+          ").toFixed(" +
+          digits +
+          ")" +
+          glue +
+          suffix
+      case "scaled-rounded":
+        return prefix +
+          glue +
+          "Math.round(" +
+          input +
+          " * " +
+          side.scale +
+          ").toFixed(" +
+          digits +
+          ")" +
+          glue +
+          suffix
+      case "scaled-absolute":
+        return prefix +
+          glue +
+          "Math.abs(" +
+          input +
+          " * " +
+          side.scale +
+          ").toFixed(" +
+          digits +
+          ")" +
+          glue +
+          suffix
+      case "ratio":
+        return prefix +
+          glue +
+          "(" +
+          input +
+          " / " +
+          side.rate +
+          ").toFixed(" +
+          digits +
+          ")" +
+          glue +
+          suffix
+      case "two-part":
+        return prefix +
+          glue +
+          input +
+          ".toFixed(" +
+          digits +
+          ")" +
+          glue +
+          side.separator +
+          glue +
+          "(" +
+          input +
+          " * " +
+          side.scale +
+          ").toFixed(" +
+          String(side.second) +
+          ")" +
+          glue +
+          suffix
     }
-    if (family === "near_miss") site = { ...site, input: pick(nearMissInputs(form)) }
+  }
 
-    const helperSide: Side = { form, digits, prefix, suffix, input: "value" }
-    const helperExpression = render(helperSide, pick(LAYOUTS), pick(WRAPS), pick(INPUTS))
-    let siteExpression = render(site, pick(LAYOUTS), pick(WRAPS), pick(INPUTS))
-    // A re-implementation spelled differently is still a re-implementation: the
-    // predicate has to see through whitespace and parentheses, and this is what
-    // makes the family prove it.
-    if (siteExpression === helperExpression) {
-      siteExpression = render(site, "spaced", "wrapped", "wrapped")
+  const render = (recipe: RecipeId, side: Side, decoration: Decoration): string => {
+    const input = decoration.input === "wrapped" ? "(value)" : "value"
+    const glue = decoration.layout === "spaced" ? " + " : "+"
+    const core = renderRecipe(recipe, side, glue, input)
+    const led = decoration.lead === "text" ? '""' + glue + core : core
+    const tailed = decoration.tail === "text" ? led + glue + '""' : led
+    return decoration.outer === "wrapped" ? "(" + tailed + ")" : tailed
+  }
+
+  const groupOf = (groups: ReadonlyArray<ReadonlyArray<string>>, value: string): ReadonlyArray<string> =>
+    groups.find((group) => group.includes(value)) ?? [value]
+
+  /** One semantic field's alternatives, each differing from the current value. */
+  type Substitution = {
+    readonly id: string
+    readonly options: (side: Side) => ReadonlyArray<Side>
+  }
+
+  const prefixOptions = (side: Side): ReadonlyArray<Side> =>
+    groupOf(PREFIX_GROUPS, side.prefix)
+      .filter((prefix) => prefix !== side.prefix)
+      .map((prefix) => ({ ...side, prefix }))
+
+  const suffixOptions = (side: Side): ReadonlyArray<Side> =>
+    groupOf(SUFFIX_GROUPS, side.suffix)
+      .filter((suffix) => suffix !== side.suffix)
+      .map((suffix) => ({ ...side, suffix }))
+
+  const digitOptions = (side: Side): ReadonlyArray<Side> =>
+    PRECISIONS.filter((digits) => digits !== side.digits).map((digits) => ({ ...side, digits }))
+
+  const scaleOptions = (side: Side): ReadonlyArray<Side> =>
+    SCALES.filter((scale) => scale !== side.scale).map((scale) => ({ ...side, scale }))
+
+  const rateOptions = (side: Side): ReadonlyArray<Side> =>
+    RATES.filter((rate) => rate !== side.rate).map((rate) => ({ ...side, rate }))
+
+  const separatorOptions = (side: Side): ReadonlyArray<Side> =>
+    SEPARATORS.filter((separator) => separator !== side.separator).map((separator) => ({
+      ...side,
+      separator,
+    }))
+
+  const usesScale = (recipe: RecipeId): boolean =>
+    recipe === "scaled" || recipe === "scaled-rounded" || recipe === "scaled-absolute" ||
+    recipe === "two-part"
+
+  const categoriesFor = (recipe: Recipe): ReadonlyArray<Substitution> => {
+    const categories: Array<Substitution> = [
+      { id: "prefix", options: prefixOptions },
+      { id: "suffix", options: suffixOptions },
+    ]
+    if (recipe.numbers > 0) categories.push({ id: "digits", options: digitOptions })
+    if (usesScale(recipe.id)) categories.push({ id: "scale", options: scaleOptions })
+    if (recipe.id === "ratio") categories.push({ id: "rate", options: rateOptions })
+    if (recipe.id === "two-part") {
+      categories.push({ id: "separator", options: separatorOptions })
     }
+    return categories
+  }
+
+  // The categories are distinct fields, so applying them in sequence can never
+  // overwrite an earlier change with the site's original value.
+  const substitute = (side: Side, recipe: Recipe, count: number): Side => {
+    const pool = [...categoriesFor(recipe)]
+    let next = side
+    for (let step = 0; step < count && pool.length > 0; step += 1) {
+      const at = Math.floor(random() * pool.length)
+      const category = pool.splice(at, 1)[0]
+      if (category === undefined) break
+      const options = category.options(next)
+      const option = options[Math.floor(random() * options.length)]
+      if (option !== undefined) next = option
+    }
+    return next
+  }
+
+  const recipeFor = (numbers: number, cursor: number): Recipe => {
+    const candidates = RECIPES.filter((candidate) => candidate.numbers === numbers)
+    return candidates[cursor % candidates.length] ?? {
+      id: "template",
+      kind: "template",
+      numbers: 0,
+    }
+  }
+
+  const randomSide = (): Side => ({
+    prefix: pick(PREFIX_GROUPS.flat(), '"\u0024"'),
+    suffix: pick(SUFFIX_GROUPS.flat(), '" USD"'),
+    separator: pick(SEPARATORS, '" / "'),
+    digits: pick(PRECISIONS, 0),
+    scale: pick(SCALES, "1.2"),
+    rate: pick(RATES, "100"),
+    second: pick(SECONDS, 1),
+  })
+
+  const randomDecoration = (): Decoration => ({
+    layout: pick(LAYOUTS, "tight"),
+    outer: pick(OUTERS, "bare"),
+    lead: pick(LEADS, "bare"),
+    tail: pick(TAILS, "bare"),
+    input: pick(INPUTS, "value"),
+  })
+
+  const planLength = Math.max(1, Math.ceil(count / 3))
+  const cursors = new Map<number, number>()
+  const plan: Array<Plan> = []
+  for (let index = 0; index < planLength; index += 1) {
+    const numbers = NUMBER_CYCLE[index % NUMBER_CYCLE.length] ?? 0
+    const cursor = cursors.get(numbers) ?? 0
+    cursors.set(numbers, cursor + 1)
+    plan.push({
+      recipe: recipeFor(numbers, cursor),
+      side: randomSide(),
+      site: randomDecoration(),
+      helper: randomDecoration(),
+      bucket: Math.floor(random() * 4),
+      siteFile: pick(SITE_FILES, "src/receipt.ts"),
+      unit: pick(UNITS, "renderReceipt"),
+      helperFile: pick(HELPER_FILES, "src/money.ts"),
+      helperName: pick(HELPER_NAMES, "formatAmount"),
+    })
+  }
+
+  const build = (family: SinglePathFamily, entry: Plan): SyntheticItem => {
+    const siteExpression = render(entry.recipe.id, entry.side, entry.site)
+    const helperSide = family === "reimplements"
+      ? entry.side
+      : substitute(entry.side, entry.recipe, family === "near_miss" ? 1 : 2)
+    const helperExpression = render(entry.recipe.id, helperSide, entry.helper)
 
     const atom: SyntheticAtom = {
-      site: { unit, file: siteFile, refs: ["value"], source: siteExpression },
+      site: { unit: entry.unit, file: entry.siteFile, refs: ["value"], source: siteExpression },
       helpers: [
         {
-          name: helperName,
-          file: helperFile,
-          body: `function ${helperName}(value) {\n  return ${helperExpression}\n}`,
+          name: entry.helperName,
+          file: entry.helperFile,
+          body: `function ${entry.helperName}(value) {\n  return ${helperExpression}\n}`,
         },
       ],
     }
@@ -674,36 +963,45 @@ export const generate = ({
         source: "synthetic",
         truth: evaluate(itemState).executed,
         family,
+        group: "single-path/" + family + "/" + entry.recipe.kind + "/" + String(entry.bucket),
       },
     }
   }
 
-  const families: Array<SinglePathFamily> = []
-  const negative = Math.floor(count / 2)
-  for (let index = 0; index < count - negative; index += 1) families.push("reimplements")
-  for (let index = 0; index < Math.floor(negative / 2); index += 1) {
-    families.push("legitimate_local")
+  const families: ReadonlyArray<SinglePathFamily> = [
+    "reimplements",
+    "legitimate_local",
+    "near_miss",
+  ]
+  type Request = { readonly family: SinglePathFamily; readonly plan: Plan }
+  const requests: Array<Request> = []
+  for (let index = 0; index < count; index += 1) {
+    const entry = plan[Math.floor(index / 3)]
+    if (entry === undefined) continue
+    requests.push({
+      family: families[index % families.length] ?? "reimplements",
+      plan: entry,
+    })
   }
-  while (families.length < count) families.push("near_miss")
   // Shuffled, so the sequence carries no label pattern a classifier could read
   // off the line number.
-  for (let index = families.length - 1; index > 0; index -= 1) {
+  for (let index = requests.length - 1; index > 0; index -= 1) {
     const other = Math.floor(random() * (index + 1))
-    const held = families[index]
-    const swapped = families[other]
+    const held = requests[index]
+    const swapped = requests[other]
     if (held === undefined || swapped === undefined) continue
-    families[index] = swapped
-    families[other] = held
+    requests[index] = swapped
+    requests[other] = held
   }
 
   const items: Array<SyntheticItem> = []
   const seen = new Set<string>()
-  for (const family of families) {
-    let item = build(family)
+  for (const request of requests) {
+    let item = build(request.family, request.plan)
     // Two identical states would be one observation counted twice, and a
     // majority baseline measured on them would be measured on the duplicate.
     for (let attempt = 0; attempt < 64 && seen.has(canonical(item.state)); attempt += 1) {
-      item = build(family)
+      item = build(request.family, request.plan)
     }
     seen.add(canonical(item.state))
     items.push(item)
@@ -720,7 +1018,7 @@ export const generate = ({
  * @param request - the emitted items and the seed that produced them.
  * @returns the manifest, including the counts `near_miss` is not a label but a
  *   recipe, so it is counted from provenance while the labels are counted from
- *   `label`.
+ *   `label`, and the group supports a grouped cross-validation needs.
  */
 export const corpusManifest = ({
   items,
@@ -735,13 +1033,19 @@ export const corpusManifest = ({
   let predicateFailures = 0
   const canonicalStates = new Set<string>()
   const canonicalItems: Array<string> = []
+  const groupCounts = new Map<string, number>()
   for (const item of items) {
     if (item.label === "reimplements") reimplements += 1
     else legitimateLocal += 1
     if (item.provenance.family === "near_miss") nearMiss += 1
     if (truth(item.state) !== item.label) predicateFailures += 1
+    groupCounts.set(item.provenance.group, (groupCounts.get(item.provenance.group) ?? 0) + 1)
     canonicalStates.add(canonical(item.state))
     canonicalItems.push(canonical(item))
+  }
+  const groups: Record<string, number> = {}
+  for (const group of [...groupCounts.keys()].sort((left, right) => left.localeCompare(right))) {
+    groups[group] = groupCounts.get(group) ?? 0
   }
   return {
     corpusHash: shortHash(
@@ -755,6 +1059,7 @@ export const corpusManifest = ({
       legitimate_local: legitimateLocal,
       near_miss: nearMiss,
     },
+    groups,
     predicateFailures,
     duplicates: items.length - canonicalStates.size,
   }

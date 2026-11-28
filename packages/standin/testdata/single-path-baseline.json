@@ -1,12 +1,12 @@
 {
   "kind": "standin/baseline",
   "corpus": "packages/joggle/testdata/single-path-corpus.jsonl",
-  "corpusHash": "17492e76253d4ce0",
-  "support": 100,
+  "corpusHash": "1b8f6ce76ec1e22a",
+  "support": 120,
   "labels": [
     {
       "label": "legitimate_local",
-      "support": 50,
+      "support": 80,
       "majority": true,
       "prior": 0.85,
       "constantAccuracy": 1,
@@ -17,7 +17,7 @@
     },
     {
       "label": "reimplements",
-      "support": 50,
+      "support": 40,
       "majority": false,
       "prior": 0.15,
       "constantAccuracy": 0,
