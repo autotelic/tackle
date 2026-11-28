@@ -534,6 +534,7 @@ const promptOf = (input: {
           "A red test found during build costs a turn and a re-run; the same test at landing costs one turn for the whole PR. Building is the throughput phase; verification is a phase.",
           "Build may commit code that does not compile or fails its own test; that is expected. The first ready may be red. That is the gate working.",
           "Before pushing, stage every new and modified file; use `git status --porcelain` as well as the committed diff.",
+          "Do not run recursive secret scans over /home, /opt, /room, or the filesystem root: the room mounts the Pi runtime and its own journal there. To check tracked files for credentials, use `git ls-files -z | xargs -0 grep -l ...` from /workspace, never a recursive scan of the whole guest.",
         ]),
     "If a commit is already pushed and a mechanical gate failed afterward, do not redo the work. Report the gate with the commit, and resolve the stale event explicitly instead of replaying the committed change.",
     "Handle only these events, then stop. The kernel writes the pass receipt; do not write one yourself.",
