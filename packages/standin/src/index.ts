@@ -72,19 +72,28 @@ export {
 } from "./natural.ts"
 export {
   PILOT_ARMS,
+  PILOT_BOOTSTRAP_RESAMPLES,
+  PILOT_BOOTSTRAP_SEED,
   PILOT_COVERAGE_FLOOR,
   PILOT_EPOCHS,
+  PILOT_FINDING_SENTENCE,
   PILOT_L2,
   PILOT_LEARNING_RATE,
   PILOT_MARGIN,
+  PILOT_MINORITY_CI_WIDTH_LIMIT,
   PILOT_MINORITY_RECALL_FLOOR,
+  PILOT_PRIMARY_ARM,
+  PILOT_THRESHOLDS,
+  PILOT_TRIAGE_MINORITY_RECALL,
   pilotOf,
   renderPilot,
   type ArmMetrics,
   type ArmName,
+  type FoldCalibration,
   type FoldReport,
   type PilotCorpus,
   type PilotLabelRow,
+  type PilotModifier,
   type PilotReport,
   type PilotSignal,
   type PilotSupport,
@@ -93,6 +102,7 @@ export {
   type PilotVerdictReport,
   type PooledReport,
 } from "./pilot.ts"
+export { clusterBootstrap, type ClusterInterval } from "./bootstrap.ts"
 export {
   FIDELITY_COVERAGE_FLOOR,
   FIDELITY_MACRO_RECALL_FLOOR,

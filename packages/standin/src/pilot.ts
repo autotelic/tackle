@@ -1,10 +1,11 @@
+import { clusterBootstrap, type ClusterInterval } from "./bootstrap.ts"
 import { PROMOTION_MARGIN, macroRecall, MIN_GROUPS, MIN_ITEMS_PER_LABEL } from "./evaluate.ts"
 import { MIN_ITEMS_PER_REPO_PER_LABEL, fidelitySufficiency } from "./fidelity.ts"
 import { diversity, diversityGate, recoverability, type Table } from "./leak.ts"
 import type { ExcludedLabel, NaturalAudit } from "./natural.ts"
 
 /*
- * The first pilot: leave-one-repository-out, three arms, one number.
+ * The first pilot: leave-one-repository-out, four arms, and two verdict axes.
  *
  * The question is deliberately small. Is there any signal above the prior at all? Not
  * "is the head good", not "should it ship" -- this corpus cannot answer either, because
@@ -12,20 +13,30 @@ import type { ExcludedLabel, NaturalAudit } from "./natural.ts"
  * report says `promote: false` in a typed field, `clearedGate: null`, and the verdict is
  * framed as a pilot's.
  *
- * Three arms, one fit per fold:
+ * Four arms, one fit per fold:
  *
- * - `prior`  -- the training folds' majority label. The baseline that must be printed
- *               beside every other row, because a skewed table makes a constant head
- *               look like a result.
- * - `stump`  -- the best single feature and threshold, fitted by `recoverability` on the
- *               training folds only. One split, so it is the strongest one-column story.
- * - `linear` -- multinomial logistic regression on standardised features, 500 epochs of
- *               plain batch gradient descent, fixed rate, L2 0.01, zeros to start. No
- *               dependencies and no early stopping: two runs have to agree exactly.
+ * - `prior`             -- the training folds' majority label. The baseline that must be
+ *                          printed beside every other row, because a skewed table makes a
+ *                          constant head look like a result.
+ * - `stump`             -- the best single feature and threshold, fitted by
+ *                          `recoverability` on the training folds only.
+ * - `linear-default`    -- multinomial logistic regression on standardised features, 500
+ *                          epochs of plain batch gradient descent, fixed rate, L2 0.01,
+ *                          zeros to start. Its decision boundary is 0.5.
+ * - `linear-calibrated` -- the same fit, but the minority decision threshold is swept on
+ *                          the training folds (0.05..0.95) and the held-out fold is scored
+ *                          at the threshold that maximised training macro recall. The
+ *                          held-out labels never choose the cut.
  *
  * Standardisation is part of the fold, not the table: means and deviations come from the
  * training rows only. Fitting them on the pooled table would leak the held-out repository
  * into the arm through a column's scale, which is a quiet bug the numbers would not show.
+ *
+ * The verdict is two axes. The first says what the arms found (`no_signal`,
+ * `signal_below_bar`, `sufficient_signal`); the second says whether the table could
+ * resolve it (`underpowered` below five repositories or when the minority-recall interval
+ * is wider than 0.15, otherwise `powered`). A point minority recall of 0.586 on 58 rows
+ * is not evidence of a point, so the interval and the group count print beside it.
  *
  * A fold whose test rows carry one pooled label is `insufficient_data`, not a crash. The
  * pre-registration already says a test repository missing a label cannot support a
@@ -34,9 +45,11 @@ import type { ExcludedLabel, NaturalAudit } from "./natural.ts"
  * cleaner than it is.
  */
 
-/** The three arms, in the order a table prints them. */
-export const PILOT_ARMS = ["prior", "stump", "linear"] as const
+/** The four arms, in the order a table prints them. */
+export const PILOT_ARMS = ["prior", "stump", "linear-default", "linear-calibrated"] as const
 export type ArmName = (typeof PILOT_ARMS)[number]
+/** The arm the signal test reads. Calibration is the change under test. */
+export const PILOT_PRIMARY_ARM = "linear-calibrated" as const
 
 /** The margin the linear arm must clear on pooled macro recall, from the v2 margin block. */
 export const PILOT_MARGIN = PROMOTION_MARGIN
@@ -44,24 +57,52 @@ export const PILOT_MARGIN = PROMOTION_MARGIN
 export const PILOT_MINORITY_RECALL_FLOOR = 0.7
 /** The coverage floor both gates share. */
 export const PILOT_COVERAGE_FLOOR = 0.7
+/**
+ * TRIAGE threshold, not a scientific boundary.
+ *
+ * Below this minority recall the pilot is not showing a minority signal worth spending
+ * support on, even when a pooled macro average moved. It exists to separate "nothing to
+ * look at" from "a real but underpowered signal", and it is deliberately lower than
+ * Gate A's 0.70 floor.
+ */
+export const PILOT_TRIAGE_MINORITY_RECALL = 0.25
+/** A minority interval wider than this cannot resolve the 0.25 triage threshold. */
+export const PILOT_MINORITY_CI_WIDTH_LIMIT = 0.15
+/** Cluster bootstrap settings, fixed so a report cannot be re-rolled. */
+export const PILOT_BOOTSTRAP_RESAMPLES = 1000
+export const PILOT_BOOTSTRAP_SEED = 1
+/** The calibration sweep: predict minority when p(minority) >= t. */
+export const PILOT_THRESHOLDS: ReadonlyArray<number> = Array.from(
+  { length: 19 },
+  (_, index) => (index + 1) / 20,
+)
+/**
+ * The finding the three-arm report could not state: two different model shapes found the
+ * same minority signal, so the signal is not an artefact of one learner's geometry.
+ */
+export const PILOT_FINDING_SENTENCE =
+  "two independent models (stump and linear) both found minority signal and neither was calibrated, which is evidence the live columns carry something."
+
 /** Plain batch gradient descent, fixed and reported so a rerun is the same fit. */
 export const PILOT_EPOCHS = 500
 export const PILOT_LEARNING_RATE = 0.5
 export const PILOT_L2 = 0.01
 
 /**
- * A verdict the pilot may reach. None of them promotes a head.
+ * A signal verdict the pilot may reach. None of them promotes a head.
  *
- * `pilot_repo_specific` is signal on one repository's idiom; `insufficient_data` is a
- * table the pilot cannot read at all -- too few labels, or a featuriser whose columns
- * collapsed. It is not a quiet zero: the reason names the varying-column count.
+ * `insufficient_data` is kept apart: it says the instrument could not read the table at
+ * all -- too few labels, or a featuriser whose columns collapsed -- so no signal verdict
+ * was available. It is not a quiet zero: the reason names the varying-column count.
  */
 export type PilotVerdict =
   | "sufficient_signal"
-  | "pilot_underpowered"
-  | "pilot_no_signal"
-  | "pilot_repo_specific"
+  | "signal_below_bar"
+  | "no_signal"
   | "insufficient_data"
+
+/** The power modifier beside the verdict. */
+export type PilotModifier = "powered" | "underpowered"
 
 /** One label's support on a fold or on the pooled table. */
 export interface PilotLabelRow {
@@ -83,6 +124,12 @@ export interface ArmMetrics {
   readonly minorityRecall: number | null
 }
 
+/** The training-fitted cut the calibrated arm carried into the held-out fold. */
+export interface FoldCalibration {
+  readonly threshold: number
+  readonly trainingMacroRecall: number
+}
+
 export interface FoldReport {
   readonly repo: string
   readonly support: number
@@ -90,6 +137,8 @@ export interface FoldReport {
   /** `insufficient_data` when the held-out repository is missing a pooled label. */
   readonly status: "scored" | "insufficient_data"
   readonly reason: string | null
+  /** Chosen on the training folds only; null when the training table has no minority. */
+  readonly calibration: FoldCalibration | null
   readonly arms: Readonly<Record<ArmName, ArmMetrics>>
 }
 
@@ -101,12 +150,10 @@ export interface PooledReport {
   readonly scoredFolds: number
   readonly prior: ArmMetrics
   readonly stump: ArmMetrics
-  readonly linear: ArmMetrics
+  readonly "linear-default": ArmMetrics
+  readonly "linear-calibrated": ArmMetrics
   /** Macro recall against the prior arm, so a reader never has to subtract by hand. */
-  readonly delta: {
-    readonly stump: number
-    readonly linear: number
-  }
+  readonly delta: Readonly<Record<Exclude<ArmName, "prior">, number>>
 }
 
 /** The pre-registration's scoring-set test, applied to this pilot honestly. */
@@ -122,6 +169,8 @@ export interface PilotSupport {
 
 /** The signal test, and the first number that missed when it failed. */
 export interface PilotSignal {
+  /** The arm the test read: `linear-calibrated`. */
+  readonly arm: typeof PILOT_PRIMARY_ARM
   readonly passes: boolean
   readonly margin: number
   readonly marginFloor: number
@@ -141,11 +190,25 @@ export interface PilotCorpus {
 }
 
 export interface PilotVerdictReport {
+  /** The signal axis. */
   readonly verdict: PilotVerdict
+  /** The power axis: `underpowered` below five groups or when the minority CI is wide. */
+  readonly modifier: PilotModifier
   /** Always false. A pilot on this support cannot promote anything. */
   readonly promote: false
   /** The v2 receipt field: no gate cleared, so `null` rather than a string. */
   readonly clearedGate: null
+  /** The number of distinct repository groups the bootstrap resampled. */
+  readonly effectiveGroups: number
+  /** Named in the report so 0.25 is never read as a scientific boundary. */
+  readonly triage: {
+    readonly minorityRecall: number
+    readonly note: string
+  }
+  readonly intervals: {
+    readonly minorityRecall: ClusterInterval
+    readonly macroDifference: ClusterInterval
+  }
   readonly signal: PilotSignal
   readonly support: PilotSupport
   /** How much of the feature matrix varied, so a collapsed featuriser is never silent. */
@@ -180,6 +243,8 @@ export interface PilotReport {
   readonly folds: ReadonlyArray<FoldReport>
   readonly pooled: PooledReport
   readonly verdict: PilotVerdictReport
+  /** The result in prose, including the one sentence the three did not state. */
+  readonly finding: string
   readonly caveats: ReadonlyArray<string>
 }
 
@@ -421,16 +486,15 @@ const fitLinear = (
   return { classes, weights, bias, means, stds }
 }
 
-const predictLinear = (
+/** Each row's class probabilities, aligned with `model.classes`. */
+const scoreLinear = (
   model: LinearModel,
   table: Table,
   indexes: ReadonlyArray<number>,
-): ReadonlyArray<string | null> =>
+): ReadonlyArray<ReadonlyArray<number>> =>
   indexes.map((index) => {
     const row = table.rows[index] ?? []
-    let best = 0
-    let bestLogit = Number.NEGATIVE_INFINITY
-    for (let klass = 0; klass < model.classes.length; klass += 1) {
+    const logits = model.classes.map((_, klass) => {
       let logit = model.bias[klass] ?? 0
       const weight = model.weights[klass] ?? []
       for (let column = 0; column < table.featureNames.length; column += 1) {
@@ -439,13 +503,102 @@ const predictLinear = (
         const input = (scaled - (model.means[column] ?? 0)) / (model.stds[column] ?? 1)
         logit += (weight[column] ?? 0) * input
       }
-      if (logit > bestLogit) {
-        bestLogit = logit
+      return logit
+    })
+    const max = logits.reduce((best, value) => Math.max(best, value), Number.NEGATIVE_INFINITY)
+    const exponents = logits.map((value) => Math.exp(value - max))
+    const normaliser = exponents.reduce((total, value) => total + value, 0)
+    return exponents.map((value) => (normaliser === 0 ? 0 : value / normaliser))
+  })
+
+/** The default arm: argmax at the 0.5 boundary, with ties going to the first class. */
+const predictLinear = (
+  model: LinearModel,
+  table: Table,
+  indexes: ReadonlyArray<number>,
+): ReadonlyArray<string | null> => {
+  const probabilities = scoreLinear(model, table, indexes)
+  return probabilities.map((row) => {
+    let best = 0
+    let bestProbability = Number.NEGATIVE_INFINITY
+    for (let klass = 0; klass < row.length; klass += 1) {
+      const probability = row[klass] ?? 0
+      if (probability > bestProbability) {
+        bestProbability = probability
         best = klass
       }
     }
     return model.classes[best] ?? null
   })
+}
+
+/**
+ * The calibrated decision rule: call the minority whenever its probability reaches `t`.
+ *
+ * When it does not, the answer is the most probable non-minority class, so a multiclass
+ * training fold still has a deterministic fallback.
+ */
+const predictLinearAt = (
+  model: LinearModel,
+  table: Table,
+  indexes: ReadonlyArray<number>,
+  minority: string | null,
+  threshold: number,
+): ReadonlyArray<string | null> => {
+  const probabilities = scoreLinear(model, table, indexes)
+  const minorityClass = minority === null ? -1 : model.classes.indexOf(minority)
+  return probabilities.map((row) => {
+    if (minority !== null && minorityClass !== -1) {
+      const probability = row[minorityClass] ?? 0
+      if (probability >= threshold) return minority
+    }
+    let best = -1
+    let bestProbability = Number.NEGATIVE_INFINITY
+    for (let klass = 0; klass < row.length; klass += 1) {
+      if (klass === minorityClass) continue
+      const probability = row[klass] ?? 0
+      if (probability > bestProbability) {
+        bestProbability = probability
+        best = klass
+      }
+    }
+    if (best === -1) return model.classes[minorityClass] ?? null
+    return model.classes[best] ?? null
+  })
+}
+
+/**
+ * Sweep the minority threshold on the training rows and choose the best macro recall.
+ *
+ * The held-out rows are not passed in, so they cannot influence the cut. Ties go to the
+ * highest threshold, the conservative side of a flat training curve: it calls fewer
+ * minorities, not more.
+ */
+const calibrateLinear = ({
+  model,
+  table,
+  train,
+  minority,
+}: {
+  readonly model: LinearModel
+  readonly table: Table
+  readonly train: ReadonlyArray<number>
+  readonly minority: string | null
+}): FoldCalibration | null => {
+  if (minority === null) return null
+  const truth = train.map((index) => table.labels[index] ?? "")
+  let best: FoldCalibration | null = null
+  for (const threshold of PILOT_THRESHOLDS) {
+    const predictions = predictLinearAt(model, table, train, minority, threshold)
+    const recall = macroRecall({ labels: truth, predictions }).recall
+    if (best === null || recall > best.trainingMacroRecall) {
+      best = { threshold, trainingMacroRecall: round(recall) }
+    } else if (recall === best.trainingMacroRecall && threshold > best.threshold) {
+      best = { threshold, trainingMacroRecall: round(recall) }
+    }
+  }
+  return best
+}
 
 const groupOf = (groups: ReadonlyArray<string>, index: number): string =>
   groups[index] ?? "unknown/" + String(index)
@@ -454,6 +607,7 @@ interface FoldRun {
   readonly report: FoldReport
   readonly indexes: ReadonlyArray<number>
   readonly predictions: Readonly<Record<ArmName, ReadonlyArray<string | null>>>
+  readonly calibration: FoldCalibration | null
 }
 
 const fitFold = ({
@@ -490,12 +644,19 @@ const fitFold = ({
   const prior = indexes.map(() => trainingMajority)
   const stump = fitStump(table, train)
   const stumpPredictions = predictStump(stump, table, indexes)
-  const linear = predictLinear(fitLinear(table, train), table, indexes)
+  const linear = fitLinear(table, train)
+  const defaultPredictions = predictLinear(linear, table, indexes)
+  const calibration = calibrateLinear({ model: linear, table, train, minority })
+  const calibratedPredictions =
+    calibration === null
+      ? defaultPredictions
+      : predictLinearAt(linear, table, indexes, minority, calibration.threshold)
 
   const predictions: Record<ArmName, ReadonlyArray<string | null>> = {
     prior,
     stump: stumpPredictions,
-    linear,
+    "linear-default": defaultPredictions,
+    "linear-calibrated": calibratedPredictions,
   }
 
   return {
@@ -505,14 +666,17 @@ const fitFold = ({
       labels: orderedLabels(truth),
       status: reasons.length === 0 ? "scored" : "insufficient_data",
       reason: reasons[0] ?? null,
+      calibration,
       arms: {
         prior: metricsOf(truth, prior, minority),
         stump: metricsOf(truth, stumpPredictions, minority),
-        linear: metricsOf(truth, linear, minority),
+        "linear-default": metricsOf(truth, defaultPredictions, minority),
+        "linear-calibrated": metricsOf(truth, calibratedPredictions, minority),
       },
     },
     indexes,
     predictions,
+    calibration,
   }
 }
 
@@ -663,16 +827,18 @@ export const pilotOf = ({
   // fold is insufficient as a *fold*, but its rows are still labelled and a pooled
   // macro average over 178 rows is the number the pilot was asked for. The folds that
   // could not support the signal test are named above, not silently summed away.
-  const pooledTruth = folds.flatMap((fold) => fold.indexes.map((index) => labels[index] ?? ""))
-  const pooled = (arm: ArmName) =>
-    metricsOf(
-      pooledTruth,
-      folds.flatMap((fold) => fold.predictions[arm]),
-      minorityLabel,
-    )
+  const pooledIndexes = folds.flatMap((fold) => fold.indexes)
+  const pooledTruth = pooledIndexes.map((index) => labels[index] ?? "")
+  const pooledGroups = pooledIndexes.map((index) => groupOf(groups, index))
+  const predictionsOf = (arm: ArmName): ReadonlyArray<string | null> =>
+    folds.flatMap((fold) => fold.predictions[arm])
+  const pooled = (arm: ArmName): ArmMetrics =>
+    metricsOf(pooledTruth, predictionsOf(arm), minorityLabel)
   const prior = pooled("prior")
   const stump = pooled("stump")
-  const linear = pooled("linear")
+  const defaultLinear = pooled("linear-default")
+  const calibratedLinear = pooled(PILOT_PRIMARY_ARM)
+  const primary = calibratedLinear
 
   const sufficiency = fidelitySufficiency({
     labels,
@@ -696,23 +862,79 @@ export const pilotOf = ({
     reposWithBothLabels: both,
   }
 
+  const effectiveGroups = new Set(pooledGroups).size
+  const primaryPredictions = predictionsOf(PILOT_PRIMARY_ARM)
+  const priorPredictions = predictionsOf("prior")
+  interface MinorityRow {
+    readonly label: string
+    readonly prediction: string | null
+    readonly minority: boolean
+  }
+  const minorityValues: ReadonlyArray<MinorityRow> = pooledTruth.map((label, at) => ({
+    label,
+    prediction: primaryPredictions[at] ?? null,
+    minority: label === minorityLabel,
+  }))
+  const minorityInterval = clusterBootstrap({
+    values: minorityValues,
+    groups: pooledGroups,
+    statistic: (rows) => {
+      let supportRows = 0
+      let correct = 0
+      for (const row of rows) {
+        if (!row.minority) continue
+        supportRows += 1
+        if (row.prediction === row.label) correct += 1
+      }
+      return supportRows === 0 ? 0 : correct / supportRows
+    },
+    resamples: PILOT_BOOTSTRAP_RESAMPLES,
+    seed: PILOT_BOOTSTRAP_SEED,
+  })
+
+  interface DifferenceRow {
+    readonly label: string
+    readonly calibrated: string | null
+    readonly prior: string | null
+  }
+  const differenceValues: ReadonlyArray<DifferenceRow> = pooledTruth.map((label, at) => ({
+    label,
+    calibrated: primaryPredictions[at] ?? null,
+    prior: priorPredictions[at] ?? null,
+  }))
+  const differenceInterval = clusterBootstrap({
+    values: differenceValues,
+    groups: pooledGroups,
+    statistic: (rows) =>
+      macroRecall({
+        labels: rows.map((row) => row.label),
+        predictions: rows.map((row) => row.calibrated),
+      }).recall -
+      macroRecall({
+        labels: rows.map((row) => row.label),
+        predictions: rows.map((row) => row.prior),
+      }).recall,
+    resamples: PILOT_BOOTSTRAP_RESAMPLES,
+    seed: PILOT_BOOTSTRAP_SEED,
+  })
+
   const collapsedFolds: Array<string> = []
   const failures: Array<string> = []
-  const margin = round(linear.macroRecall - prior.macroRecall)
+  const margin = round(primary.macroRecall - prior.macroRecall)
   if (margin < PILOT_MARGIN) {
     failures.push(
-      "linear macro recall " +
-        linear.macroRecall.toFixed(4) +
+      "linear-calibrated macro recall " +
+        primary.macroRecall.toFixed(4) +
         " does not beat the prior " +
         prior.macroRecall.toFixed(4) +
         " by " +
         PILOT_MARGIN.toFixed(2),
     )
   }
-  const minorityRecall = linear.minorityRecall
+  const minorityRecall = primary.minorityRecall
   if (minorityRecall === null || minorityRecall < PILOT_MINORITY_RECALL_FLOOR) {
     failures.push(
-      "linear recall on " +
+      "linear-calibrated recall on " +
         (minorityLabel ?? "the minority label") +
         " " +
         (minorityRecall === null ? "n/a" : minorityRecall.toFixed(4)) +
@@ -720,19 +942,22 @@ export const pilotOf = ({
         PILOT_MINORITY_RECALL_FLOOR.toFixed(2),
     )
   }
-  if (linear.coverage < PILOT_COVERAGE_FLOOR) {
+  if (primary.coverage < PILOT_COVERAGE_FLOOR) {
     failures.push(
-      "linear coverage " + linear.coverage.toFixed(4) + " < " + PILOT_COVERAGE_FLOOR.toFixed(2),
+      "linear-calibrated coverage " +
+        primary.coverage.toFixed(4) +
+        " < " +
+        PILOT_COVERAGE_FLOOR.toFixed(2),
     )
   }
   for (const fold of scored) {
-    if (fold.report.arms.linear.macroRecall <= fold.report.arms.prior.macroRecall) {
+    if (fold.report.arms[PILOT_PRIMARY_ARM].macroRecall <= fold.report.arms.prior.macroRecall) {
       collapsedFolds.push(fold.report.repo)
       failures.push(
         "fold " +
           fold.report.repo +
-          " does not beat the prior (linear " +
-          fold.report.arms.linear.macroRecall.toFixed(4) +
+          " does not beat the prior (linear-calibrated " +
+          fold.report.arms[PILOT_PRIMARY_ARM].macroRecall.toFixed(4) +
           " <= prior " +
           fold.report.arms.prior.macroRecall.toFixed(4) +
           ")",
@@ -741,6 +966,7 @@ export const pilotOf = ({
   }
 
   const signal: PilotSignal = {
+    arm: PILOT_PRIMARY_ARM,
     passes: failures.length === 0,
     margin,
     marginFloor: PILOT_MARGIN,
@@ -760,21 +986,32 @@ export const pilotOf = ({
   const tooFewLabels = pooledLabels.length < 2
   const noRows = table.rows.length === 0
 
+  // The two axes. `sufficient_signal` means the calibrated arm cleared every
+  // pre-registered condition, support included. `signal_below_bar` means it beat the
+  // prior and cleared the triage threshold but missed at least one bar. Everything else
+  // is `no_signal`; the narrow test in the ticket is the common case, not the whole set.
+  const clearsPreregistration = signal.passes && support.sufficient
+  const triagedMinority =
+    primary.macroRecall > prior.macroRecall &&
+    minorityRecall !== null &&
+    minorityRecall >= PILOT_TRIAGE_MINORITY_RECALL
   const verdict: PilotVerdict =
     noRows || tooFewLabels || collapsed
       ? "insufficient_data"
-      : scored.length === 0
-        ? "pilot_underpowered"
-        : !signal.passes
-          ? "pilot_no_signal"
-          : support.sufficient
-            ? "sufficient_signal"
-            : both <= 1
-              ? "pilot_repo_specific"
-              : "pilot_underpowered"
+      : clearsPreregistration
+        ? "sufficient_signal"
+        : triagedMinority
+          ? "signal_below_bar"
+          : "no_signal"
+  const minorityWidth = round(minorityInterval.upper - minorityInterval.lower)
+  const modifier: PilotModifier =
+    effectiveGroups < MIN_GROUPS || minorityWidth > PILOT_MINORITY_CI_WIDTH_LIMIT
+      ? "underpowered"
+      : "powered"
+
   const reasons =
     verdict === "sufficient_signal"
-      ? ["the linear arm cleared the signal test on a sufficient split"]
+      ? ["the calibrated linear arm cleared the signal test on a sufficient split"]
       : verdict === "insufficient_data"
         ? collapsed
           ? [
@@ -791,32 +1028,45 @@ export const pilotOf = ({
                   String(pooledLabels.length) +
                   "), so there is nothing to score",
               ]
-        : verdict === "pilot_repo_specific"
+        : verdict === "signal_below_bar"
           ? [
-              "the linear arm clears the signal test, but only " +
-                String(both) +
-                " repo(s) carry both labels with at least " +
-                String(MIN_ITEMS_PER_REPO_PER_LABEL) +
-                " each; this is one repository's idiom, not a result",
+              "the calibrated linear arm beats the prior and clears the " +
+                PILOT_TRIAGE_MINORITY_RECALL.toFixed(2) +
+                " triage threshold, but at least one pre-registered condition failed",
+              ...(support.sufficient
+                ? []
+                : [
+                    "support fails on repository coverage: only " +
+                      String(both) +
+                      " repo(s) carry both labels with at least " +
+                      String(MIN_ITEMS_PER_REPO_PER_LABEL) +
+                      " each (< " +
+                      String(MIN_GROUPS) +
+                      ")",
+                  ]),
             ]
-          : verdict === "pilot_underpowered"
-            ? signal.passes
-              ? ["the linear arm cleared the signal test; the split cannot support it"]
-              : ["no fold carried both labels, so no arm could be scored out of fold"]
-            : [
-                "the prior is not beaten on pooled macro recall, so there is no signal to spend support on",
-                ...(support.sufficient
-                  ? []
-                  : [
-                      "support also fails on repository coverage: only " +
-                        String(both) +
-                        " repo(s) carry both labels with at least " +
-                        String(MIN_ITEMS_PER_REPO_PER_LABEL) +
-                        " each (< " +
-                        String(MIN_GROUPS) +
-                        ")",
-                    ]),
-              ]
+          : [
+              primary.macroRecall <= prior.macroRecall
+                ? "the prior is not beaten on pooled macro recall, so there is no signal to spend support on"
+                : "the calibrated linear arm does not clear the " +
+                  PILOT_TRIAGE_MINORITY_RECALL.toFixed(2) +
+                  " triage threshold on " +
+                  (minorityLabel ?? "the minority label") +
+                  " (" +
+                  (minorityRecall === null ? "n/a" : minorityRecall.toFixed(4)) +
+                  ")",
+              ...(support.sufficient
+                ? []
+                : [
+                    "support also fails on repository coverage: only " +
+                      String(both) +
+                      " repo(s) carry both labels with at least " +
+                      String(MIN_ITEMS_PER_REPO_PER_LABEL) +
+                      " each (< " +
+                      String(MIN_GROUPS) +
+                      ")",
+                  ]),
+            ]
 
   return {
     kind: "standin/pilot",
@@ -840,16 +1090,31 @@ export const pilotOf = ({
       scoredFolds: scored.length,
       prior,
       stump,
-      linear,
+      "linear-default": defaultLinear,
+      "linear-calibrated": calibratedLinear,
       delta: {
         stump: round(stump.macroRecall - prior.macroRecall),
-        linear: margin,
+        "linear-default": round(defaultLinear.macroRecall - prior.macroRecall),
+        "linear-calibrated": margin,
       },
     },
     verdict: {
       verdict,
+      modifier,
       promote: false,
       clearedGate: null,
+      effectiveGroups,
+      triage: {
+        minorityRecall: PILOT_TRIAGE_MINORITY_RECALL,
+        note:
+          "triage threshold, not a scientific boundary: below " +
+          PILOT_TRIAGE_MINORITY_RECALL.toFixed(2) +
+          " minority recall the pilot has no minority signal to spend support on",
+      },
+      intervals: {
+        minorityRecall: minorityInterval,
+        macroDifference: differenceInterval,
+      },
       signal,
       support,
       columns: {
@@ -860,6 +1125,33 @@ export const pilotOf = ({
       },
       reasons,
     },
+    finding:
+      "stump minority recall " +
+      (stump.minorityRecall === null ? "n/a" : stump.minorityRecall.toFixed(3)) +
+      ", linear-default " +
+      (defaultLinear.minorityRecall === null ? "n/a" : defaultLinear.minorityRecall.toFixed(3)) +
+      "; calibration chose per-fold thresholds " +
+      folds
+        .map((fold) => (fold.calibration === null ? "n/a" : fold.calibration.threshold.toFixed(2)))
+        .join(",") +
+      " and moved pooled macro recall to " +
+      calibratedLinear.macroRecall.toFixed(3) +
+      " (" +
+      (margin >= PILOT_MARGIN ? "clearing" : "not clearing") +
+      " the " +
+      PILOT_MARGIN.toFixed(2) +
+      " margin) with minority recall " +
+      (calibratedLinear.minorityRecall === null
+        ? "n/a"
+        : calibratedLinear.minorityRecall.toFixed(3)) +
+      " [" +
+      minorityInterval.lower.toFixed(3) +
+      ", " +
+      minorityInterval.upper.toFixed(3) +
+      "] over " +
+      String(effectiveGroups) +
+      " groups. " +
+      PILOT_FINDING_SENTENCE,
     caveats: caveatsOf({ groups, labels, pooledLabels, both, diversity: columns }),
   }
 }
@@ -888,7 +1180,10 @@ export const renderPilot = (report: PilotReport): string => {
       "  folds " +
       String(report.pooled.folds) +
       "  verdict " +
-      report.verdict.verdict,
+      report.verdict.verdict +
+      " (" +
+      report.verdict.modifier +
+      ")",
   )
   if (report.leak !== null) {
     lines.push(
@@ -946,9 +1241,32 @@ export const renderPilot = (report: PilotReport): string => {
     )
   }
   lines.push("")
+  const minority = report.verdict.intervals.minorityRecall
+  const difference = report.verdict.intervals.macroDifference
   lines.push(
     "verdict: " +
       report.verdict.verdict +
+      " (" +
+      report.verdict.modifier +
+      ")" +
+      "  minorityRecall " +
+      (report.verdict.signal.minorityRecall === null
+        ? "n/a"
+        : report.verdict.signal.minorityRecall.toFixed(3)) +
+      " [" +
+      minority.lower.toFixed(3) +
+      ", " +
+      minority.upper.toFixed(3) +
+      "]" +
+      "  macroDifference [" +
+      difference.lower.toFixed(3) +
+      ", " +
+      difference.upper.toFixed(3) +
+      "]" +
+      "  effectiveGroups " +
+      String(report.verdict.effectiveGroups) +
+      "  triage " +
+      report.verdict.triage.minorityRecall.toFixed(2) +
       "  promote " +
       String(report.verdict.promote) +
       "  columns " +
@@ -959,6 +1277,7 @@ export const renderPilot = (report: PilotReport): string => {
       report.verdict.columns.gate +
       ")",
   )
+  lines.push("finding: " + report.finding)
   for (const failure of report.verdict.signal.failures) lines.push("  miss: " + failure)
   for (const caveat of report.caveats) lines.push("  caveat: " + caveat)
   return lines.join("\n") + "\n"

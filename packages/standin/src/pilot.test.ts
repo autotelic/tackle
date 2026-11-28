@@ -2,7 +2,13 @@ import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { describe, expect, test } from "vitest"
 import { loadNatural, naturalAudit, type NaturalAudit } from "./natural.ts"
-import { PILOT_ARMS, pilotOf, type ArmMetrics, type PilotReport } from "./pilot.ts"
+import {
+  PILOT_ARMS,
+  PILOT_TRIAGE_MINORITY_RECALL,
+  pilotOf,
+  type ArmMetrics,
+  type PilotReport,
+} from "./pilot.ts"
 import type { Table } from "./leak.ts"
 
 /*
@@ -60,6 +66,53 @@ const separable = (repoCount: number): ReadonlyArray<FixtureRow> =>
 /** A table where the only feature never moves, so every arm is the training majority. */
 const constant = (repoCount: number): ReadonlyArray<FixtureRow> =>
   Array.from({ length: repoCount }, (_, repo) => plainRepo("repo/" + String(repo), 0)).flat()
+
+/** A table where the feature is a noise index: signal is absent, not calibrated away. */
+const noisy = (): ReadonlyArray<FixtureRow> =>
+  Array.from({ length: 6 }, (_, repo) =>
+    Array.from({ length: 10 }, (_, index) => ({
+      repo: "repo/" + String(repo),
+      label: index < 7 ? "one_thing" : "unrelated",
+      row: [(index * index + repo * 3) % 10],
+    })),
+  ).flat()
+
+/** A varying but uninformative feature: the calibrated arm sits near the prior. */
+const indexNoise = (): ReadonlyArray<FixtureRow> =>
+  Array.from({ length: 6 }, (_, repo) =>
+    plainRepo("repo/" + String(repo), 0).map((entry, index) => ({
+      ...entry,
+      row: [index],
+    })),
+  ).flat()
+
+/** A split with an offset: minority values overlap the majority's upper tail. */
+const offset = (): ReadonlyArray<FixtureRow> =>
+  Array.from({ length: 6 }, (_, repo) => [
+    ...Array.from({ length: 8 }, (_, index) => ({
+      repo: "repo/" + String(repo),
+      label: "one_thing",
+      row: [-2 + index * 0.4],
+    })),
+    ...Array.from({ length: 2 }, (_, index) => ({
+      repo: "repo/" + String(repo),
+      label: "unrelated",
+      row: [0.5 + index * 0.8],
+    })),
+  ]).flat()
+
+/** Minority recall varies by repository, so the cluster interval is wide. */
+const spread = (): ReadonlyArray<FixtureRow> =>
+  [-1, -0.5, 0, 0.5, 1, 1.5].flatMap((minorityX, repo) =>
+    Array.from({ length: 10 }, (_, index) => {
+      const label = index % 2 === 0 ? "one_thing" : "unrelated"
+      return {
+        repo: "repo/" + String(repo),
+        label,
+        row: [label === "unrelated" ? minorityX : 0.5],
+      }
+    }),
+  )
 
 /** The first repository carries one label only: its fold cannot be scored. */
 const missingLabel = (): ReadonlyArray<FixtureRow> => [
@@ -119,23 +172,103 @@ describe("a fold with a missing label refuses, it does not crash", () => {
 })
 
 describe("the trainer works when there is something to learn", () => {
-  test("a separable table makes the linear arm beat the prior on every fold", () => {
+  test("a separable table makes the calibrated arm beat the prior on every fold", () => {
     const fixture = separable(6)
     const report = pilotOf({ table: tableOf(fixture), groups: groupsOf(fixture) })
 
     expect(metrics(report, "prior").macroRecall).toBe(0.5)
-    expect(metrics(report, "linear").macroRecall).toBe(1)
-    expect(metrics(report, "linear").macroRecall - metrics(report, "prior").macroRecall).toBe(0.5)
-    expect(metrics(report, "linear").minorityRecall).toBe(1)
-    expect(metrics(report, "linear").coverage).toBe(1)
+    expect(metrics(report, "linear-calibrated").macroRecall).toBe(1)
+    expect(
+      metrics(report, "linear-calibrated").macroRecall - metrics(report, "prior").macroRecall,
+    ).toBe(0.5)
+    expect(metrics(report, "linear-calibrated").minorityRecall).toBe(1)
+    expect(metrics(report, "linear-calibrated").coverage).toBe(1)
     for (const fold of report.folds) {
-      expect(fold.arms.linear.macroRecall).toBeGreaterThan(fold.arms.prior.macroRecall)
+      expect(fold.arms["linear-calibrated"].macroRecall).toBeGreaterThan(
+        fold.arms.prior.macroRecall,
+      )
     }
     expect(report.verdict.signal.failures).toHaveLength(0)
     expect(report.verdict.verdict).toBe("sufficient_signal")
+    expect(report.verdict.modifier).toBe("powered")
     // A judgement is a measurement; none of these numbers promotes a head.
     expect(report.verdict.promote).toBe(false)
     expect(report.verdict.clearedGate).toBeNull()
+  })
+})
+
+describe("the two verdict axes trigger on constructed tables", () => {
+  test("no_signal when the margin is flat and minority recall is below triage", () => {
+    const fixture = noisy()
+    const report = pilotOf({ table: tableOf(fixture), groups: groupsOf(fixture) })
+    const primary = metrics(report, "linear-calibrated")
+    expect(Math.abs(primary.macroRecall - metrics(report, "prior").macroRecall)).toBeLessThan(0.05)
+    expect(primary.minorityRecall).not.toBeNull()
+    expect(primary.minorityRecall ?? 1).toBeLessThan(PILOT_TRIAGE_MINORITY_RECALL)
+    expect(report.verdict.verdict).toBe("no_signal")
+  })
+
+  test("signal_below_bar when the arm beats the prior and clears triage but misses a bar", () => {
+    const fixture = indexNoise()
+    const report = pilotOf({ table: tableOf(fixture), groups: groupsOf(fixture) })
+    const primary = metrics(report, "linear-calibrated")
+    expect(primary.macroRecall).toBeGreaterThan(metrics(report, "prior").macroRecall)
+    expect(primary.minorityRecall ?? 0).toBeGreaterThanOrEqual(PILOT_TRIAGE_MINORITY_RECALL)
+    expect(primary.minorityRecall ?? 0).toBeLessThan(0.7)
+    expect(report.verdict.signal.failures.length).toBeGreaterThan(0)
+    expect(report.verdict.verdict).toBe("signal_below_bar")
+  })
+
+  test("sufficient_signal when the calibrated arm clears every pre-registered condition", () => {
+    const fixture = separable(6)
+    const report = pilotOf({ table: tableOf(fixture), groups: groupsOf(fixture) })
+    expect(report.verdict.signal.failures).toHaveLength(0)
+    expect(report.verdict.support.sufficient).toBe(true)
+    expect(report.verdict.verdict).toBe("sufficient_signal")
+  })
+})
+
+describe("the power modifier is printed beside the signal verdict", () => {
+  test("four groups is underpowered even when the signal is perfect", () => {
+    const fixture = separable(4)
+    const report = pilotOf({ table: tableOf(fixture), groups: groupsOf(fixture) })
+    expect(report.verdict.effectiveGroups).toBe(4)
+    expect(report.verdict.modifier).toBe("underpowered")
+  })
+
+  test("a wide minority interval is underpowered even with six groups", () => {
+    const fixture = spread()
+    const report = pilotOf({ table: tableOf(fixture), groups: groupsOf(fixture) })
+    const interval = report.verdict.intervals.minorityRecall
+    expect(report.verdict.effectiveGroups).toBe(6)
+    expect(interval.upper - interval.lower).toBeGreaterThan(0.15)
+    expect(report.verdict.modifier).toBe("underpowered")
+  })
+})
+
+describe("calibration is fitted on the training folds only", () => {
+  test("permuting the held-out labels does not move that fold's chosen threshold", () => {
+    const fixture = separable(6)
+    const first = pilotOf({ table: tableOf(fixture), groups: groupsOf(fixture) })
+    const heldOut = "repo/0"
+    const permuted = fixture.map((entry) =>
+      entry.repo === heldOut
+        ? { ...entry, label: entry.label === "one_thing" ? "unrelated" : "one_thing" }
+        : entry,
+    )
+    const second = pilotOf({ table: tableOf(permuted), groups: groupsOf(permuted) })
+    const before = first.folds.find((fold) => fold.repo === heldOut)
+    const after = second.folds.find((fold) => fold.repo === heldOut)
+    expect(before?.calibration).not.toBeNull()
+    expect(after?.calibration).toEqual(before?.calibration)
+  })
+
+  test("a calibrated cut can beat the default on a separable-with-offset table", () => {
+    const fixture = offset()
+    const report = pilotOf({ table: tableOf(fixture), groups: groupsOf(fixture) })
+    expect(metrics(report, "linear-calibrated").macroRecall).toBeGreaterThan(
+      metrics(report, "linear-default").macroRecall,
+    )
   })
 })
 
@@ -145,10 +278,11 @@ describe("a constant table is a broken instrument", () => {
     const report = pilotOf({ table: tableOf(fixture), groups: groupsOf(fixture) })
     const prior = metrics(report, "prior")
 
-    // The arms still report the prior -- they cannot do anything else -- but the
-    // verdict refuses the table rather than presenting 0.5 as a measurement.
+    // The constant arms still return the prior's macro recall; the calibrated cut may
+    // flip which label it calls on a flat curve, but it cannot manufacture a measurement.
+    // The verdict refuses the table rather than presenting 0.5 as a result.
     expect(prior.macroRecall).toBe(0.5)
-    for (const arm of PILOT_ARMS) expect(metrics(report, arm)).toEqual(prior)
+    for (const arm of PILOT_ARMS) expect(metrics(report, arm).macroRecall).toBe(prior.macroRecall)
     expect(report.verdict.columns.varying).toBe(0)
     expect(report.verdict.columns.gate).toBe("fail")
     expect(report.verdict.verdict).toBe("insufficient_data")
