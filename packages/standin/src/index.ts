@@ -60,6 +60,27 @@ export {
   type MatrixReport,
 } from "./matrix.ts"
 export {
+  FIDELITY_COVERAGE_FLOOR,
+  FIDELITY_MACRO_RECALL_FLOOR,
+  FIDELITY_MINORITY_RECALL_FLOOR,
+  MIN_ITEMS_PER_REPO_PER_LABEL,
+  NOUL_MEAN_ABSOLUTE_DIFFERENCE_CEILING,
+  NOUL_SIGN_AGREEMENT_FLOOR,
+  classifyFidelity,
+  fidelitySufficiency,
+  noulFidelity,
+  type ClassifyFidelityReport,
+  type FidelityLabelRow,
+  type FidelityPriorRow,
+  type FidelitySufficiency,
+  type FidelityVerdict,
+  type GroupIndex,
+  type LabelAnswers,
+  type NoulFidelityInput,
+  type NoulFidelityReport,
+  type NumberAnswers,
+} from "./fidelity.ts"
+export {
   MAX_DIFFERENCE_WIDTH,
   MIN_GROUPS,
   MIN_ITEMS_PER_LABEL,
