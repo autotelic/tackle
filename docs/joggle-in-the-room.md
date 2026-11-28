@@ -502,6 +502,39 @@ should gain a **size budget and a parity check**, because a head that cannot be 
 shippable here. And the corpus generator should assign **families to splits before rendering**, the
 way gpu-cron does, or the near-miss family will leak into verification and inflate it.
 
+## 8b. Identity is a fact, not a label
+
+Both reviewers converged on the same error in an earlier draft, and it is the kind that would have made every
+number look excellent:
+
+- **A content hash proves same implementation, never same concept.** `same hash` under two names is
+  `same_definition`, a fact code answers. `naming-drift`'s `verdict` asks whether two names denote one
+  concept and what should happen; a public alias can share a hash and still be `no_issue`.
+- **A different hash is not a negative.** For `duplicate-meaning`, a different hash is `unlabeled`, not
+  `different` — two implementations of one concept look different by definition. Labelling it negative
+  teaches the head that structural difference means semantic difference.
+- **Dedupe by construction rules out exact duplicates only.** Unison collapses identical definitions, so
+  `duplicate-implementation` must return zero there; `duplicate-meaning` can still fire. The negative
+  control is scoped to exact-clone rules.
+
+So the label vocabulary is `same_implementation` (hash), `same_definition` (hash + policy), `unlabeled`
+(different hash, semantic rules), and `same_concept` (model, teacher or outcome). **`identity_kind` is
+provenance and never model-visible state**, and any label that a field in the state can reconstruct is a
+leak: a per-item `label_recoverable_from(state)` check sits beside the label-token test.
+
+The splits grow by two, and the training query excludes them by construction:
+
+```
+train | dev | calibration | verification (prior-weighted) | test
+smoke (identity)          pipeline health: must score 100%, never trained
+abstention_probe (ood)    foreign idioms and abilities: scored by abstention, not accuracy
+```
+
+Gates that follow: exact-clone rules return zero findings on the **live** namespace of a Unison codebase
+(history and patch definitions excluded); same-hash/different-name pairs are positives for the identity
+fact only; dependency-graph and ability evals are reported separately; and Unison stays out of the
+training split until a per-language transfer gate passes.
+
 ## 9. Open questions
 
 - Does the room report belong on the next tool-call boundary, or on the agent's own turn boundary?
