@@ -13,6 +13,7 @@ import {
   type RoomRecord,
   emptyRoomForm,
 } from "./rooms.ts"
+import { modelView } from "./model.ts"
 import { visionView } from "./vision.ts"
 import {
   Activity,
@@ -31,7 +32,7 @@ import {
   environmentsByWorkstream,
 } from "./presence.ts"
 
-export const Route = Schema.Literals(["factory", "rooms", "tackle", "vision"])
+export const Route = Schema.Literals(["factory", "rooms", "tackle", "vision", "model"])
 export type Route = typeof Route.Type
 
 export const Model = Schema.Struct({
@@ -55,6 +56,11 @@ export const Model = Schema.Struct({
   visionStep: Schema.optional(Schema.Finite),
   visionFocus: Schema.optional(Schema.Literals(["permissions", "enterprise"])),
   visionMachine: Schema.optional(Schema.String),
+  // The model page's controls: an arm, a sort key, and an influence floor. Projections of the
+  // committed measurements, never new numbers.
+  modelArm: Schema.optional(Schema.Literals(["prior", "stump", "linear", "calibrated"])),
+  modelSort: Schema.optional(Schema.Literals(["influence", "fragility", "n"])),
+  modelFloor: Schema.optional(Schema.Finite),
 })
 export type Model = typeof Model.Type
 
@@ -79,6 +85,9 @@ export const Message = UiSchema.TaggedEnum({
   VisionReset: {},
   VisionFocus: { focus: Schema.Literals(["permissions", "enterprise"]) },
   VisionMachine: { machine: Schema.String },
+  ModelArm: { arm: Schema.Literals(["prior", "stump", "linear", "calibrated"]) },
+  ModelSort: { key: Schema.Literals(["influence", "fragility", "n"]) },
+  ModelFloor: { value: Schema.Finite },
   RoomsSettled: { value: Schema.Unknown, error: Schema.NullOr(Schema.String) },
   RoomFormChanged: { field: RoomFormField, value: Schema.String },
   ClickedCreateRoom: {},
@@ -359,9 +368,13 @@ const routeTicks = Subscription.make(
 /** Start with a fetch and an empty model. */
 const routeOf = (): Route => {
   if (typeof window === "undefined") return "factory"
-  if (window.location.pathname.startsWith("/rooms")) return "rooms"
-  if (window.location.pathname.startsWith("/tackle")) return "tackle"
-  if (window.location.pathname.startsWith("/vision")) return "vision"
+  // Vite serves the view under /factory/, so the route is what follows that base. Matching the
+  // raw pathname would make every route read as factory in dev and in the built asset tree.
+  const path = window.location.pathname.replace(/^\/factory/, "")
+  if (path.startsWith("/rooms")) return "rooms"
+  if (path.startsWith("/tackle")) return "tackle"
+  if (path.startsWith("/vision")) return "vision"
+  if (path.startsWith("/model")) return "model"
   return "factory"
 }
 
@@ -377,6 +390,7 @@ const titleOf = (route: Route): string =>
   Match.value(route).pipe(
     Match.when("tackle", () => "Tackle overview"),
     Match.when("vision", () => "Tackle — how the factory moves"),
+    Match.when("model", () => "batten — what the model measures"),
     Match.when("rooms", () => "Rooms"),
     Match.when("factory", () => "Software factory"),
     Match.exhaustive,
@@ -400,7 +414,7 @@ export const BoardView = Html.component({
       fleet: null,
       atlas: null,
       error: null,
-      loading: route !== "vision",
+      loading: route !== "vision" && route !== "model",
       notice: null,
       rooms: null,
       roomForm: emptyRoomForm,
@@ -410,8 +424,11 @@ export const BoardView = Html.component({
       visionStep: 0,
       visionFocus: "permissions" as const,
       visionMachine: "mbp1",
+      modelArm: "linear" as const,
+      modelSort: "influence" as const,
+      modelFloor: 0,
     })
-    if (route === "vision") return initial
+    if (route === "vision" || route === "model") return initial
     // The floor reads two documents: its own presence, and the peers' environments. They are
     // fetched together so a slow peer never delays the local rows.
     return route === "factory"
@@ -530,7 +547,7 @@ export const BoardView = Html.component({
       })
       return ok ? evolved.run(FetchPresence.make()) : evolved
     },
-    VisionStep: ($, { step }) => $.evolve({ visionStep: step }),
+  VisionStep: ($, { step }) => $.evolve({ visionStep: step }),
     VisionNext: ($) =>
       $.evolve({
         visionStep: (step) => ((step ?? 0) >= 5 ? 0 : (step ?? 0) + 1),
@@ -538,9 +555,13 @@ export const BoardView = Html.component({
     VisionReset: ($) => $.evolve({ visionStep: 0 }),
     VisionFocus: ($, { focus }) => $.evolve({ visionFocus: focus }),
     VisionMachine: ($, { machine }) => $.evolve({ visionMachine: machine }),
+    ModelArm: ($, { arm }) => $.evolve({ modelArm: arm }),
+    ModelSort: ($, { key }) => $.evolve({ modelSort: key }),
+    ModelFloor: ($, { value }) => $.evolve({ modelFloor: value }),
   },
 
-  subscriptions: ({ model }) => (model.route === "vision" ? [] : [routeTicks]),
+  subscriptions: ({ model }) =>
+    model.route === "vision" || model.route === "model" ? [] : [routeTicks],
 
   head: ({ model }) => [Head.title(titleOf(model.route))],
 
@@ -548,6 +569,7 @@ export const BoardView = Html.component({
     Match.value(model.route).pipe(
       Match.when("tackle", () => atlasView(h, model)),
       Match.when("vision", () => visionView(h, model)),
+      Match.when("model", () => modelView(h, model)),
       Match.when("rooms", () => roomsView(h, model)),
       Match.when("factory", () => factoryView(h, model)),
       Match.exhaustive,
@@ -1056,24 +1078,33 @@ const reportRow = (h: Html.H<Message>, report: typeof Report.Type) =>
       h.p.class("report-body").children(report.actual),
     )
 
+// The view is served under Vite's base (/factory/), so every link carries it. A bare
+// `/vision` works in production behind a rewrite and 404s in dev, which is how the routes
+// drifted apart in the first place.
+const basePath = (): string => import.meta.env.BASE_URL.replace(/\/$/, "")
+
 const routeNav = (h: Html.H<Message>, active: Route) =>
   h.div.class("nav").children(
     h.a
       .class(active === "factory" && "active")
-      .attr("href", "/")
+      .attr("href", basePath() + "/")
       .children("Factory"),
     h.a
       .class(active === "rooms" && "active")
-      .attr("href", "/rooms")
+      .attr("href", basePath() + "/rooms")
       .children("Rooms"),
     h.a
       .class(active === "tackle" && "active")
-      .attr("href", "/tackle")
+      .attr("href", basePath() + "/tackle")
       .children("Tackle"),
     h.a
       .class(active === "vision" && "active")
-      .attr("href", "/vision")
+      .attr("href", basePath() + "/vision")
       .children("Vision"),
+    h.a
+      .class(active === "model" && "active")
+      .attr("href", basePath() + "/model")
+      .children("Model"),
   )
 
 const appHeader = (
