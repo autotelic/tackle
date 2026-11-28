@@ -162,6 +162,8 @@ export const supervisorGuest: RoomGuest = {
             // a pass does not cross the bridge carrying every earlier pass's conversation.
             FACTORY_DURABLE_DIR: "/room/durable",
             FACTORY_DURABLE_STORAGE: "jsonl",
+            FACTORY_CONTINUITY:
+              "/room/continuity/" + (input.env.FACTORY_WORKSTREAM ?? "unknown") + ".md",
             TACKLE_ROOM_SESSION: "/room/session.sqlite",
           },
         },

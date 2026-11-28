@@ -569,6 +569,7 @@ const promptOf = (input: {
           "Before pushing, stage every new and modified file; use `git status --porcelain` as well as the committed diff.",
           "Do not run recursive secret scans over /home, /opt, /room, or the filesystem root: the room mounts the Pi runtime and its own journal there. To check tracked files for credentials, use `git ls-files -z | xargs -0 grep -l ...` from /workspace, never a recursive scan of the whole guest.",
           "In a bound room, /workspace is the git checkout and git is on PATH with the linked worktree's gitdir mounted. Run `git status` and `git log` there; do not search the filesystem for .git, do not look for a JavaScript git library, and do not install git.",
+          "The durable conversation is fresh for this pass. Read `$FACTORY_CONTINUITY` first if it exists; it is the compact note from the previous pass. Before you stop, write that file with what you learned, the files you inspected, and the exact next edit. Keep it small. A pass that only reads must leave that note; a pass with an edit or commit should update it too.",
         ]),
     "If a commit is already pushed and a mechanical gate failed afterward, do not redo the work. Report the gate with the commit, and resolve the stale event explicitly instead of replaying the committed change.",
     "Handle only these events, then stop. The kernel writes the pass receipt; do not write one yourself.",
@@ -938,6 +939,7 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
       : 2_147_000_000
   const compressReport = join(factoryHome(), "compress", record.id + "-" + pass + ".json")
   await mkdir(join(factoryHome(), "compress"), { recursive: true, mode: 0o700 })
+  await mkdir(join(factoryHome(), "continuity"), { recursive: true, mode: 0o700 })
   // A fresh durable journal per pass, keyed by the pass number: one journal per workstream
   // replays every earlier turn into this pass's model request, and in a room that transcript is
   // what exhausts the guest's CPU budget. The pass record stays the receipt (ADR 0009, ADR 0017).
@@ -960,6 +962,7 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     FACTORY_PHASE: record.phase,
     FACTORY_EVENTS: JSON.stringify(events),
     FACTORY_REPORT_DIR: join(factoryHome(), "reports"),
+    FACTORY_CONTINUITY: join(factoryHome(), "continuity", record.id + ".md"),
     FACTORY_COMPRESS_REPORT: compressReport,
     FACTORY_PROMPT: promptOf({ record, events }),
   }
