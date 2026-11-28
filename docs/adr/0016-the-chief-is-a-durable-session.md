@@ -104,6 +104,11 @@ that looks authoritative.
   committed checkpoint, so a restart re-announces nothing it already said.
 - A wake that cannot read the truth is reported (`runtime.report`) and sleeps again; faulting the
   task would end that session's attention for the life of the journal over one failed command.
+- The room-bound worker names its root: `room run --id <id> --root <root> -- <worker>`. `room run`
+  resolves the default `.room` against the cwd it starts in, which for a pass is the room's own
+  worktree — a directory whose `.room` is not the room root — so a plan that left it out would
+  create a room and then fail `RoomNotFound` one layer below the plan. The root is the one value
+  the worker string quotes, because that string is the only step the factory hands to a shell.
 - A handoff creates real things in a human's checkout. That is why apply needs the reported plan id
   and an explicit confirmation: the tool is model-callable, and "the model meant to" is not
   evidence that a human agreed to a room and a worker command.

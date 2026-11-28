@@ -353,6 +353,17 @@ const slug = (text: string): string =>
     .slice(0, 40) || "work"
 
 /**
+ * A word as a shell will read it back.
+ *
+ * Every other step is an argv list, so nothing re-splits its arguments. The worker is a single
+ * command string — the factory hands it to a shell — so a checkout under a path with a space
+ * would otherwise arrive at `room run` as two args and fail there, one layer away from the plan
+ * that named it.
+ */
+const shellWord = (value: string): string =>
+  /^[A-Za-z0-9_@%+=:,./-]+$/.test(value) ? value : "'" + value.split("'").join("'\\''") + "'"
+
+/**
  * The plan a handoff reports before anything is created.
  *
  * It is a value, not a side effect: the plan is what the human reads and confirms, and every
@@ -376,8 +387,11 @@ export const handoffPlan = (input: HandoffInput): HandoffPlan => {
   const transcript = input.transcript === undefined ? null : resolve(input.transcript)
   const notify = { session: input.session, transport: "board" as const }
   // The durable worker is room-bound, not merely room-adjacent: a pass that ran the worker
-  // outside `room run` would have a journal no room can pause, move or snapshot.
-  const worker = "room run --id " + roomId + " -- " + input.worker
+  // outside `room run` would have a journal no room can pause, move or snapshot. It names its root
+  // because `room run` resolves the default `.room` against the *cwd* it is started in, which for a
+  // pass is the room's own worktree — a directory whose `.room` is not the room root, so the
+  // default would report RoomNotFound for the room the plan just created.
+  const worker = "room run --id " + roomId + " --root " + shellWord(root) + " -- " + input.worker
   const record = JSON.stringify({
     session: input.session,
     transcript,
