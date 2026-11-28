@@ -35,6 +35,9 @@ const durable = await import(
 const sqlite = await import(
   pathToFileURL(join(agentModules, "pi-durable", "dist", "storage", "sqlite", "node.js")).href
 )
+const jsonl = await import(
+  pathToFileURL(join(agentModules, "pi-durable", "dist", "storage", "jsonl", "node.js")).href
+)
 const coding = await import(
   pathToFileURL(join(agentModules, "pi-durable", "dist", "tools", "index.js")).href
 )
@@ -81,9 +84,13 @@ registry.install(coding.CodingTools)
 const context = chord.BACKGROUND_CONTEXT
 const directory = join(process.env.FACTORY_DURABLE_DIR ?? join(homedir(), ".factory", "durable"))
 await mkdir(directory, { recursive: true })
-const journal = join(directory, workstream + ".sqlite")
+const jsonlStorage = process.env.FACTORY_DURABLE_STORAGE === "jsonl"
+const journal = join(directory, workstream + (jsonlStorage ? "" : ".sqlite"))
+const storage = jsonlStorage
+  ? await jsonl.openNodeJsonlStorage(journal, context)
+  : await sqlite.openNodeSqliteStorage(journal)
 const harness = await durable.Harness.open(
-  await sqlite.openNodeSqliteStorage(journal),
+  storage,
   {
     models,
     registry,

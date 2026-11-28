@@ -3,7 +3,8 @@ import { Effect } from "effect"
 import { existsSync } from "node:fs"
 import { mkdir } from "node:fs/promises"
 import { homedir } from "node:os"
-import { join, resolve } from "node:path"
+import { dirname, join, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
 import type { VmSnapshotExport } from "./VmSnapshot.ts"
 import {
   declaredSoftware,
@@ -94,6 +95,9 @@ export const createAgentOsRoom = (
         software: [...softwareInputs(software)],
       }
       if (input.defaultSoftware !== undefined) options.defaultSoftware = input.defaultSoftware
+      // The room runs a model-backed worker. Core's default network policy blocks the provider;
+      // the room's own declaration is allow until the policy is a declared, inspectable field.
+      options.permissions = { network: { default: "allow", rules: [] } }
       if (input.stateDir !== undefined)
         options.database = {
           type: "sqlite_file",
@@ -105,11 +109,11 @@ export const createAgentOsRoom = (
         worktree === undefined ? [] : [hostDirMount(WORKSPACE, worktree, { readOnly: false })]
       // The worker is a Pi Durable process. Its runtime and the factory source live on the
       // host; project them read-only rather than installing a second copy in every guest.
-      const piModules =
-        process.env.PI_AGENT_MODULES ?? join(homedir(), ".pi/agent/npm/node_modules")
-      if (existsSync(piModules))
-        mounts.push(hostDirMount("/opt/pi-modules", piModules, { readOnly: true }))
-      const tackleRoot = process.env.FACTORY_TACKLE_ROOT
+      const piRoot = process.env.PI_AGENT_NPM ?? join(homedir(), ".pi/agent/npm")
+      if (existsSync(piRoot)) mounts.push(hostDirMount("/opt/pi", piRoot, { readOnly: true }))
+      const tackleRoot =
+        process.env.FACTORY_TACKLE_ROOT ??
+        resolve(dirname(fileURLToPath(import.meta.url)), "../../..")
       if (tackleRoot !== undefined && existsSync(tackleRoot))
         mounts.push(hostDirMount("/opt/tackle", tackleRoot, { readOnly: true }))
       // The room's own state directory is projected so the worker can write the Pi Durable

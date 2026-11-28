@@ -156,9 +156,10 @@ export const supervisorGuest: RoomGuest = {
             // The guest sees the mounted Pi runtime and the room's own state directory. The
             // factory source is mounted at /opt/tackle, so the worker command can be the same
             // durable worker the host runs.
-            PI_AGENT_MODULES: "/opt/pi-modules/@earendil-works",
+            PI_AGENT_MODULES: "/opt/pi/node_modules/@earendil-works",
             FACTORY_TACKLE_ROOT: "/opt/tackle",
             FACTORY_DURABLE_DIR: "/room/durable",
+            FACTORY_DURABLE_STORAGE: "jsonl",
             TACKLE_ROOM_SESSION: "/room/session.sqlite",
           },
         },
