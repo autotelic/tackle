@@ -89,7 +89,7 @@ const usage = [
   "  factory guard [--path <dir>]",
   "  factory worker --id <id> --worker <command|intercom:session>",
   "  factory cursor --id <id> --github <iso> --linear <iso>",
-  "  factory budget --id <id> --passes-per-phase <n>",
+  "  factory budget --id <id> [--passes-per-phase <n>] [--wall-minutes <n>]",
   "  factory desk list [--json]",
   "  factory desk answer --item <id> --choice <choice> --by <did-or-name>",
   "  factory desk raise --workstream <id> --title <text> [--body <text>] [--choices <a,b>] [--route live|github|slack]",
@@ -1170,26 +1170,52 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
   if (command === "budget") {
     const parsed = parseArgs({
       args: argv.slice(1),
-      options: { id: { type: "string" }, "passes-per-phase": { type: "string" } },
+      options: {
+        id: { type: "string" },
+        "passes-per-phase": { type: "string" },
+        "wall-minutes": { type: "string" },
+      },
       allowPositionals: false,
     })
     const { id } = parsed.values
-    const passes = Number(parsed.values["passes-per-phase"])
-    if (id === undefined || parsed.values["passes-per-phase"] === undefined)
-      return fail("budget needs --id and --passes-per-phase")
-    if (!Number.isInteger(passes) || passes < 1)
+    if (id === undefined) return fail("budget needs --id")
+    if (
+      parsed.values["passes-per-phase"] === undefined &&
+      parsed.values["wall-minutes"] === undefined
+    )
+      return fail("budget needs --passes-per-phase or --wall-minutes")
+    const passes =
+      parsed.values["passes-per-phase"] === undefined
+        ? undefined
+        : Number(parsed.values["passes-per-phase"])
+    if (passes !== undefined && (!Number.isInteger(passes) || passes < 1))
       return fail("--passes-per-phase must be a positive integer")
+    const wall =
+      parsed.values["wall-minutes"] === undefined
+        ? undefined
+        : Number(parsed.values["wall-minutes"])
+    if (wall !== undefined && (!Number.isFinite(wall) || wall < 0))
+      return fail("--wall-minutes must be zero or a positive number")
     const record = await readWorkstream({ id })
     if (record === undefined) return fail("unknown workstream " + id)
     await writeWorkstream({
       record: {
         ...record,
-        budgets: { ...record.budgets, passesPerPhase: passes },
+        budgets: {
+          ...record.budgets,
+          ...(passes === undefined ? {} : { passesPerPhase: passes }),
+          ...(wall === undefined ? {} : { wallMinutesPerPass: wall }),
+        },
         updatedAt: new Date().toISOString(),
       },
       control: true,
     })
-    console.log("factory: " + id + " passes per phase -> " + passes)
+    console.log(
+      "factory: " +
+        id +
+        (passes === undefined ? "" : " passes per phase -> " + passes) +
+        (wall === undefined ? "" : " wall minutes -> " + (wall === 0 ? "none" : wall)),
+    )
     return
   }
 

@@ -895,7 +895,12 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   }
   await writeReceipt({ id: input.id, receipt, home: input.home })
 
-  const wallMs = record.budgets.wallMinutesPerPass * 60_000
+  // 0 means "no wall stop". Node's timer ceiling is about 24.8 days, which is effectively
+  // unlimited for a pass and keeps the timeout arithmetic finite for the runner and hc.
+  const wallMs =
+    record.budgets.wallMinutesPerPass > 0
+      ? record.budgets.wallMinutesPerPass * 60_000
+      : 2_147_000_000
   const compressReport = join(factoryHome(), "compress", record.id + "-" + pass + ".json")
   await mkdir(join(factoryHome(), "compress"), { recursive: true, mode: 0o700 })
   const workerEnv = {
