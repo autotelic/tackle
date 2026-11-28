@@ -47,6 +47,28 @@ export interface ForbiddenFinding {
   readonly token: string
 }
 
+/** One feature's spread: how many values it takes, and whether it takes only one. */
+export interface DiversityRow {
+  readonly feature: string
+  readonly values: number
+  readonly constant: boolean
+}
+
+/**
+ * The diversity gate's summary.
+ *
+ * A matrix where most columns are constant cannot fail a separability gate: a
+ * constant column has nothing to split, so a stump fitted on it is the constant
+ * predictor and scores exactly chance. That pass is the same lie as a quiet rule, so
+ * this gate reports how much of the table varied before anyone reads the other one.
+ */
+export interface DiversityReport {
+  readonly varying: number
+  readonly constant: number
+  readonly share: number
+  readonly gate: "pass" | "fail"
+}
+
 /** Twelve places, so a ratio persists as 0.5 and not 0.49999999999999994. */
 const round = (value: number): number => Math.round(value * 1e12) / 1e12
 
@@ -219,6 +241,57 @@ export const recoverability = (table: Table): Stump => {
     }
   })
   return best
+}
+
+/** The share of features that must take at least two values for the table to be read. */
+export const DIVERSITY_FLOOR = 0.7
+
+/**
+ * Per feature, the number of distinct values it takes and whether it is constant.
+ *
+ * A feature that never varies is not evidence about a corpus; it is evidence that the
+ * generator emitted one shape. Counting the values is enough -- no feature here is a
+ * continuous measurement whose distinct-value count is an artifact of rounding.
+ */
+export const diversity = (table: Table): ReadonlyArray<DiversityRow> => {
+  const rows = table.rows.length
+  return table.featureNames.map((feature, column) => {
+    const values = new Set<number>()
+    for (let index = 0; index < rows; index += 1) {
+      const value = table.rows[index]?.[column]
+      if (value !== undefined) values.add(value)
+    }
+    return { feature, values: values.size, constant: values.size <= 1 }
+  })
+}
+
+const familyOf = (feature: string): string => {
+  const dot = feature.indexOf(".")
+  return dot === -1 ? feature : feature.slice(0, dot)
+}
+
+/**
+ * The diversity gate: enough columns vary, and every feature family varies somewhere.
+ *
+ * The second clause is the one that catches a corpus which is varied overall because a
+ * single family was, while `atoms`, `site` or `helper` was emitted as a constant.
+ */
+export const diversityGate = (rows: ReadonlyArray<DiversityRow>): DiversityReport => {
+  const varying = rows.filter((row) => !row.constant).length
+  const constant = rows.length - varying
+  const share = rows.length === 0 ? 0 : round(varying / rows.length)
+  const families = new Map<string, boolean>()
+  for (const row of rows) {
+    const family = familyOf(row.feature)
+    families.set(family, (families.get(family) ?? false) || !row.constant)
+  }
+  const everyFamilyVaries = families.size > 0 && [...families.values()].every((varies) => varies)
+  return {
+    varying,
+    constant,
+    share,
+    gate: share >= DIVERSITY_FLOOR && everyFamilyVaries ? "pass" : "fail",
+  }
 }
 
 /**

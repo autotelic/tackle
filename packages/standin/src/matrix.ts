@@ -1,11 +1,14 @@
 import { baseline, OBSERVED_PRIOR, type PriorStatement } from "./evaluate.ts"
 import { FEATURE_NAMES, featurise, featureSchemaHash } from "./features.ts"
 import {
+  diversity,
+  diversityGate,
   forbidden,
   leaks,
   purity,
   recoverability,
   separability,
+  type DiversityReport,
   type PurityRow,
   type SeparabilityReport,
   type Stump,
@@ -55,6 +58,10 @@ export interface MatrixReport {
   }
   readonly purity: ReadonlyArray<PurityRow>
   readonly stump: Stump
+  /** How much of the table varied. A gate that passes on a constant table proves nothing. */
+  readonly diversity: DiversityReport
+  /** Grouped, held-out stump scores; the second gate a corpus must pass. */
+  readonly separability: SeparabilityReport
   /** The matrix's own leak count; the printed line's `leaks: n`. */
   readonly leaks: number
   readonly forbidden: ReadonlyArray<{ readonly feature: string; readonly token: string }>
@@ -130,13 +137,14 @@ export const matrixOf = ({
   prior = OBSERVED_PRIOR,
   majorityLabel,
 }: {
-  readonly items: ReadonlyArray<MatrixItem>
+  readonly items: ReadonlyArray<GroupedItem>
   readonly corpusHash: string
   readonly corpusPath?: string | undefined
   readonly prior?: number
   readonly majorityLabel?: string | undefined
 }): MatrixReport => {
   const table = tableOf(items)
+  const groups = items.map((item, index) => item.group ?? "item/" + String(index))
   const audit = purity(table)
   const priorBaseline = baseline({
     corpus: items.map((item) => ({
@@ -158,6 +166,8 @@ export const matrixOf = ({
     balance: balanceOf(table.labels),
     purity: audit,
     stump: recoverability(table),
+    diversity: diversityGate(diversity(table)),
+    separability: separability(table, groups),
     leaks: leaks(table).length,
     forbidden: forbidden(table),
     prior: priorBaseline.prior,

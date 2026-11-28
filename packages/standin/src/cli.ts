@@ -22,11 +22,11 @@ const usage =
   "       standin baseline --corpus <jsonl> --prior <share> --out <json>\n" +
   "       standin evaluate --corpus <jsonl> --head <manifest|none> --threshold <n> --out <json>\n" +
   "       standin matrix --corpus <jsonl> --out <json> [--prior <share>]\n" +
-  "       standin separability --corpus <jsonl> [--manifest <path>]\n" +
+  "       standin separability --corpus <jsonl>\n" +
   "       baseline: the constant-majority predictor, prior-weighted and balanced\n" +
   "       evaluate: precision/recall at a threshold, with unlooked counted as neither\n" +
   "       matrix: structural features over state only, with a purity and stump leak audit\n" +
-  "       separability: grouped out-of-fold stump scores, merged into the corpus manifest"
+  "       separability: grouped out-of-fold stump scores; the matrix artifact holds them"
 
 const fail = (message: string): number => {
   process.stderr.write(message + "\n" + usage + "\n")
@@ -80,40 +80,6 @@ const numberOption = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isFinite(value) ? value : undefined
 
 /**
- * The manifest a corpus already carries, or an empty object when there is none.
- *
- * An unreadable or non-object manifest is a refusal, not an empty start: merging
- * the audit into a file we could not read would erase the generator's record.
- */
-const readManifest = (path: string): Record<string, unknown> | number => {
-  let text: string
-  try {
-    text = readFileSync(path, "utf8")
-  } catch (error) {
-    if (isRecord(error) && error["code"] === "ENOENT") return {}
-    return fail(
-      "could not read the manifest at " +
-        path +
-        ": " +
-        (error instanceof Error ? error.message : String(error)),
-    )
-  }
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(text)
-  } catch (error) {
-    return fail(
-      "could not parse the manifest at " +
-        path +
-        ": " +
-        (error instanceof Error ? error.message : String(error)),
-    )
-  }
-  if (!isRecord(parsed)) return fail("the manifest at " + path + " is not an object")
-  return parsed
-}
-
-/**
  * `standin separability` -- fit a grouped stump for every feature, and gate it.
  *
  * This is the pass that keeps the corpus honest before a head is trained: if one
@@ -129,7 +95,6 @@ const separabilityCommand = (argv: ReadonlyArray<string>): number => {
       allowPositionals: true,
       options: {
         corpus: { type: "string" },
-        manifest: { type: "string" },
       },
     })
     values = parsed.values
@@ -139,21 +104,11 @@ const separabilityCommand = (argv: ReadonlyArray<string>): number => {
 
   const corpusPath = stringOption(values["corpus"])
   if (corpusPath === undefined) return fail("expected --corpus <jsonl>")
-  const manifestPath = stringOption(values["manifest"]) ?? corpusPath + ".manifest.json"
 
   const text = readFile(corpusPath, "corpus")
   if (typeof text === "number") return text
   const corpus = loadCorpus(text)
   const report = separabilityOf(corpus.items)
-  const manifest = readManifest(manifestPath)
-  if (typeof manifest === "number") return manifest
-
-  const top = report.top.map((row) => ({ feature: row.feature, balanced: row.balanced }))
-  const written = writeJson(manifestPath, {
-    ...manifest,
-    separability: { top, gate: report.gate },
-  })
-  if (written !== 0) return written
 
   const offending = report.features.filter((row) => row.balanced > SEPARABILITY_LIMIT)
   const summary = report.top.map((row) => row.feature + " " + row.balanced.toFixed(3)).join("  ")
@@ -412,6 +367,15 @@ const matrixCommand = (argv: ReadonlyArray<string>): number => {
       "stump " + report.stump.accuracy.toFixed(2),
       "prior " + report.baseline.priorWeightedAccuracy.toFixed(2),
       "leaks: " + String(report.leaks),
+      "diversity " +
+        report.diversity.share.toFixed(2) +
+        " (" +
+        String(report.diversity.varying) +
+        "/" +
+        String(columns) +
+        ") gate " +
+        report.diversity.gate,
+      "separability " + report.separability.gate,
     ].join("  "),
   )
   return 0

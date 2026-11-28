@@ -112,11 +112,16 @@ standin evaluate --corpus <jsonl> --head <manifest|none> --threshold 0.5 --out <
 node scripts/promote.mjs --verification <json> --head <manifest>
 ```
 
-`scripts/promote.mjs` is the gate, and its exit code is the contract. It refuses when there is
-no head manifest, when the corpus hash does not match the manifest's `corpusHash`, when
-prior-weighted recall on the violation label is at or below the constant-majority baseline, or
-when abstention exceeds 20% of the verification set. Abstaining is never scored as a wrong
-answer; it is counted in the unlooked bucket, and the gate refuses on the budget instead.
+`scripts/promote.mjs` is the gate, and its exit code is the contract. It reads the
+verification's per-item `decisions` (label, predicted-or-null, group) and prints one line in
+every case. The verdict is `promote` only when macro recall -- abstentions counted wrong --
+beats the prior by at least 0.05 **and** the 95% paired group-bootstrap interval of the
+difference excludes zero. A lower bound under 0.05 is `provisional`; a point under the margin
+or an interval that includes zero is refused with the numbers. A label with fewer than 30 test
+items, fewer than five groups, or an interval too wide to resolve five points is
+`insufficient_data`, never a failure. Coverage below 0.70 is a refusal reason and never a pass;
+abstaining at the threshold still joins the unlooked bucket in `evaluate`, but the primary
+metric counts it as a miss.
 
 ## Structural features, and the leak audit
 
@@ -127,7 +132,7 @@ artifact, and it is the only thing in this package that reads a corpus without a
 ```sh
 standin matrix --corpus packages/joggle/testdata/single-path-corpus.jsonl \
   --out packages/standin/testdata/single-path-features.json
-# rows 120  cols 62  stump 0.67  prior 0.85  leaks: 0
+# rows 120  cols 62  stump 0.67  prior 0.85  leaks: 0  diversity 0.81 (50/62) gate pass  separability pass
 ```
 
 Every feature is computed from `state` alone: node counts by token kind, bracket depth (max
@@ -138,10 +143,11 @@ helpers. No source text, raw identifier, name hash, `label`, `provenance` or `la
 reaches a value, and `forbidden` refuses a vocabulary that names one. `featureSchemaHash` is
 a sorted-names hash, so the artifact says which columns its numbers belong to.
 
-Four audits read the same table:
+Five audits read the same table:
 
 | Audit            | Question                                                  | Result here              |
 | ---------------- | --------------------------------------------------------- | ------------------------ |
+| `diversity`      | Does the table vary at all, in every feature family?      | yes; 50/62 columns vary  |
 | `purity`         | Can a lookup on one feature value read the label off?     | no column is perfect     |
 | `recoverability` | Can one feature and one threshold beat chance, in-sample? | 0.67 raw / 0.50 balanced |
 | `separability`   | Does one feature beat chance on held-out groups?          | no; top five are 0.50    |
@@ -151,20 +157,25 @@ The matrix is a floor, not a result: the stump is fitted and scored on the same 
 0.67 is the constant-majority raw accuracy, not a claimed signal. The purity table is clean
 and the leak count is zero.
 
+`diversity` is the gate that has to run first. Thirty of the 62 columns were constant in the
+previous corpus, so separability passed because nothing could split, not because the label was
+independent of shape. `diversity` counts each feature's distinct values and fails below 70%
+varying or when any family (`atoms`, `site`, `helper`) is entirely constant.
+
 `separability` is the audit with a held-out split. It fits one feature and one threshold on
 the training groups and scores balanced accuracy on the groups it did not see, over ten folds
 keyed by `provenance.group`:
 
 ```sh
 standin separability --corpus packages/joggle/testdata/single-path-corpus.jsonl
-# standin: separability folds 10 groups 39  ...  gate pass (limit 0.55)
+# standin: separability folds 10 groups 40  ...  gate pass (limit 0.55)
 ```
 
-The corpus generator writes the grouping key and the top-five report lands in
-`single-path-corpus.jsonl.manifest.json` beside the hash it was measured on. The command's
-exit code is the gate: any feature above 0.55 fails the pass and names the offending feature
-on stderr. The generator emits the same structural plan for all three families and changes
-only semantics that occupy the same source length, so no structural feature in the committed
-corpus separates at all -- every column scores 0.50 out of fold. The gate has a fixture test
-with a deliberately planted feature; a pass there would mean the gate, not the corpus, was
-the thing that was easy.
+Both reports live in `single-path-features.json`; the generator's manifest keeps only the
+hash, seed, versions, counts and groups. The command's exit code is the gate: any feature
+above 0.55 fails the pass and names the offending feature on stderr. The generator emits the
+same structural plan for all three families -- atoms, helpers, refs, prelude and decorations
+are chosen before a family is -- and changes only semantics that occupy the same source
+length, so every column scores 0.50 out of fold while the structure still varies. The gate has
+a fixture test with a deliberately planted feature; a pass there would mean the gate, not the
+corpus, was the thing that was easy.

@@ -151,15 +151,18 @@ it("never carries the label or a field naming it inside the state", () => {
 
 it("stamps a stable group on every item and counts the groups in the manifest", () => {
   for (const item of items) {
-    expect(item.provenance.group.startsWith("single-path/" + item.provenance.family + "/")).toBe(
-      true,
-    )
+    // The group is the recipe, not the family: the three families render one plan,
+    // so a group spans the labels and a held-out fold has seen none of its structure.
+    expect(item.provenance.group.startsWith("single-path/")).toBe(true)
+    expect(item.provenance.group.includes("/" + item.provenance.family + "/")).toBe(false)
   }
   const manifest = corpusManifest({ items, seed: SEED })
   const total = Object.values(manifest.groups).reduce((sum, support) => sum + support, 0)
   expect(total).toBe(COUNT)
   // Ten-fold grouped CV needs at least ten groups; the committed corpus has more.
   expect(Object.keys(manifest.groups).length).toBeGreaterThanOrEqual(10)
+  // One plan is one group of three items: a matching site and its two negatives.
+  expect(Object.values(manifest.groups).every((support) => support === 3)).toBe(true)
 })
 
 it("rejects a re-implements item whose helper body was emptied", () => {
@@ -171,7 +174,7 @@ it("rejects a re-implements item whose helper body was emptied", () => {
   expect(truth(corrupted)).toBe("legitimate_local")
 })
 
-it("commits the seed-1 corpus and the manifest the separability gate audited", () => {
+it("commits the seed-1 corpus and the manifest that names it", () => {
   const committed = readFileSync(
     new URL("../testdata/single-path-corpus.jsonl", import.meta.url),
     "utf8",
@@ -185,11 +188,11 @@ it("commits the seed-1 corpus and the manifest the separability gate audited", (
 
   expect(committed).toBe(items.map((item) => JSON.stringify(item)).join("\n") + "\n")
 
-  // The generator owns the hash, counts and groups; the auditor adds only the
-  // separability section. Comparing the rest by equality keeps the manifest from
-  // drifting while letting the standin pass write its own record.
-  const { separability, ...generated } = manifest
-  expect(generated).toEqual(corpusManifest({ items, seed: SEED }))
+  // The manifest is the generator's record: hash, seed, versions, counts and groups.
+  // The diversity and separability reports live in standin's matrix artifact instead,
+  // because they are measurements of the corpus and not part of its identity.
+  expect(manifest).toEqual(corpusManifest({ items, seed: SEED }))
+  expect(manifest["generatorVersion"]).toBe("3")
 
   const report = separabilityOf(
     items.map((item) => ({
@@ -198,10 +201,6 @@ it("commits the seed-1 corpus and the manifest the separability gate audited", (
       group: item.provenance.group,
     })),
   )
-  expect(separability).toEqual({
-    top: report.top.map((row) => ({ feature: row.feature, balanced: row.balanced })),
-    gate: report.gate,
-  })
   expect(report.gate).toBe("pass")
   expect(report.top).toHaveLength(5)
   expect(report.features.every((row) => row.balanced <= 0.55)).toBe(true)
