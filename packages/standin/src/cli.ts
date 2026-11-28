@@ -11,7 +11,7 @@ import {
   type AnswerMap,
   type CorpusHead,
 } from "./evaluate.ts"
-import { SEPARABILITY_LIMIT } from "./leak.ts"
+import { DIVERSITY_FLOOR, SEPARABILITY_LIMIT } from "./leak.ts"
 import { MissLedger } from "./misses.ts"
 import { matrixOf, separabilityOf } from "./matrix.ts"
 import { loadNatural, naturalAudit } from "./natural.ts"
@@ -382,6 +382,20 @@ const matrixCommand = (argv: ReadonlyArray<string>): number => {
       "separability " + report.separability.gate,
     ].join("  "),
   )
+  // A matrix whose columns collapsed is not a reading of the corpus. The artifact is
+  // still written (it is the receipt for the refusal), but the command fails.
+  if (report.diversity.gate === "fail") {
+    process.stderr.write(
+      "standin: diversity gate failed: only " +
+        String(report.diversity.varying) +
+        " of " +
+        String(columns) +
+        " feature columns vary (< " +
+        (DIVERSITY_FLOOR * 100).toFixed(0) +
+        "%)\n",
+    )
+    return 1
+  }
   return 0
 }
 
@@ -438,6 +452,21 @@ const pilotCommand = (argv: ReadonlyArray<string>): number => {
   const written = writeJson(out, report)
   if (written !== 0) return written
   write(renderPilot(report))
+  // A collapsed matrix is a broken instrument, not a result. The report is written so
+  // the refusal has a receipt, and the command's exit code says nobody may read it as
+  // a measurement of the rule.
+  if (report.verdict.columns.gate === "fail") {
+    process.stderr.write(
+      "standin: pilot refused: only " +
+        String(report.verdict.columns.varying) +
+        " of " +
+        String(report.verdict.columns.total) +
+        " feature columns vary (< " +
+        (DIVERSITY_FLOOR * 100).toFixed(0) +
+        "%), so the featuriser cannot see this state shape\n",
+    )
+    return 1
+  }
   return 0
 }
 

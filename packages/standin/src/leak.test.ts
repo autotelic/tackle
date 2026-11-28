@@ -1,11 +1,11 @@
-import { mkdtempSync, readFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { spawnSync } from "node:child_process"
 import { describe, expect, test } from "vitest"
 import { loadCorpus } from "./evaluate.ts"
-import { FEATURE_NAMES, featureSchemaHash } from "./features.ts"
+import { featureSchemaHash } from "./features.ts"
 import {
   DIVERSITY_FLOOR,
   SEPARABILITY_LIMIT,
@@ -18,7 +18,7 @@ import {
   separability,
   type Table,
 } from "./leak.ts"
-import { matrixOf, separabilityOf } from "./matrix.ts"
+import { matrixOf, separabilityOf, tableOf } from "./matrix.ts"
 
 const packageRoot = fileURLToPath(new URL("..", import.meta.url))
 const corpusPath = fileURLToPath(
@@ -150,7 +150,7 @@ describe("diversity has teeth", () => {
     expect(diversityGate(rows).gate).toBe("fail")
   })
 
-  test("one constant family fails the gate even when the table varies overall", () => {
+  test("a path family that is constant does not veto a table that varies overall", () => {
     const labels = alternating(8)
     const table = fixture(
       [
@@ -181,10 +181,10 @@ describe("diversity has teeth", () => {
     )
     const report = diversityGate(diversity(table))
     expect(report.varying).toBe(7)
-    expect(report.share).toBeGreaterThanOrEqual(DIVERSITY_FLOOR)
-    // Seven of ten columns vary, but every `helper` column is constant, so the
-    // corpus says nothing structural about helpers at all.
-    expect(report.gate).toBe("fail")
+    expect(report.share).toBe(0.7)
+    // `helper` is constant, but it is one leaf key in a path-derived vocabulary;
+    // requiring every key name to vary would refuse a corpus for its schema.
+    expect(report.gate).toBe("pass")
   })
 
   test("a corpus with a varying feature in every family passes", () => {
@@ -199,14 +199,15 @@ describe("diversity has teeth", () => {
 })
 
 describe("the committed corpus", () => {
+  const table = tableOf(corpus.items)
   const report = matrixOf({ items: corpus.items, corpusHash: corpus.corpusHash })
 
   test("is the corpus the baseline was built from", () => {
     expect(report.corpusHash).toBe("3a04271c51e9fba0")
-    expect(report.shape).toEqual([120, FEATURE_NAMES.length])
+    expect(report.shape).toEqual([120, table.featureNames.length])
     expect(report.balance.support).toBe(120)
     expect(report.balance.labels.map((row) => row.support)).toEqual([80, 40])
-    expect(report.featureSchemaHash).toBe(featureSchemaHash(FEATURE_NAMES))
+    expect(report.featureSchemaHash).toBe(featureSchemaHash(table.featureNames))
   })
 
   test("has no leak, no forbidden name, and no non-finite value", () => {
@@ -215,7 +216,7 @@ describe("the committed corpus", () => {
     expect(report.forbidden).toEqual([])
     expect(report.purity.filter((row) => row.leak)).toEqual([])
     // The audit really did look at every column.
-    expect(report.purity).toHaveLength(FEATURE_NAMES.length)
+    expect(report.purity).toHaveLength(table.featureNames.length)
   })
 
   test("a stump does not reach the prior by five points", () => {
@@ -232,10 +233,10 @@ describe("the committed corpus", () => {
     // passed because nothing could split, not because the label was independent of
     // shape. Both numbers are asserted together so either failure alone is visible.
     expect(report.diversity.varying).toBeGreaterThanOrEqual(
-      Math.ceil(FEATURE_NAMES.length * DIVERSITY_FLOOR),
+      Math.ceil(table.featureNames.length * DIVERSITY_FLOOR),
     )
     expect(report.diversity.constant).toBeLessThanOrEqual(
-      FEATURE_NAMES.length - Math.ceil(FEATURE_NAMES.length * DIVERSITY_FLOOR),
+      table.featureNames.length - Math.ceil(table.featureNames.length * DIVERSITY_FLOOR),
     )
     expect(report.diversity.share).toBeGreaterThanOrEqual(DIVERSITY_FLOOR)
     expect(report.diversity.gate).toBe("pass")
@@ -276,15 +277,15 @@ describe("standin matrix", () => {
 
     expect(result.status).toBe(0)
     expect(result.stdout).toContain("rows 120")
-    expect(result.stdout).toContain("cols " + String(FEATURE_NAMES.length))
+    expect(result.stdout).toContain("cols " + String(tableOf(corpus.items).featureNames.length))
     expect(result.stdout).toContain("stump ")
     expect(result.stdout).toContain("prior 0.85")
     expect(result.stdout).toContain("leaks: 0")
 
     const written = JSON.parse(readFileSync(out, "utf8")) as Record<string, unknown>
     expect(written["corpusHash"]).toBe("3a04271c51e9fba0")
-    expect(written["featureSchemaHash"]).toBe(featureSchemaHash(FEATURE_NAMES))
-    expect(written["shape"]).toEqual([120, FEATURE_NAMES.length])
+    expect(written["featureSchemaHash"]).toBe(featureSchemaHash(tableOf(corpus.items).featureNames))
+    expect(written["shape"]).toEqual([120, tableOf(corpus.items).featureNames.length])
     expect(written["nan"]).toBe(0)
     expect(written["leaks"]).toBe(0)
     expect(Array.isArray(written["purity"])).toBe(true)
@@ -292,12 +293,39 @@ describe("standin matrix", () => {
     expect(written["stump"]).toHaveProperty("balanced")
     expect(written["prior"]).toHaveProperty("weights")
     const diversity = written["diversity"] as Record<string, unknown>
+    const columns = tableOf(corpus.items).featureNames.length
     expect(diversity["gate"]).toBe("pass")
-    expect(diversity["varying"]).toBeGreaterThanOrEqual(44)
-    expect(diversity["constant"]).toBeLessThanOrEqual(18)
+    expect(diversity["varying"]).toBeGreaterThanOrEqual(Math.ceil(columns * DIVERSITY_FLOOR))
+    expect(Number(diversity["constant"]) + Number(diversity["varying"])).toBe(columns)
     expect(typeof diversity["share"]).toBe("number")
     const separability = written["separability"] as Record<string, unknown>
     expect(separability["gate"]).toBe("pass")
     expect(Array.isArray(separability["top"])).toBe(true)
+  })
+
+  test("refuses a corpus whose feature columns are all constant", () => {
+    const dir = mkdtempSync(join(tmpdir(), "standin-constant-"))
+    const corpusPath = join(dir, "constant.jsonl")
+    const out = join(dir, "matrix.json")
+    // Same shape, different label: only the answer moves, so every structural
+    // column is constant and the gate must refuse the reading.
+    writeFileSync(
+      corpusPath,
+      [
+        JSON.stringify({ state: { panel: { fields: ["a"] } }, label: "x" }),
+        JSON.stringify({ state: { panel: { fields: ["a"] } }, label: "y" }),
+      ].join("\n") + "\n",
+    )
+    const cli = join(packageRoot, "src", "cli.ts")
+    const result = spawnSync(
+      process.execPath,
+      ["--conditions=development", cli, "matrix", "--corpus", corpusPath, "--out", out],
+      { encoding: "utf8", cwd: packageRoot },
+    )
+
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("diversity gate failed")
+    // The refusal has a receipt: the artifact is written before the command fails.
+    expect(existsSync(out)).toBe(true)
   })
 })

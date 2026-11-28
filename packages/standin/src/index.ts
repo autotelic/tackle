@@ -22,13 +22,13 @@ export {
   type SettledResponse,
 } from "./provider.ts"
 export {
-  FEATURE_NAMES,
   featurise,
+  featureNamesOf,
   featureSchemaHash,
   shapeOf,
-  type FeatureName,
   type Featurised,
   type IdentifierShape,
+  type Separator,
 } from "./features.ts"
 export {
   DIVERSITY_FLOOR,

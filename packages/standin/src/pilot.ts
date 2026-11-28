@@ -49,8 +49,19 @@ export const PILOT_EPOCHS = 500
 export const PILOT_LEARNING_RATE = 0.5
 export const PILOT_L2 = 0.01
 
-/** A verdict the pilot may reach. None of them promotes a head. */
-export type PilotVerdict = "sufficient_signal" | "pilot_underpowered" | "pilot_no_signal"
+/**
+ * A verdict the pilot may reach. None of them promotes a head.
+ *
+ * `pilot_repo_specific` is signal on one repository's idiom; `insufficient_data` is a
+ * table the pilot cannot read at all -- too few labels, or a featuriser whose columns
+ * collapsed. It is not a quiet zero: the reason names the varying-column count.
+ */
+export type PilotVerdict =
+  | "sufficient_signal"
+  | "pilot_underpowered"
+  | "pilot_no_signal"
+  | "pilot_repo_specific"
+  | "insufficient_data"
 
 /** One label's support on a fold or on the pooled table. */
 export interface PilotLabelRow {
@@ -137,6 +148,13 @@ export interface PilotVerdictReport {
   readonly clearedGate: null
   readonly signal: PilotSignal
   readonly support: PilotSupport
+  /** How much of the feature matrix varied, so a collapsed featuriser is never silent. */
+  readonly columns: {
+    readonly varying: number
+    readonly total: number
+    readonly share: number
+    readonly gate: "pass" | "fail"
+  }
   readonly reasons: ReadonlyArray<string>
 }
 
@@ -532,13 +550,18 @@ const caveatsOf = ({
   labels,
   pooledLabels,
   both,
-  leak,
+  diversity,
 }: {
   readonly groups: ReadonlyArray<string>
   readonly labels: ReadonlyArray<string>
   readonly pooledLabels: ReadonlyArray<string>
   readonly both: number
-  readonly leak: NaturalAudit | null
+  readonly diversity: {
+    readonly varying: number
+    readonly constant: number
+    readonly share: number
+    readonly gate: "pass" | "fail"
+  }
 }): ReadonlyArray<string> => {
   const perRepo = new Map<string, number>()
   for (let index = 0; index < labels.length; index += 1) {
@@ -573,13 +596,28 @@ const caveatsOf = ({
   caveats.push(
     "the label is the teacher's answer, so these numbers measure fidelity to the teacher, not correctness",
   )
-  if (leak !== null && leak.diversity.constant > 0) {
+  const total = diversity.varying + diversity.constant
+  if (diversity.gate === "fail") {
     caveats.push(
-      String(leak.diversity.constant) +
+      "only " +
+        String(diversity.varying) +
         " of " +
-        String(leak.diversity.constant + leak.diversity.varying) +
-        " feature columns are constant on this state shape, so the linear arm can only reproduce the prior",
+        String(total) +
+        " feature columns vary (" +
+        (100 * diversity.share).toFixed(1) +
+        "%, below the 70% floor): the featuriser cannot see this state shape, so these arm scores are not evidence",
     )
+  } else if (diversity.constant > 0) {
+    caveats.push(
+      String(diversity.varying) +
+        " of " +
+        String(total) +
+        " feature columns vary; the other " +
+        String(diversity.constant) +
+        " are constant on this state shape",
+    )
+  } else {
+    caveats.push("all " + String(total) + " feature columns vary on this state shape")
   }
   return caveats
 }
@@ -713,35 +751,72 @@ export const pilotOf = ({
     failures,
   }
 
+  // The diversity gate is read from the table the arms actually fit, not copied from an
+  // adapter that might have been handed a different one. A collapsed matrix is a broken
+  // instrument, so it is `insufficient_data` and the reason names the varying count --
+  // a 0.5 macro recall from a constant table must never be read as a result.
+  const columns = diversityGate(diversity(table))
+  const collapsed = columns.gate === "fail"
+  const tooFewLabels = pooledLabels.length < 2
+  const noRows = table.rows.length === 0
+
   const verdict: PilotVerdict =
-    scored.length === 0
-      ? "pilot_underpowered"
-      : signal.passes
-        ? support.sufficient
-          ? "sufficient_signal"
-          : "pilot_underpowered"
-        : "pilot_no_signal"
+    noRows || tooFewLabels || collapsed
+      ? "insufficient_data"
+      : scored.length === 0
+        ? "pilot_underpowered"
+        : !signal.passes
+          ? "pilot_no_signal"
+          : support.sufficient
+            ? "sufficient_signal"
+            : both <= 1
+              ? "pilot_repo_specific"
+              : "pilot_underpowered"
   const reasons =
     verdict === "sufficient_signal"
       ? ["the linear arm cleared the signal test on a sufficient split"]
-      : verdict === "pilot_underpowered"
-        ? signal.passes
-          ? ["the linear arm cleared the signal test; the split cannot support it"]
-          : ["no fold carried both labels, so no arm could be scored out of fold"]
-        : [
-            "the prior is not beaten on pooled macro recall, so there is no signal to spend support on",
-            ...(support.sufficient
-              ? []
-              : [
-                  "support also fails on repository coverage: only " +
-                    String(both) +
-                    " repo(s) carry both labels with at least " +
-                    String(MIN_ITEMS_PER_REPO_PER_LABEL) +
-                    " each (< " +
-                    String(MIN_GROUPS) +
-                    ")",
-                ]),
-          ]
+      : verdict === "insufficient_data"
+        ? collapsed
+          ? [
+              "the diversity gate failed: only " +
+                String(columns.varying) +
+                " of " +
+                String(columns.varying + columns.constant) +
+                " feature columns vary (< 70%), so the featuriser cannot see this state shape and no arm score is evidence",
+            ]
+          : noRows
+            ? ["the table has no rows"]
+            : [
+                "the table carries fewer than two labels (" +
+                  String(pooledLabels.length) +
+                  "), so there is nothing to score",
+              ]
+        : verdict === "pilot_repo_specific"
+          ? [
+              "the linear arm clears the signal test, but only " +
+                String(both) +
+                " repo(s) carry both labels with at least " +
+                String(MIN_ITEMS_PER_REPO_PER_LABEL) +
+                " each; this is one repository's idiom, not a result",
+            ]
+          : verdict === "pilot_underpowered"
+            ? signal.passes
+              ? ["the linear arm cleared the signal test; the split cannot support it"]
+              : ["no fold carried both labels, so no arm could be scored out of fold"]
+            : [
+                "the prior is not beaten on pooled macro recall, so there is no signal to spend support on",
+                ...(support.sufficient
+                  ? []
+                  : [
+                      "support also fails on repository coverage: only " +
+                        String(both) +
+                        " repo(s) carry both labels with at least " +
+                        String(MIN_ITEMS_PER_REPO_PER_LABEL) +
+                        " each (< " +
+                        String(MIN_GROUPS) +
+                        ")",
+                    ]),
+              ]
 
   return {
     kind: "standin/pilot",
@@ -777,9 +852,15 @@ export const pilotOf = ({
       clearedGate: null,
       signal,
       support,
+      columns: {
+        varying: columns.varying,
+        total: columns.varying + columns.constant,
+        share: columns.share,
+        gate: columns.gate,
+      },
       reasons,
     },
-    caveats: caveatsOf({ groups, labels, pooledLabels, both, leak }),
+    caveats: caveatsOf({ groups, labels, pooledLabels, both, diversity: columns }),
   }
 }
 
@@ -865,7 +946,19 @@ export const renderPilot = (report: PilotReport): string => {
     )
   }
   lines.push("")
-  lines.push("verdict: " + report.verdict.verdict + "  promote " + String(report.verdict.promote))
+  lines.push(
+    "verdict: " +
+      report.verdict.verdict +
+      "  promote " +
+      String(report.verdict.promote) +
+      "  columns " +
+      String(report.verdict.columns.varying) +
+      "/" +
+      String(report.verdict.columns.total) +
+      " vary (" +
+      report.verdict.columns.gate +
+      ")",
+  )
   for (const failure of report.verdict.signal.failures) lines.push("  miss: " + failure)
   for (const caveat of report.caveats) lines.push("  caveat: " + caveat)
   return lines.join("\n") + "\n"

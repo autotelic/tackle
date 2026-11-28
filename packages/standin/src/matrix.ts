@@ -1,5 +1,5 @@
 import { baseline, OBSERVED_PRIOR, type PriorStatement } from "./evaluate.ts"
-import { FEATURE_NAMES, featurise, featureSchemaHash } from "./features.ts"
+import { featurise, featureNamesOf, featureSchemaHash } from "./features.ts"
 import {
   diversity,
   diversityGate,
@@ -82,10 +82,20 @@ const round = (value: number): number => Math.round(value * 1e12) / 1e12
  * audit needs it; it never enters a row.
  */
 export const tableOf = (items: ReadonlyArray<MatrixItem>): Table => {
-  const rows = items.map((item) => featurise({ state: item.state }).values)
+  const rows = items.map((item) => featurise({ state: item.state }))
+  const featureNames = featureNamesOf(rows)
+  const columns = new Map(featureNames.map((name, column) => [name, column]))
+  const matrix = rows.map((row) => {
+    const values = new Array<number>(featureNames.length).fill(0)
+    row.names.forEach((name, at) => {
+      const column = columns.get(name)
+      if (column !== undefined) values[column] = row.values[at] ?? 0
+    })
+    return values
+  })
   return {
-    featureNames: FEATURE_NAMES,
-    rows,
+    featureNames,
+    rows: matrix,
     labels: items.map((item) => item.label),
   }
 }

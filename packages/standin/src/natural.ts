@@ -29,10 +29,10 @@ import { tableOf, type BalanceRow, type MatrixItem } from "./matrix.ts"
  * whole point of the adapter: the audit below says whether this state's structural
  * vocabulary can see anything at all.
  *
- * One consequence is worth stating before anyone reads the pilot's numbers: the labelled
- * state is the `groups` stage (`stage`, `earlier`, `panel`), and `featurise` reads the
- * `atoms` shape. Every column here is therefore constant, and the audit's diversity gate
- * fails. That is a measurement about the vocabulary, not about the question.
+ * The labelled state is the `groups` stage (`stage`, `earlier`, `panel`), while the
+ * synthetic corpus is the `single-path` atom shape. The featuriser is shape-generic for
+ * exactly that reason: it derives paths from whatever state it is handed, so the natural
+ * audit measures the question rather than reporting a vocabulary mismatch as a result.
  */
 
 /** The two labels the pre-registration counts. `already_named` is code-decidable. */

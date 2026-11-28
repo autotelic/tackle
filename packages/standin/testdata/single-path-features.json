@@ -2,10 +2,10 @@
   "kind": "standin/matrix",
   "corpus": "packages/joggle/testdata/single-path-corpus.jsonl",
   "corpusHash": "3a04271c51e9fba0",
-  "featureSchemaHash": "1d754c2d9620bc9c",
+  "featureSchemaHash": "006e1dbdd7bd9ef2",
   "shape": [
     120,
-    62
+    122
   ],
   "nan": 0,
   "balance": {
@@ -25,375 +25,735 @@
   },
   "purity": [
     {
-      "feature": "atoms.count",
+      "feature": "atoms.array.max",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "atoms.arrays.count",
       "purity": 0.666666666667,
       "values": 3,
       "leak": false
     },
     {
-      "feature": "atoms.helpers.count",
+      "feature": "atoms.depth.max",
       "purity": 0.666666666667,
-      "values": 4,
+      "values": 1,
       "leak": false
     },
     {
-      "feature": "atoms.helpers.max",
-      "purity": 0.666666666667,
-      "values": 4,
-      "leak": false
-    },
-    {
-      "feature": "atoms.refs.count",
+      "feature": "atoms.objects.count",
       "purity": 0.666666666667,
       "values": 8,
       "leak": false
     },
     {
-      "feature": "atoms.refs.max",
-      "purity": 0.666666666667,
-      "values": 4,
-      "leak": false
-    },
-    {
-      "feature": "site.count",
-      "purity": 0.666666666667,
-      "values": 3,
-      "leak": false
-    },
-    {
-      "feature": "site.chars.bucket",
-      "purity": 0.666666666667,
-      "values": 4,
-      "leak": false
-    },
-    {
-      "feature": "site.lines.bucket",
-      "purity": 0.666666666667,
-      "values": 5,
-      "leak": false
-    },
-    {
-      "feature": "site.depth.max",
-      "purity": 0.666666666667,
-      "values": 4,
-      "leak": false
-    },
-    {
-      "feature": "site.depth.mean",
-      "purity": 0.666666666667,
-      "values": 8,
-      "leak": false
-    },
-    {
-      "feature": "site.arity.max",
-      "purity": 0.666666666667,
-      "values": 2,
-      "leak": false
-    },
-    {
-      "feature": "site.arity.mean",
-      "purity": 0.666666666667,
-      "values": 4,
-      "leak": false
-    },
-    {
-      "feature": "site.arity.0",
-      "purity": 0.666666666667,
-      "values": 2,
-      "leak": false
-    },
-    {
-      "feature": "site.arity.1",
-      "purity": 0.666666666667,
-      "values": 11,
-      "leak": false
-    },
-    {
-      "feature": "site.arity.2",
-      "purity": 0.666666666667,
-      "values": 1,
-      "leak": false
-    },
-    {
-      "feature": "site.arity.3plus",
-      "purity": 0.666666666667,
-      "values": 1,
-      "leak": false
-    },
-    {
-      "feature": "site.calls",
-      "purity": 0.666666666667,
-      "values": 6,
-      "leak": false
-    },
-    {
-      "feature": "site.members",
-      "purity": 0.666666666667,
-      "values": 6,
-      "leak": false
-    },
-    {
-      "feature": "site.conditionals",
-      "purity": 0.666666666667,
-      "values": 1,
-      "leak": false
-    },
-    {
-      "feature": "site.loops",
-      "purity": 0.666666666667,
-      "values": 1,
-      "leak": false
-    },
-    {
-      "feature": "site.functions",
-      "purity": 0.666666666667,
-      "values": 1,
-      "leak": false
-    },
-    {
-      "feature": "site.identifiers",
-      "purity": 0.666666666667,
-      "values": 6,
-      "leak": false
-    },
-    {
-      "feature": "site.keywords",
-      "purity": 0.666666666667,
-      "values": 1,
-      "leak": false
-    },
-    {
-      "feature": "site.numbers",
-      "purity": 0.666666666667,
-      "values": 6,
-      "leak": false
-    },
-    {
-      "feature": "site.strings",
-      "purity": 0.666666666667,
-      "values": 8,
-      "leak": false
-    },
-    {
-      "feature": "site.templates",
-      "purity": 0.666666666667,
-      "values": 1,
-      "leak": false
-    },
-    {
-      "feature": "site.operators",
-      "purity": 0.666666666667,
-      "values": 11,
-      "leak": false
-    },
-    {
-      "feature": "site.ident.camel",
-      "purity": 0.666666666667,
-      "values": 5,
-      "leak": false
-    },
-    {
-      "feature": "site.ident.snake",
-      "purity": 0.666666666667,
-      "values": 1,
-      "leak": false
-    },
-    {
-      "feature": "site.ident.single",
-      "purity": 0.666666666667,
-      "values": 5,
-      "leak": false
-    },
-    {
-      "feature": "site.ident.pascal",
-      "purity": 0.666666666667,
-      "values": 4,
-      "leak": false
-    },
-    {
-      "feature": "site.ident.other",
-      "purity": 0.666666666667,
-      "values": 1,
-      "leak": false
-    },
-    {
-      "feature": "site.has.call",
-      "purity": 0.666666666667,
-      "values": 2,
-      "leak": false
-    },
-    {
-      "feature": "site.has.member",
-      "purity": 0.666666666667,
-      "values": 2,
-      "leak": false
-    },
-    {
-      "feature": "site.has.conditional",
-      "purity": 0.666666666667,
-      "values": 1,
-      "leak": false
-    },
-    {
-      "feature": "site.has.loop",
-      "purity": 0.666666666667,
-      "values": 1,
-      "leak": false
-    },
-    {
-      "feature": "helper.chars.bucket.max",
-      "purity": 0.666666666667,
-      "values": 3,
-      "leak": false
-    },
-    {
-      "feature": "helper.lines.bucket.max",
-      "purity": 0.666666666667,
-      "values": 3,
-      "leak": false
-    },
-    {
-      "feature": "helper.depth.max",
-      "purity": 0.666666666667,
-      "values": 4,
-      "leak": false
-    },
-    {
-      "feature": "helper.depth.mean",
-      "purity": 0.666666666667,
-      "values": 15,
-      "leak": false
-    },
-    {
-      "feature": "helper.arity.max",
-      "purity": 0.666666666667,
-      "values": 3,
-      "leak": false
-    },
-    {
-      "feature": "helper.arity.0",
-      "purity": 0.666666666667,
-      "values": 5,
-      "leak": false
-    },
-    {
-      "feature": "helper.arity.1",
-      "purity": 0.666666666667,
-      "values": 16,
-      "leak": false
-    },
-    {
-      "feature": "helper.arity.2",
-      "purity": 0.666666666667,
-      "values": 7,
-      "leak": false
-    },
-    {
-      "feature": "helper.arity.3plus",
-      "purity": 0.666666666667,
-      "values": 5,
-      "leak": false
-    },
-    {
-      "feature": "helper.calls",
-      "purity": 0.666666666667,
-      "values": 14,
-      "leak": false
-    },
-    {
-      "feature": "helper.members",
-      "purity": 0.666666666667,
-      "values": 10,
-      "leak": false
-    },
-    {
-      "feature": "helper.conditionals",
-      "purity": 0.666666666667,
-      "values": 5,
-      "leak": false
-    },
-    {
-      "feature": "helper.loops",
-      "purity": 0.666666666667,
-      "values": 5,
-      "leak": false
-    },
-    {
-      "feature": "helper.functions",
-      "purity": 0.666666666667,
-      "values": 6,
-      "leak": false
-    },
-    {
-      "feature": "helper.identifiers",
-      "purity": 0.666666666667,
-      "values": 20,
-      "leak": false
-    },
-    {
-      "feature": "helper.numbers",
-      "purity": 0.666666666667,
-      "values": 14,
-      "leak": false
-    },
-    {
-      "feature": "helper.strings",
-      "purity": 0.666666666667,
-      "values": 10,
-      "leak": false
-    },
-    {
-      "feature": "helper.ident.camel",
+      "feature": "atoms.scalars.count",
       "purity": 0.666666666667,
       "values": 9,
       "leak": false
     },
     {
-      "feature": "helper.ident.snake",
+      "feature": "atoms[].helpers.count",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].helpers.empty.count",
+      "purity": 0.666666666667,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].helpers[].body.chars.bucket.10",
+      "purity": 0.666666666667,
+      "values": 2,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].helpers[].body.chars.bucket.11",
       "purity": 0.666666666667,
       "values": 5,
       "leak": false
     },
     {
-      "feature": "helper.ident.single",
-      "purity": 0.666666666667,
-      "values": 15,
-      "leak": false
-    },
-    {
-      "feature": "helper.ident.pascal",
-      "purity": 0.666666666667,
-      "values": 7,
-      "leak": false
-    },
-    {
-      "feature": "helper.ident.other",
+      "feature": "atoms[].helpers[].body.chars.bucket.12",
       "purity": 0.666666666667,
       "values": 5,
       "leak": false
     },
     {
-      "feature": "helper.has.call",
+      "feature": "atoms[].helpers[].body.chars.bucket.13",
+      "purity": 0.666666666667,
+      "values": 5,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].helpers[].body.chars.bucket.14",
+      "purity": 0.666666666667,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].helpers[].body.lines.bucket.3",
+      "purity": 0.666666666667,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].helpers[].body.lines.bucket.4",
+      "purity": 0.666666666667,
+      "values": 5,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].helpers[].body.lines.bucket.5",
+      "purity": 0.666666666667,
+      "values": 5,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].helpers[].body.lines.bucket.6",
+      "purity": 0.666666666667,
+      "values": 5,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].helpers[].body.lines.bucket.7",
+      "purity": 0.666666666667,
+      "values": 5,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].helpers[].body.lines.bucket.8",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].helpers[].body.sep.plain",
+      "purity": 0.666666666667,
+      "values": 5,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].helpers[].body.sep.snake",
+      "purity": 0.666666666667,
+      "values": 5,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].helpers[].body.strings.count",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].helpers[].body.words.bucket.6",
+      "purity": 0.666666666667,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].helpers[].body.words.bucket.7",
+      "purity": 0.666666666667,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].helpers[].body.words.bucket.8",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].helpers[].body.words.bucket.9",
+      "purity": 0.666666666667,
+      "values": 5,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].helpers[].file.chars.bucket.6",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].helpers[].file.lines.bucket.1",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].helpers[].file.sep.plain",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].helpers[].file.strings.count",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].helpers[].file.words.bucket.3",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].helpers[].name.chars.bucket.5",
+      "purity": 0.666666666667,
+      "values": 2,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].helpers[].name.chars.bucket.6",
+      "purity": 0.666666666667,
+      "values": 5,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].helpers[].name.lines.bucket.1",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].helpers[].name.sep.camel",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].helpers[].name.strings.count",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].helpers[].name.words.bucket.1",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.file.chars.bucket.6",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.file.chars.bucket.7",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.file.lines.bucket.1",
+      "purity": 0.666666666667,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.file.sep.plain",
+      "purity": 0.666666666667,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.file.strings.count",
+      "purity": 0.666666666667,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.file.words.bucket.3",
+      "purity": 0.666666666667,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.refs.count",
+      "purity": 0.666666666667,
+      "values": 8,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.refs[].chars.bucket.3",
+      "purity": 0.666666666667,
+      "values": 6,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.refs[].chars.bucket.4",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.refs[].lines.bucket.1",
+      "purity": 0.666666666667,
+      "values": 8,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.refs[].sep.plain",
+      "purity": 0.666666666667,
+      "values": 8,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.refs[].strings.count",
+      "purity": 0.666666666667,
+      "values": 8,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.refs[].words.bucket.1",
+      "purity": 0.666666666667,
+      "values": 8,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.source.chars.bucket.10",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.source.chars.bucket.11",
+      "purity": 0.666666666667,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.source.chars.bucket.7",
+      "purity": 0.666666666667,
+      "values": 2,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.source.chars.bucket.8",
+      "purity": 0.666666666667,
+      "values": 2,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.source.chars.bucket.9",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.source.lines.bucket.1",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.source.lines.bucket.3",
+      "purity": 0.666666666667,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.source.lines.bucket.4",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.source.lines.bucket.5",
+      "purity": 0.666666666667,
+      "values": 2,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.source.lines.bucket.6",
+      "purity": 0.666666666667,
+      "values": 2,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.source.sep.plain",
+      "purity": 0.666666666667,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.source.strings.count",
+      "purity": 0.666666666667,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.source.words.bucket.1",
+      "purity": 0.666666666667,
+      "values": 2,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.source.words.bucket.2",
+      "purity": 0.666666666667,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.source.words.bucket.3",
+      "purity": 0.666666666667,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.source.words.bucket.4",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.source.words.bucket.5",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.source.words.bucket.6",
+      "purity": 0.666666666667,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.source.words.bucket.7",
+      "purity": 0.666666666667,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.unit.chars.bucket.5",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.unit.chars.bucket.6",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.unit.lines.bucket.1",
+      "purity": 0.666666666667,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.unit.sep.camel",
+      "purity": 0.666666666667,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.unit.strings.count",
+      "purity": 0.666666666667,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "atoms[].site.unit.words.bucket.1",
+      "purity": 0.666666666667,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "empty.arrays.count",
+      "purity": 0.666666666667,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "keys.atoms.count",
       "purity": 0.666666666667,
       "values": 1,
       "leak": false
     },
     {
-      "feature": "helper.has.member",
+      "feature": "keys.body.count",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "keys.duplicate.count",
+      "purity": 0.666666666667,
+      "values": 8,
+      "leak": false
+    },
+    {
+      "feature": "keys.file.count",
+      "purity": 0.666666666667,
+      "values": 6,
+      "leak": false
+    },
+    {
+      "feature": "keys.helpers.count",
+      "purity": 0.666666666667,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "keys.name.count",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "keys.refs.count",
+      "purity": 0.666666666667,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "keys.site.count",
+      "purity": 0.666666666667,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "keys.source.count",
+      "purity": 0.666666666667,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "keys.unit.count",
+      "purity": 0.666666666667,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "state.array.max",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "state.arrays.count",
+      "purity": 0.666666666667,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "state.depth.max",
+      "purity": 0.666666666667,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "state.objects.count",
+      "purity": 0.666666666667,
+      "values": 8,
+      "leak": false
+    },
+    {
+      "feature": "state.scalars.count",
+      "purity": 0.666666666667,
+      "values": 9,
+      "leak": false
+    },
+    {
+      "feature": "strings.chars.bucket.10",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "strings.chars.bucket.11",
+      "purity": 0.666666666667,
+      "values": 5,
+      "leak": false
+    },
+    {
+      "feature": "strings.chars.bucket.12",
+      "purity": 0.666666666667,
+      "values": 5,
+      "leak": false
+    },
+    {
+      "feature": "strings.chars.bucket.13",
+      "purity": 0.666666666667,
+      "values": 5,
+      "leak": false
+    },
+    {
+      "feature": "strings.chars.bucket.14",
+      "purity": 0.666666666667,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "strings.chars.bucket.3",
+      "purity": 0.666666666667,
+      "values": 6,
+      "leak": false
+    },
+    {
+      "feature": "strings.chars.bucket.4",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "strings.chars.bucket.5",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "strings.chars.bucket.6",
+      "purity": 0.666666666667,
+      "values": 11,
+      "leak": false
+    },
+    {
+      "feature": "strings.chars.bucket.7",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "strings.chars.bucket.8",
       "purity": 0.666666666667,
       "values": 2,
       "leak": false
     },
     {
-      "feature": "helper.has.conditional",
+      "feature": "strings.chars.bucket.9",
       "purity": 0.666666666667,
-      "values": 2,
+      "values": 4,
       "leak": false
     },
     {
-      "feature": "helper.has.loop",
+      "feature": "strings.count",
       "purity": 0.666666666667,
-      "values": 2,
+      "values": 9,
+      "leak": false
+    },
+    {
+      "feature": "strings.lines.bucket.1",
+      "purity": 0.666666666667,
+      "values": 16,
+      "leak": false
+    },
+    {
+      "feature": "strings.lines.bucket.3",
+      "purity": 0.666666666667,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "strings.lines.bucket.4",
+      "purity": 0.666666666667,
+      "values": 6,
+      "leak": false
+    },
+    {
+      "feature": "strings.lines.bucket.5",
+      "purity": 0.666666666667,
+      "values": 5,
+      "leak": false
+    },
+    {
+      "feature": "strings.lines.bucket.6",
+      "purity": 0.666666666667,
+      "values": 5,
+      "leak": false
+    },
+    {
+      "feature": "strings.lines.bucket.7",
+      "purity": 0.666666666667,
+      "values": 5,
+      "leak": false
+    },
+    {
+      "feature": "strings.lines.bucket.8",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "strings.sep.camel",
+      "purity": 0.666666666667,
+      "values": 6,
+      "leak": false
+    },
+    {
+      "feature": "strings.sep.plain",
+      "purity": 0.666666666667,
+      "values": 12,
+      "leak": false
+    },
+    {
+      "feature": "strings.sep.snake",
+      "purity": 0.666666666667,
+      "values": 5,
+      "leak": false
+    },
+    {
+      "feature": "strings.words.bucket.1",
+      "purity": 0.666666666667,
+      "values": 10,
+      "leak": false
+    },
+    {
+      "feature": "strings.words.bucket.2",
+      "purity": 0.666666666667,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "strings.words.bucket.3",
+      "purity": 0.666666666667,
+      "values": 7,
+      "leak": false
+    },
+    {
+      "feature": "strings.words.bucket.4",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "strings.words.bucket.5",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "strings.words.bucket.6",
+      "purity": 0.666666666667,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "strings.words.bucket.7",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "strings.words.bucket.8",
+      "purity": 0.666666666667,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "strings.words.bucket.9",
+      "purity": 0.666666666667,
+      "values": 5,
       "leak": false
     }
   ],
@@ -405,9 +765,9 @@
     "correct": 80
   },
   "diversity": {
-    "varying": 50,
-    "constant": 12,
-    "share": 0.806451612903,
+    "varying": 119,
+    "constant": 3,
+    "share": 0.975409836066,
     "gate": "pass"
   },
   "separability": {
@@ -415,273 +775,513 @@
     "groups": 40,
     "features": [
       {
-        "feature": "atoms.count",
+        "feature": "atoms.array.max",
         "balanced": 0.5
       },
       {
-        "feature": "atoms.helpers.count",
+        "feature": "atoms.arrays.count",
         "balanced": 0.5
       },
       {
-        "feature": "atoms.helpers.max",
+        "feature": "atoms.depth.max",
         "balanced": 0.5
       },
       {
-        "feature": "atoms.refs.count",
+        "feature": "atoms.objects.count",
         "balanced": 0.5
       },
       {
-        "feature": "atoms.refs.max",
+        "feature": "atoms.scalars.count",
         "balanced": 0.5
       },
       {
-        "feature": "helper.arity.0",
+        "feature": "atoms[].helpers.count",
         "balanced": 0.5
       },
       {
-        "feature": "helper.arity.1",
+        "feature": "atoms[].helpers.empty.count",
         "balanced": 0.5
       },
       {
-        "feature": "helper.arity.2",
+        "feature": "atoms[].helpers[].body.chars.bucket.10",
         "balanced": 0.5
       },
       {
-        "feature": "helper.arity.3plus",
+        "feature": "atoms[].helpers[].body.chars.bucket.11",
         "balanced": 0.5
       },
       {
-        "feature": "helper.arity.max",
+        "feature": "atoms[].helpers[].body.chars.bucket.12",
         "balanced": 0.5
       },
       {
-        "feature": "helper.calls",
+        "feature": "atoms[].helpers[].body.chars.bucket.13",
         "balanced": 0.5
       },
       {
-        "feature": "helper.chars.bucket.max",
+        "feature": "atoms[].helpers[].body.chars.bucket.14",
         "balanced": 0.5
       },
       {
-        "feature": "helper.conditionals",
+        "feature": "atoms[].helpers[].body.lines.bucket.3",
         "balanced": 0.5
       },
       {
-        "feature": "helper.depth.max",
+        "feature": "atoms[].helpers[].body.lines.bucket.4",
         "balanced": 0.5
       },
       {
-        "feature": "helper.depth.mean",
+        "feature": "atoms[].helpers[].body.lines.bucket.5",
         "balanced": 0.5
       },
       {
-        "feature": "helper.functions",
+        "feature": "atoms[].helpers[].body.lines.bucket.6",
         "balanced": 0.5
       },
       {
-        "feature": "helper.has.call",
+        "feature": "atoms[].helpers[].body.lines.bucket.7",
         "balanced": 0.5
       },
       {
-        "feature": "helper.has.conditional",
+        "feature": "atoms[].helpers[].body.lines.bucket.8",
         "balanced": 0.5
       },
       {
-        "feature": "helper.has.loop",
+        "feature": "atoms[].helpers[].body.sep.plain",
         "balanced": 0.5
       },
       {
-        "feature": "helper.has.member",
+        "feature": "atoms[].helpers[].body.sep.snake",
         "balanced": 0.5
       },
       {
-        "feature": "helper.ident.camel",
+        "feature": "atoms[].helpers[].body.strings.count",
         "balanced": 0.5
       },
       {
-        "feature": "helper.ident.other",
+        "feature": "atoms[].helpers[].body.words.bucket.6",
         "balanced": 0.5
       },
       {
-        "feature": "helper.ident.pascal",
+        "feature": "atoms[].helpers[].body.words.bucket.7",
         "balanced": 0.5
       },
       {
-        "feature": "helper.ident.single",
+        "feature": "atoms[].helpers[].body.words.bucket.8",
         "balanced": 0.5
       },
       {
-        "feature": "helper.ident.snake",
+        "feature": "atoms[].helpers[].body.words.bucket.9",
         "balanced": 0.5
       },
       {
-        "feature": "helper.identifiers",
+        "feature": "atoms[].helpers[].file.chars.bucket.6",
         "balanced": 0.5
       },
       {
-        "feature": "helper.lines.bucket.max",
+        "feature": "atoms[].helpers[].file.lines.bucket.1",
         "balanced": 0.5
       },
       {
-        "feature": "helper.loops",
+        "feature": "atoms[].helpers[].file.sep.plain",
         "balanced": 0.5
       },
       {
-        "feature": "helper.members",
+        "feature": "atoms[].helpers[].file.strings.count",
         "balanced": 0.5
       },
       {
-        "feature": "helper.numbers",
+        "feature": "atoms[].helpers[].file.words.bucket.3",
         "balanced": 0.5
       },
       {
-        "feature": "helper.strings",
+        "feature": "atoms[].helpers[].name.chars.bucket.5",
         "balanced": 0.5
       },
       {
-        "feature": "site.arity.0",
+        "feature": "atoms[].helpers[].name.chars.bucket.6",
         "balanced": 0.5
       },
       {
-        "feature": "site.arity.1",
+        "feature": "atoms[].helpers[].name.lines.bucket.1",
         "balanced": 0.5
       },
       {
-        "feature": "site.arity.2",
+        "feature": "atoms[].helpers[].name.sep.camel",
         "balanced": 0.5
       },
       {
-        "feature": "site.arity.3plus",
+        "feature": "atoms[].helpers[].name.strings.count",
         "balanced": 0.5
       },
       {
-        "feature": "site.arity.max",
+        "feature": "atoms[].helpers[].name.words.bucket.1",
         "balanced": 0.5
       },
       {
-        "feature": "site.arity.mean",
+        "feature": "atoms[].site.file.chars.bucket.6",
         "balanced": 0.5
       },
       {
-        "feature": "site.calls",
+        "feature": "atoms[].site.file.chars.bucket.7",
         "balanced": 0.5
       },
       {
-        "feature": "site.chars.bucket",
+        "feature": "atoms[].site.file.lines.bucket.1",
         "balanced": 0.5
       },
       {
-        "feature": "site.conditionals",
+        "feature": "atoms[].site.file.sep.plain",
         "balanced": 0.5
       },
       {
-        "feature": "site.count",
+        "feature": "atoms[].site.file.strings.count",
         "balanced": 0.5
       },
       {
-        "feature": "site.depth.max",
+        "feature": "atoms[].site.file.words.bucket.3",
         "balanced": 0.5
       },
       {
-        "feature": "site.depth.mean",
+        "feature": "atoms[].site.refs.count",
         "balanced": 0.5
       },
       {
-        "feature": "site.functions",
+        "feature": "atoms[].site.refs[].chars.bucket.3",
         "balanced": 0.5
       },
       {
-        "feature": "site.has.call",
+        "feature": "atoms[].site.refs[].chars.bucket.4",
         "balanced": 0.5
       },
       {
-        "feature": "site.has.conditional",
+        "feature": "atoms[].site.refs[].lines.bucket.1",
         "balanced": 0.5
       },
       {
-        "feature": "site.has.loop",
+        "feature": "atoms[].site.refs[].sep.plain",
         "balanced": 0.5
       },
       {
-        "feature": "site.has.member",
+        "feature": "atoms[].site.refs[].strings.count",
         "balanced": 0.5
       },
       {
-        "feature": "site.ident.camel",
+        "feature": "atoms[].site.refs[].words.bucket.1",
         "balanced": 0.5
       },
       {
-        "feature": "site.ident.other",
+        "feature": "atoms[].site.source.chars.bucket.10",
         "balanced": 0.5
       },
       {
-        "feature": "site.ident.pascal",
+        "feature": "atoms[].site.source.chars.bucket.11",
         "balanced": 0.5
       },
       {
-        "feature": "site.ident.single",
+        "feature": "atoms[].site.source.chars.bucket.7",
         "balanced": 0.5
       },
       {
-        "feature": "site.ident.snake",
+        "feature": "atoms[].site.source.chars.bucket.8",
         "balanced": 0.5
       },
       {
-        "feature": "site.identifiers",
+        "feature": "atoms[].site.source.chars.bucket.9",
         "balanced": 0.5
       },
       {
-        "feature": "site.keywords",
+        "feature": "atoms[].site.source.lines.bucket.1",
         "balanced": 0.5
       },
       {
-        "feature": "site.lines.bucket",
+        "feature": "atoms[].site.source.lines.bucket.3",
         "balanced": 0.5
       },
       {
-        "feature": "site.loops",
+        "feature": "atoms[].site.source.lines.bucket.4",
         "balanced": 0.5
       },
       {
-        "feature": "site.members",
+        "feature": "atoms[].site.source.lines.bucket.5",
         "balanced": 0.5
       },
       {
-        "feature": "site.numbers",
+        "feature": "atoms[].site.source.lines.bucket.6",
         "balanced": 0.5
       },
       {
-        "feature": "site.operators",
+        "feature": "atoms[].site.source.sep.plain",
         "balanced": 0.5
       },
       {
-        "feature": "site.strings",
+        "feature": "atoms[].site.source.strings.count",
         "balanced": 0.5
       },
       {
-        "feature": "site.templates",
+        "feature": "atoms[].site.source.words.bucket.1",
+        "balanced": 0.5
+      },
+      {
+        "feature": "atoms[].site.source.words.bucket.2",
+        "balanced": 0.5
+      },
+      {
+        "feature": "atoms[].site.source.words.bucket.3",
+        "balanced": 0.5
+      },
+      {
+        "feature": "atoms[].site.source.words.bucket.4",
+        "balanced": 0.5
+      },
+      {
+        "feature": "atoms[].site.source.words.bucket.5",
+        "balanced": 0.5
+      },
+      {
+        "feature": "atoms[].site.source.words.bucket.6",
+        "balanced": 0.5
+      },
+      {
+        "feature": "atoms[].site.source.words.bucket.7",
+        "balanced": 0.5
+      },
+      {
+        "feature": "atoms[].site.unit.chars.bucket.5",
+        "balanced": 0.5
+      },
+      {
+        "feature": "atoms[].site.unit.chars.bucket.6",
+        "balanced": 0.5
+      },
+      {
+        "feature": "atoms[].site.unit.lines.bucket.1",
+        "balanced": 0.5
+      },
+      {
+        "feature": "atoms[].site.unit.sep.camel",
+        "balanced": 0.5
+      },
+      {
+        "feature": "atoms[].site.unit.strings.count",
+        "balanced": 0.5
+      },
+      {
+        "feature": "atoms[].site.unit.words.bucket.1",
+        "balanced": 0.5
+      },
+      {
+        "feature": "empty.arrays.count",
+        "balanced": 0.5
+      },
+      {
+        "feature": "keys.atoms.count",
+        "balanced": 0.5
+      },
+      {
+        "feature": "keys.body.count",
+        "balanced": 0.5
+      },
+      {
+        "feature": "keys.duplicate.count",
+        "balanced": 0.5
+      },
+      {
+        "feature": "keys.file.count",
+        "balanced": 0.5
+      },
+      {
+        "feature": "keys.helpers.count",
+        "balanced": 0.5
+      },
+      {
+        "feature": "keys.name.count",
+        "balanced": 0.5
+      },
+      {
+        "feature": "keys.refs.count",
+        "balanced": 0.5
+      },
+      {
+        "feature": "keys.site.count",
+        "balanced": 0.5
+      },
+      {
+        "feature": "keys.source.count",
+        "balanced": 0.5
+      },
+      {
+        "feature": "keys.unit.count",
+        "balanced": 0.5
+      },
+      {
+        "feature": "state.array.max",
+        "balanced": 0.5
+      },
+      {
+        "feature": "state.arrays.count",
+        "balanced": 0.5
+      },
+      {
+        "feature": "state.depth.max",
+        "balanced": 0.5
+      },
+      {
+        "feature": "state.objects.count",
+        "balanced": 0.5
+      },
+      {
+        "feature": "state.scalars.count",
+        "balanced": 0.5
+      },
+      {
+        "feature": "strings.chars.bucket.10",
+        "balanced": 0.5
+      },
+      {
+        "feature": "strings.chars.bucket.11",
+        "balanced": 0.5
+      },
+      {
+        "feature": "strings.chars.bucket.12",
+        "balanced": 0.5
+      },
+      {
+        "feature": "strings.chars.bucket.13",
+        "balanced": 0.5
+      },
+      {
+        "feature": "strings.chars.bucket.14",
+        "balanced": 0.5
+      },
+      {
+        "feature": "strings.chars.bucket.3",
+        "balanced": 0.5
+      },
+      {
+        "feature": "strings.chars.bucket.4",
+        "balanced": 0.5
+      },
+      {
+        "feature": "strings.chars.bucket.5",
+        "balanced": 0.5
+      },
+      {
+        "feature": "strings.chars.bucket.6",
+        "balanced": 0.5
+      },
+      {
+        "feature": "strings.chars.bucket.7",
+        "balanced": 0.5
+      },
+      {
+        "feature": "strings.chars.bucket.8",
+        "balanced": 0.5
+      },
+      {
+        "feature": "strings.chars.bucket.9",
+        "balanced": 0.5
+      },
+      {
+        "feature": "strings.count",
+        "balanced": 0.5
+      },
+      {
+        "feature": "strings.lines.bucket.1",
+        "balanced": 0.5
+      },
+      {
+        "feature": "strings.lines.bucket.3",
+        "balanced": 0.5
+      },
+      {
+        "feature": "strings.lines.bucket.4",
+        "balanced": 0.5
+      },
+      {
+        "feature": "strings.lines.bucket.5",
+        "balanced": 0.5
+      },
+      {
+        "feature": "strings.lines.bucket.6",
+        "balanced": 0.5
+      },
+      {
+        "feature": "strings.lines.bucket.7",
+        "balanced": 0.5
+      },
+      {
+        "feature": "strings.lines.bucket.8",
+        "balanced": 0.5
+      },
+      {
+        "feature": "strings.sep.camel",
+        "balanced": 0.5
+      },
+      {
+        "feature": "strings.sep.plain",
+        "balanced": 0.5
+      },
+      {
+        "feature": "strings.sep.snake",
+        "balanced": 0.5
+      },
+      {
+        "feature": "strings.words.bucket.1",
+        "balanced": 0.5
+      },
+      {
+        "feature": "strings.words.bucket.2",
+        "balanced": 0.5
+      },
+      {
+        "feature": "strings.words.bucket.3",
+        "balanced": 0.5
+      },
+      {
+        "feature": "strings.words.bucket.4",
+        "balanced": 0.5
+      },
+      {
+        "feature": "strings.words.bucket.5",
+        "balanced": 0.5
+      },
+      {
+        "feature": "strings.words.bucket.6",
+        "balanced": 0.5
+      },
+      {
+        "feature": "strings.words.bucket.7",
+        "balanced": 0.5
+      },
+      {
+        "feature": "strings.words.bucket.8",
+        "balanced": 0.5
+      },
+      {
+        "feature": "strings.words.bucket.9",
         "balanced": 0.5
       }
     ],
     "top": [
       {
-        "feature": "atoms.count",
+        "feature": "atoms.array.max",
         "balanced": 0.5
       },
       {
-        "feature": "atoms.helpers.count",
+        "feature": "atoms.arrays.count",
         "balanced": 0.5
       },
       {
-        "feature": "atoms.helpers.max",
+        "feature": "atoms.depth.max",
         "balanced": 0.5
       },
       {
-        "feature": "atoms.refs.count",
+        "feature": "atoms.objects.count",
         "balanced": 0.5
       },
       {
-        "feature": "atoms.refs.max",
+        "feature": "atoms.scalars.count",
         "balanced": 0.5
       }
     ],

@@ -265,32 +265,24 @@ export const diversity = (table: Table): ReadonlyArray<DiversityRow> => {
   })
 }
 
-const familyOf = (feature: string): string => {
-  const dot = feature.indexOf(".")
-  return dot === -1 ? feature : feature.slice(0, dot)
-}
-
 /**
- * The diversity gate: enough columns vary, and every feature family varies somewhere.
+ * The diversity gate: enough columns vary.
  *
- * The second clause is the one that catches a corpus which is varied overall because a
- * single family was, while `atoms`, `site` or `helper` was emitted as a constant.
+ * The floor is the whole gate. The first version also required every feature family to
+ * vary, which made sense for a fixed vocabulary (`atoms`, `site`, `helper`) but is a
+ * category error for a path-derived one: `stage` is one scalar key on every row, so a
+ * perfectly varied corpus still has a constant `stage` family. Requiring it to vary
+ * would refuse the natural corpus for a property of the schema, not of the data.
  */
 export const diversityGate = (rows: ReadonlyArray<DiversityRow>): DiversityReport => {
   const varying = rows.filter((row) => !row.constant).length
   const constant = rows.length - varying
   const share = rows.length === 0 ? 0 : round(varying / rows.length)
-  const families = new Map<string, boolean>()
-  for (const row of rows) {
-    const family = familyOf(row.feature)
-    families.set(family, (families.get(family) ?? false) || !row.constant)
-  }
-  const everyFamilyVaries = families.size > 0 && [...families.values()].every((varies) => varies)
   return {
     varying,
     constant,
     share,
-    gate: share >= DIVERSITY_FLOOR && everyFamilyVaries ? "pass" : "fail",
+    gate: share >= DIVERSITY_FLOOR ? "pass" : "fail",
   }
 }
 

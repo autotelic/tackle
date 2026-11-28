@@ -1,0 +1,1519 @@
+{
+  "kind": "standin/pilot",
+  "rule": "joggle/reversal",
+  "class": "groups",
+  "corpus": {
+    "path": "docs/standin/labelled/reversal-groups/2/labelled.jsonl",
+    "corpusHash": "3c3709acaef2f29b",
+    "rows": 199,
+    "labelable": 178,
+    "excluded": [
+      {
+        "label": "already_named",
+        "support": 21
+      }
+    ]
+  },
+  "majorityLabel": "one_thing",
+  "minorityLabel": "unrelated",
+  "training": {
+    "fold": "leave-one-repository-out",
+    "standardisation": "training folds",
+    "epochs": 500,
+    "learningRate": 0.5,
+    "l2": 0.01
+  },
+  "leak": {
+    "kind": "standin/natural-audit",
+    "corpusHash": "3c3709acaef2f29b",
+    "featureSchemaHash": "bd139334776050b9",
+    "shape": [
+      178,
+      173
+    ],
+    "rows": 199,
+    "labelable": 178,
+    "excluded": [
+      {
+        "label": "already_named",
+        "support": 21
+      }
+    ],
+    "balance": {
+      "support": 178,
+      "labels": [
+        {
+          "label": "one_thing",
+          "support": 120,
+          "share": 0.674157303371
+        },
+        {
+          "label": "unrelated",
+          "support": 58,
+          "share": 0.325842696629
+        }
+      ]
+    },
+    "nan": 0,
+    "purity": [
+      {
+        "feature": "earlier.array.max",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "earlier.arrays.count",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "earlier.count",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "earlier.depth.max",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "earlier.objects.count",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "earlier.scalars.count",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "earlier[].outcome.chars.bucket.3",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "earlier[].outcome.chars.bucket.6",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "earlier[].outcome.lines.bucket.1",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "earlier[].outcome.sep.plain",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "earlier[].outcome.sep.snake",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "earlier[].outcome.strings.count",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "earlier[].outcome.words.bucket.1",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "earlier[].outcome.words.bucket.2",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "earlier[].stage.chars.bucket.4",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "earlier[].stage.chars.bucket.5",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "earlier[].stage.lines.bucket.1",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "earlier[].stage.sep.plain",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "earlier[].stage.strings.count",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "earlier[].stage.words.bucket.1",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "keys.declarations.count",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "keys.duplicate.count",
+        "purity": 0.691011235955,
+        "values": 9,
+        "leak": false
+      },
+      {
+        "feature": "keys.earlier.count",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "keys.field.count",
+        "purity": 0.691011235955,
+        "values": 9,
+        "leak": false
+      },
+      {
+        "feature": "keys.fields.count",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "keys.fieldTypes.count",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "keys.occurrences.count",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "keys.outcome.count",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "keys.panel.count",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "keys.stage.count",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "keys.types.count",
+        "purity": 0.691011235955,
+        "values": 9,
+        "leak": false
+      },
+      {
+        "feature": "numbers.bucket.10",
+        "purity": 0.679775280899,
+        "values": 2,
+        "leak": false
+      },
+      {
+        "feature": "numbers.bucket.5",
+        "purity": 0.674157303371,
+        "values": 2,
+        "leak": false
+      },
+      {
+        "feature": "numbers.bucket.6",
+        "purity": 0.674157303371,
+        "values": 2,
+        "leak": false
+      },
+      {
+        "feature": "numbers.bucket.7",
+        "purity": 0.674157303371,
+        "values": 2,
+        "leak": false
+      },
+      {
+        "feature": "numbers.count",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "numbers.max.bucket",
+        "purity": 0.679775280899,
+        "values": 4,
+        "leak": false
+      },
+      {
+        "feature": "numbers.min.bucket",
+        "purity": 0.679775280899,
+        "values": 4,
+        "leak": false
+      },
+      {
+        "feature": "panel.array.max",
+        "purity": 0.679775280899,
+        "values": 6,
+        "leak": false
+      },
+      {
+        "feature": "panel.arrays.count",
+        "purity": 0.691011235955,
+        "values": 9,
+        "leak": false
+      },
+      {
+        "feature": "panel.declarations.count",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "panel.declarations[].chars.bucket.2",
+        "purity": 0.674157303371,
+        "values": 2,
+        "leak": false
+      },
+      {
+        "feature": "panel.declarations[].chars.bucket.3",
+        "purity": 0.674157303371,
+        "values": 6,
+        "leak": false
+      },
+      {
+        "feature": "panel.declarations[].chars.bucket.4",
+        "purity": 0.685393258427,
+        "values": 7,
+        "leak": false
+      },
+      {
+        "feature": "panel.declarations[].chars.bucket.5",
+        "purity": 0.674157303371,
+        "values": 7,
+        "leak": false
+      },
+      {
+        "feature": "panel.declarations[].chars.bucket.6",
+        "purity": 0.719101123596,
+        "values": 7,
+        "leak": false
+      },
+      {
+        "feature": "panel.declarations[].chars.bucket.7",
+        "purity": 0.674157303371,
+        "values": 7,
+        "leak": false
+      },
+      {
+        "feature": "panel.declarations[].chars.bucket.8",
+        "purity": 0.713483146067,
+        "values": 4,
+        "leak": false
+      },
+      {
+        "feature": "panel.declarations[].chars.bucket.9",
+        "purity": 0.685393258427,
+        "values": 7,
+        "leak": false
+      },
+      {
+        "feature": "panel.declarations[].lines.bucket.1",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "panel.declarations[].sep.camel",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "panel.declarations[].strings.count",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "panel.declarations[].words.bucket.1",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "panel.depth.max",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "panel.fields.count",
+        "purity": 0.691011235955,
+        "values": 9,
+        "leak": false
+      },
+      {
+        "feature": "panel.fields[].chars.bucket.1",
+        "purity": 0.674157303371,
+        "values": 2,
+        "leak": false
+      },
+      {
+        "feature": "panel.fields[].chars.bucket.2",
+        "purity": 0.674157303371,
+        "values": 2,
+        "leak": false
+      },
+      {
+        "feature": "panel.fields[].chars.bucket.3",
+        "purity": 0.674157303371,
+        "values": 5,
+        "leak": false
+      },
+      {
+        "feature": "panel.fields[].chars.bucket.4",
+        "purity": 0.674157303371,
+        "values": 5,
+        "leak": false
+      },
+      {
+        "feature": "panel.fields[].chars.bucket.5",
+        "purity": 0.674157303371,
+        "values": 6,
+        "leak": false
+      },
+      {
+        "feature": "panel.fields[].chars.bucket.6",
+        "purity": 0.685393258427,
+        "values": 7,
+        "leak": false
+      },
+      {
+        "feature": "panel.fields[].chars.bucket.7",
+        "purity": 0.674157303371,
+        "values": 4,
+        "leak": false
+      },
+      {
+        "feature": "panel.fields[].chars.bucket.8",
+        "purity": 0.674157303371,
+        "values": 2,
+        "leak": false
+      },
+      {
+        "feature": "panel.fields[].lines.bucket.1",
+        "purity": 0.691011235955,
+        "values": 9,
+        "leak": false
+      },
+      {
+        "feature": "panel.fields[].sep.camel",
+        "purity": 0.691011235955,
+        "values": 7,
+        "leak": false
+      },
+      {
+        "feature": "panel.fields[].sep.plain",
+        "purity": 0.674157303371,
+        "values": 8,
+        "leak": false
+      },
+      {
+        "feature": "panel.fields[].sep.snake",
+        "purity": 0.674157303371,
+        "values": 10,
+        "leak": false
+      },
+      {
+        "feature": "panel.fields[].strings.count",
+        "purity": 0.691011235955,
+        "values": 9,
+        "leak": false
+      },
+      {
+        "feature": "panel.fields[].words.bucket.1",
+        "purity": 0.691011235955,
+        "values": 9,
+        "leak": false
+      },
+      {
+        "feature": "panel.fields[].words.bucket.2",
+        "purity": 0.674157303371,
+        "values": 9,
+        "leak": false
+      },
+      {
+        "feature": "panel.fields[].words.bucket.3",
+        "purity": 0.674157303371,
+        "values": 5,
+        "leak": false
+      },
+      {
+        "feature": "panel.fields[].words.bucket.4",
+        "purity": 0.674157303371,
+        "values": 4,
+        "leak": false
+      },
+      {
+        "feature": "panel.fields[].words.bucket.5",
+        "purity": 0.674157303371,
+        "values": 2,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes.count",
+        "purity": 0.691011235955,
+        "values": 9,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].field.chars.bucket.1",
+        "purity": 0.674157303371,
+        "values": 2,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].field.chars.bucket.2",
+        "purity": 0.674157303371,
+        "values": 2,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].field.chars.bucket.3",
+        "purity": 0.674157303371,
+        "values": 5,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].field.chars.bucket.4",
+        "purity": 0.674157303371,
+        "values": 5,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].field.chars.bucket.5",
+        "purity": 0.674157303371,
+        "values": 6,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].field.chars.bucket.6",
+        "purity": 0.685393258427,
+        "values": 7,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].field.chars.bucket.7",
+        "purity": 0.674157303371,
+        "values": 4,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].field.chars.bucket.8",
+        "purity": 0.674157303371,
+        "values": 2,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].field.lines.bucket.1",
+        "purity": 0.691011235955,
+        "values": 9,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].field.sep.camel",
+        "purity": 0.691011235955,
+        "values": 7,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].field.sep.plain",
+        "purity": 0.674157303371,
+        "values": 8,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].field.sep.snake",
+        "purity": 0.674157303371,
+        "values": 10,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].field.strings.count",
+        "purity": 0.691011235955,
+        "values": 9,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].field.words.bucket.1",
+        "purity": 0.691011235955,
+        "values": 9,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].field.words.bucket.2",
+        "purity": 0.674157303371,
+        "values": 9,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].field.words.bucket.3",
+        "purity": 0.674157303371,
+        "values": 5,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].field.words.bucket.4",
+        "purity": 0.674157303371,
+        "values": 4,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].field.words.bucket.5",
+        "purity": 0.674157303371,
+        "values": 2,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].types.count",
+        "purity": 0.691011235955,
+        "values": 19,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].types[].chars.bucket.10",
+        "purity": 0.674157303371,
+        "values": 5,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].types[].chars.bucket.11",
+        "purity": 0.674157303371,
+        "values": 3,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].types[].chars.bucket.12",
+        "purity": 0.707865168539,
+        "values": 4,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].types[].chars.bucket.13",
+        "purity": 0.713483146067,
+        "values": 2,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].types[].chars.bucket.15",
+        "purity": 0.679775280899,
+        "values": 2,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].types[].chars.bucket.2",
+        "purity": 0.674157303371,
+        "values": 3,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].types[].chars.bucket.3",
+        "purity": 0.696629213483,
+        "values": 4,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].types[].chars.bucket.4",
+        "purity": 0.702247191011,
+        "values": 9,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].types[].chars.bucket.5",
+        "purity": 0.674157303371,
+        "values": 6,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].types[].chars.bucket.6",
+        "purity": 0.674157303371,
+        "values": 8,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].types[].chars.bucket.7",
+        "purity": 0.679775280899,
+        "values": 8,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].types[].chars.bucket.8",
+        "purity": 0.679775280899,
+        "values": 9,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].types[].chars.bucket.9",
+        "purity": 0.696629213483,
+        "values": 7,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].types[].lines.bucket.1",
+        "purity": 0.691011235955,
+        "values": 19,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].types[].sep.camel",
+        "purity": 0.679775280899,
+        "values": 7,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].types[].sep.plain",
+        "purity": 0.696629213483,
+        "values": 16,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].types[].sep.snake",
+        "purity": 0.702247191011,
+        "values": 9,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].types[].strings.count",
+        "purity": 0.691011235955,
+        "values": 19,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].types[].words.bucket.1",
+        "purity": 0.691011235955,
+        "values": 12,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].types[].words.bucket.2",
+        "purity": 0.679775280899,
+        "values": 9,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].types[].words.bucket.3",
+        "purity": 0.674157303371,
+        "values": 7,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].types[].words.bucket.4",
+        "purity": 0.674157303371,
+        "values": 6,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].types[].words.bucket.5",
+        "purity": 0.679775280899,
+        "values": 5,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].types[].words.bucket.6",
+        "purity": 0.713483146067,
+        "values": 6,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].types[].words.bucket.7",
+        "purity": 0.679775280899,
+        "values": 4,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].types[].words.bucket.8",
+        "purity": 0.707865168539,
+        "values": 2,
+        "leak": false
+      },
+      {
+        "feature": "panel.fieldTypes[].types[].words.bucket.9",
+        "purity": 0.691011235955,
+        "values": 2,
+        "leak": false
+      },
+      {
+        "feature": "panel.objects.count",
+        "purity": 0.691011235955,
+        "values": 9,
+        "leak": false
+      },
+      {
+        "feature": "panel.occurrences.number.bucket.10",
+        "purity": 0.679775280899,
+        "values": 2,
+        "leak": false
+      },
+      {
+        "feature": "panel.occurrences.number.bucket.5",
+        "purity": 0.674157303371,
+        "values": 2,
+        "leak": false
+      },
+      {
+        "feature": "panel.occurrences.number.bucket.6",
+        "purity": 0.674157303371,
+        "values": 2,
+        "leak": false
+      },
+      {
+        "feature": "panel.occurrences.number.bucket.7",
+        "purity": 0.674157303371,
+        "values": 2,
+        "leak": false
+      },
+      {
+        "feature": "panel.occurrences.number.max.bucket",
+        "purity": 0.679775280899,
+        "values": 4,
+        "leak": false
+      },
+      {
+        "feature": "panel.occurrences.number.min.bucket",
+        "purity": 0.679775280899,
+        "values": 4,
+        "leak": false
+      },
+      {
+        "feature": "panel.occurrences.numbers.count",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "panel.occurrences.scalars.count",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "panel.scalars.count",
+        "purity": 0.691011235955,
+        "values": 24,
+        "leak": false
+      },
+      {
+        "feature": "stage.array.max",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "stage.arrays.count",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "stage.chars.bucket.4",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "stage.depth.max",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "stage.lines.bucket.1",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "stage.objects.count",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "stage.scalars.count",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "stage.sep.plain",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "stage.strings.count",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "stage.words.bucket.1",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "state.array.max",
+        "purity": 0.679775280899,
+        "values": 6,
+        "leak": false
+      },
+      {
+        "feature": "state.arrays.count",
+        "purity": 0.691011235955,
+        "values": 9,
+        "leak": false
+      },
+      {
+        "feature": "state.depth.max",
+        "purity": 0.674157303371,
+        "values": 1,
+        "leak": false
+      },
+      {
+        "feature": "state.objects.count",
+        "purity": 0.691011235955,
+        "values": 9,
+        "leak": false
+      },
+      {
+        "feature": "state.scalars.count",
+        "purity": 0.691011235955,
+        "values": 24,
+        "leak": false
+      },
+      {
+        "feature": "strings.chars.bucket.1",
+        "purity": 0.674157303371,
+        "values": 2,
+        "leak": false
+      },
+      {
+        "feature": "strings.chars.bucket.10",
+        "purity": 0.674157303371,
+        "values": 5,
+        "leak": false
+      },
+      {
+        "feature": "strings.chars.bucket.11",
+        "purity": 0.674157303371,
+        "values": 3,
+        "leak": false
+      },
+      {
+        "feature": "strings.chars.bucket.12",
+        "purity": 0.707865168539,
+        "values": 4,
+        "leak": false
+      },
+      {
+        "feature": "strings.chars.bucket.13",
+        "purity": 0.713483146067,
+        "values": 2,
+        "leak": false
+      },
+      {
+        "feature": "strings.chars.bucket.15",
+        "purity": 0.679775280899,
+        "values": 2,
+        "leak": false
+      },
+      {
+        "feature": "strings.chars.bucket.2",
+        "purity": 0.674157303371,
+        "values": 4,
+        "leak": false
+      },
+      {
+        "feature": "strings.chars.bucket.3",
+        "purity": 0.679775280899,
+        "values": 10,
+        "leak": false
+      },
+      {
+        "feature": "strings.chars.bucket.4",
+        "purity": 0.674157303371,
+        "values": 13,
+        "leak": false
+      },
+      {
+        "feature": "strings.chars.bucket.5",
+        "purity": 0.679775280899,
+        "values": 13,
+        "leak": false
+      },
+      {
+        "feature": "strings.chars.bucket.6",
+        "purity": 0.685393258427,
+        "values": 18,
+        "leak": false
+      },
+      {
+        "feature": "strings.chars.bucket.7",
+        "purity": 0.674157303371,
+        "values": 12,
+        "leak": false
+      },
+      {
+        "feature": "strings.chars.bucket.8",
+        "purity": 0.707865168539,
+        "values": 9,
+        "leak": false
+      },
+      {
+        "feature": "strings.chars.bucket.9",
+        "purity": 0.691011235955,
+        "values": 9,
+        "leak": false
+      },
+      {
+        "feature": "strings.count",
+        "purity": 0.691011235955,
+        "values": 24,
+        "leak": false
+      },
+      {
+        "feature": "strings.lines.bucket.1",
+        "purity": 0.691011235955,
+        "values": 24,
+        "leak": false
+      },
+      {
+        "feature": "strings.sep.camel",
+        "purity": 0.685393258427,
+        "values": 12,
+        "leak": false
+      },
+      {
+        "feature": "strings.sep.plain",
+        "purity": 0.691011235955,
+        "values": 22,
+        "leak": false
+      },
+      {
+        "feature": "strings.sep.snake",
+        "purity": 0.702247191011,
+        "values": 16,
+        "leak": false
+      },
+      {
+        "feature": "strings.words.bucket.1",
+        "purity": 0.747191011236,
+        "values": 24,
+        "leak": false
+      },
+      {
+        "feature": "strings.words.bucket.2",
+        "purity": 0.713483146067,
+        "values": 19,
+        "leak": false
+      },
+      {
+        "feature": "strings.words.bucket.3",
+        "purity": 0.674157303371,
+        "values": 9,
+        "leak": false
+      },
+      {
+        "feature": "strings.words.bucket.4",
+        "purity": 0.679775280899,
+        "values": 7,
+        "leak": false
+      },
+      {
+        "feature": "strings.words.bucket.5",
+        "purity": 0.679775280899,
+        "values": 5,
+        "leak": false
+      },
+      {
+        "feature": "strings.words.bucket.6",
+        "purity": 0.713483146067,
+        "values": 6,
+        "leak": false
+      },
+      {
+        "feature": "strings.words.bucket.7",
+        "purity": 0.679775280899,
+        "values": 4,
+        "leak": false
+      },
+      {
+        "feature": "strings.words.bucket.8",
+        "purity": 0.707865168539,
+        "values": 2,
+        "leak": false
+      },
+      {
+        "feature": "strings.words.bucket.9",
+        "purity": 0.691011235955,
+        "values": 2,
+        "leak": false
+      }
+    ],
+    "leaks": 0,
+    "forbidden": [],
+    "recoverability": {
+      "feature": "panel.fieldTypes[].types[].chars.bucket.13",
+      "threshold": 0.5,
+      "accuracy": 0.713483146067,
+      "balanced": 0.560344827586,
+      "correct": 127
+    },
+    "diversity": {
+      "varying": 125,
+      "constant": 48,
+      "share": 0.722543352601,
+      "gate": "pass"
+    }
+  },
+  "folds": [
+    {
+      "repo": "drizzle-orm",
+      "support": 5,
+      "labels": [
+        {
+          "label": "one_thing",
+          "support": 3
+        },
+        {
+          "label": "unrelated",
+          "support": 2
+        }
+      ],
+      "status": "scored",
+      "reason": null,
+      "arms": {
+        "prior": {
+          "support": 5,
+          "answered": 5,
+          "coverage": 1,
+          "accuracy": 0.6,
+          "macroRecall": 0.5,
+          "minoritySupport": 2,
+          "minorityRecall": 0
+        },
+        "stump": {
+          "support": 5,
+          "answered": 5,
+          "coverage": 1,
+          "accuracy": 0.6,
+          "macroRecall": 0.5,
+          "minoritySupport": 2,
+          "minorityRecall": 0
+        },
+        "linear": {
+          "support": 5,
+          "answered": 5,
+          "coverage": 1,
+          "accuracy": 0.2,
+          "macroRecall": 0.166666666667,
+          "minoritySupport": 2,
+          "minorityRecall": 0
+        }
+      }
+    },
+    {
+      "repo": "mikro-orm",
+      "support": 8,
+      "labels": [
+        {
+          "label": "unrelated",
+          "support": 8
+        }
+      ],
+      "status": "insufficient_data",
+      "reason": "repo mikro-orm is missing label(s) one_thing",
+      "arms": {
+        "prior": {
+          "support": 8,
+          "answered": 8,
+          "coverage": 1,
+          "accuracy": 0,
+          "macroRecall": 0,
+          "minoritySupport": 8,
+          "minorityRecall": 0
+        },
+        "stump": {
+          "support": 8,
+          "answered": 8,
+          "coverage": 1,
+          "accuracy": 0,
+          "macroRecall": 0,
+          "minoritySupport": 8,
+          "minorityRecall": 0
+        },
+        "linear": {
+          "support": 8,
+          "answered": 8,
+          "coverage": 1,
+          "accuracy": 0.5,
+          "macroRecall": 0.5,
+          "minoritySupport": 8,
+          "minorityRecall": 0.5
+        }
+      }
+    },
+    {
+      "repo": "shakti-v2",
+      "support": 135,
+      "labels": [
+        {
+          "label": "one_thing",
+          "support": 92
+        },
+        {
+          "label": "unrelated",
+          "support": 43
+        }
+      ],
+      "status": "scored",
+      "reason": null,
+      "arms": {
+        "prior": {
+          "support": 135,
+          "answered": 135,
+          "coverage": 1,
+          "accuracy": 0.681481481481,
+          "macroRecall": 0.5,
+          "minoritySupport": 43,
+          "minorityRecall": 0
+        },
+        "stump": {
+          "support": 135,
+          "answered": 135,
+          "coverage": 1,
+          "accuracy": 0.674074074074,
+          "macroRecall": 0.537917087968,
+          "minoritySupport": 43,
+          "minorityRecall": 0.162790697674
+        },
+        "linear": {
+          "support": 135,
+          "answered": 135,
+          "coverage": 1,
+          "accuracy": 0.533333333333,
+          "macroRecall": 0.564711830131,
+          "minoritySupport": 43,
+          "minorityRecall": 0.651162790698
+        }
+      }
+    },
+    {
+      "repo": "tackle",
+      "support": 19,
+      "labels": [
+        {
+          "label": "one_thing",
+          "support": 19
+        }
+      ],
+      "status": "insufficient_data",
+      "reason": "repo tackle is missing label(s) unrelated",
+      "arms": {
+        "prior": {
+          "support": 19,
+          "answered": 19,
+          "coverage": 1,
+          "accuracy": 1,
+          "macroRecall": 1,
+          "minoritySupport": 0,
+          "minorityRecall": null
+        },
+        "stump": {
+          "support": 19,
+          "answered": 19,
+          "coverage": 1,
+          "accuracy": 0,
+          "macroRecall": 0,
+          "minoritySupport": 0,
+          "minorityRecall": null
+        },
+        "linear": {
+          "support": 19,
+          "answered": 19,
+          "coverage": 1,
+          "accuracy": 0.263157894737,
+          "macroRecall": 0.263157894737,
+          "minoritySupport": 0,
+          "minorityRecall": null
+        }
+      }
+    },
+    {
+      "repo": "trpc",
+      "support": 2,
+      "labels": [
+        {
+          "label": "one_thing",
+          "support": 1
+        },
+        {
+          "label": "unrelated",
+          "support": 1
+        }
+      ],
+      "status": "scored",
+      "reason": null,
+      "arms": {
+        "prior": {
+          "support": 2,
+          "answered": 2,
+          "coverage": 1,
+          "accuracy": 0.5,
+          "macroRecall": 0.5,
+          "minoritySupport": 1,
+          "minorityRecall": 0
+        },
+        "stump": {
+          "support": 2,
+          "answered": 2,
+          "coverage": 1,
+          "accuracy": 1,
+          "macroRecall": 1,
+          "minoritySupport": 1,
+          "minorityRecall": 1
+        },
+        "linear": {
+          "support": 2,
+          "answered": 2,
+          "coverage": 1,
+          "accuracy": 0.5,
+          "macroRecall": 0.5,
+          "minoritySupport": 1,
+          "minorityRecall": 1
+        }
+      }
+    },
+    {
+      "repo": "typeorm",
+      "support": 6,
+      "labels": [
+        {
+          "label": "one_thing",
+          "support": 3
+        },
+        {
+          "label": "unrelated",
+          "support": 3
+        }
+      ],
+      "status": "scored",
+      "reason": null,
+      "arms": {
+        "prior": {
+          "support": 6,
+          "answered": 6,
+          "coverage": 1,
+          "accuracy": 0.5,
+          "macroRecall": 0.5,
+          "minoritySupport": 3,
+          "minorityRecall": 0
+        },
+        "stump": {
+          "support": 6,
+          "answered": 6,
+          "coverage": 1,
+          "accuracy": 0.5,
+          "macroRecall": 0.5,
+          "minoritySupport": 3,
+          "minorityRecall": 0
+        },
+        "linear": {
+          "support": 6,
+          "answered": 6,
+          "coverage": 1,
+          "accuracy": 0.666666666667,
+          "macroRecall": 0.666666666667,
+          "minoritySupport": 3,
+          "minorityRecall": 0.333333333333
+        }
+      }
+    },
+    {
+      "repo": "zod",
+      "support": 3,
+      "labels": [
+        {
+          "label": "one_thing",
+          "support": 2
+        },
+        {
+          "label": "unrelated",
+          "support": 1
+        }
+      ],
+      "status": "scored",
+      "reason": null,
+      "arms": {
+        "prior": {
+          "support": 3,
+          "answered": 3,
+          "coverage": 1,
+          "accuracy": 0.666666666667,
+          "macroRecall": 0.5,
+          "minoritySupport": 1,
+          "minorityRecall": 0
+        },
+        "stump": {
+          "support": 3,
+          "answered": 3,
+          "coverage": 1,
+          "accuracy": 0.666666666667,
+          "macroRecall": 0.5,
+          "minoritySupport": 1,
+          "minorityRecall": 0
+        },
+        "linear": {
+          "support": 3,
+          "answered": 3,
+          "coverage": 1,
+          "accuracy": 0.666666666667,
+          "macroRecall": 0.5,
+          "minoritySupport": 1,
+          "minorityRecall": 0
+        }
+      }
+    }
+  ],
+  "pooled": {
+    "support": 178,
+    "folds": 7,
+    "scoredFolds": 5,
+    "prior": {
+      "support": 178,
+      "answered": 178,
+      "coverage": 1,
+      "accuracy": 0.674157303371,
+      "macroRecall": 0.5,
+      "minoritySupport": 58,
+      "minorityRecall": 0
+    },
+    "stump": {
+      "support": 178,
+      "answered": 178,
+      "coverage": 1,
+      "accuracy": 0.567415730337,
+      "macroRecall": 0.456465517241,
+      "minoritySupport": 58,
+      "minorityRecall": 0.137931034483
+    },
+    "linear": {
+      "support": 178,
+      "answered": 178,
+      "coverage": 1,
+      "accuracy": 0.5,
+      "macroRecall": 0.522270114943,
+      "minoritySupport": 58,
+      "minorityRecall": 0.586206896552
+    },
+    "delta": {
+      "stump": -0.043534482759,
+      "linear": 0.022270114943
+    }
+  },
+  "verdict": {
+    "verdict": "pilot_no_signal",
+    "promote": false,
+    "clearedGate": null,
+    "signal": {
+      "passes": false,
+      "margin": 0.022270114943,
+      "marginFloor": 0.05,
+      "minorityRecall": 0.586206896552,
+      "minorityFloor": 0.7,
+      "coverageFloor": 0.7,
+      "collapsedFolds": [
+        "drizzle-orm",
+        "trpc",
+        "zod"
+      ],
+      "failures": [
+        "linear macro recall 0.5223 does not beat the prior 0.5000 by 0.05",
+        "linear recall on unrelated 0.5862 < 0.70",
+        "fold drizzle-orm does not beat the prior (linear 0.1667 <= prior 0.5000)",
+        "fold trpc does not beat the prior (linear 0.5000 <= prior 0.5000)",
+        "fold zod does not beat the prior (linear 0.5000 <= prior 0.5000)"
+      ]
+    },
+    "support": {
+      "sufficient": false,
+      "reasons": [
+        "label one_thing has 3 items in drizzle-orm (< 5)",
+        "repo mikro-orm has no label one_thing",
+        "label one_thing has 1 items in trpc (< 5)",
+        "label one_thing has 3 items in typeorm (< 5)",
+        "label one_thing has 2 items in zod (< 5)",
+        "label unrelated has 2 items in drizzle-orm (< 5)",
+        "repo tackle has no label unrelated",
+        "label unrelated has 1 items in trpc (< 5)",
+        "label unrelated has 3 items in typeorm (< 5)",
+        "label unrelated has 1 items in zod (< 5)"
+      ],
+      "repos": 7,
+      "pooledPerLabel": 58,
+      "perRepoPerLabel": 0,
+      "reposWithBothLabels": 1
+    },
+    "columns": {
+      "varying": 125,
+      "total": 173,
+      "share": 0.722543352601,
+      "gate": "pass"
+    },
+    "reasons": [
+      "the prior is not beaten on pooled macro recall, so there is no signal to spend support on",
+      "support also fails on repository coverage: only 1 repo(s) carry both labels with at least 5 each (< 5)"
+    ]
+  },
+  "caveats": [
+    "shakti-v2 supplies most of the rows (135 of 178, 75.8%), so leaving it out trains every arm on a different corpus from the one it scores",
+    "only 1 repo(s) carry both labels with at least 5 each; the pre-registration asks for 5, so this is a pilot and never a promotion",
+    "the label is the teacher's answer, so these numbers measure fidelity to the teacher, not correctness",
+    "125 of 173 feature columns vary; the other 48 are constant on this state shape"
+  ]
+}

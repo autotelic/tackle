@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest"
-import { separabilityOf, featurise } from "@autotelic/standin"
+import { separabilityOf } from "@autotelic/standin"
 import { readFileSync } from "node:fs"
 import { canonical } from "../src/canonical.ts"
 import {
@@ -26,16 +26,28 @@ const FAMILIES: ReadonlyArray<SinglePathFamily> = [
   "near_miss",
 ]
 
-/** One structural feature's value, read from state through standin's vocabulary. */
-const featureValue = (item: SyntheticItem, feature: string): number => {
-  const row = featurise(item)
-  const at = row.names.indexOf(feature)
-  return at === -1 ? 0 : (row.values[at] ?? 0)
+/**
+ * The (numeric literals, operators) signature of one item's site source.
+ *
+ * Read here rather than through standin: the featuriser is shape-generic now, so it
+ * does not tokenise source text and has no `site.numbers` column. This test is about
+ * what the generator put in the source, so it reads the source.
+ */
+const numbersOf = (item: SyntheticItem): number => {
+  let numbers = 0
+  for (const atom of Object.values(item.state.atoms)) {
+    numbers += (atom.site.source.match(/\d+(?:\.\d+)?/g) ?? []).length
+  }
+  return numbers
 }
 
-/** The (numeric literals, operators) signature of one item's site source. */
-const signatureOf = (item: SyntheticItem): string =>
-  String(featureValue(item, "site.numbers")) + "/" + String(featureValue(item, "site.operators"))
+const signatureOf = (item: SyntheticItem): string => {
+  let operators = 0
+  for (const atom of Object.values(item.state.atoms)) {
+    operators += (atom.site.source.match(/[+\-*/%<>=!&|?]+/g) ?? []).length
+  }
+  return String(numbersOf(item)) + "/" + String(operators)
+}
 
 const ofFamily = (family: SinglePathFamily): ReadonlyArray<SyntheticItem> =>
   items.filter((item) => item.provenance.family === family)
@@ -109,7 +121,7 @@ it("balances the three families at forty each, and counts the labels the predica
 
 it("puts zero, one and several numeric literals in every family", () => {
   for (const family of FAMILIES) {
-    const counts = new Set(ofFamily(family).map((item) => featureValue(item, "site.numbers")))
+    const counts = new Set(ofFamily(family).map(numbersOf))
     // The first corpus had one literal in every violation and every near miss; a
     // stump on that count separated 64% of the split. Zero, one and several must
     // all be present in all three families for the count to be uninformative.
@@ -128,7 +140,7 @@ it("gives every family the same joint numeric/operator distribution", () => {
     const familyItems = ofFamily(family)
     const byNumbers = new Map<number, number>()
     for (const item of familyItems) {
-      const count = featureValue(item, "site.numbers")
+      const count = numbersOf(item)
       byNumbers.set(count, (byNumbers.get(count) ?? 0) + 1)
     }
     // No literal count may be more than 40% of a family: that is the cell that

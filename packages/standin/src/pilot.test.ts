@@ -112,7 +112,9 @@ describe("a fold with a missing label refuses, it does not crash", () => {
     const fixture = plainRepo("repo/solo", 0)
     const report = pilotOf({ table: tableOf(fixture), groups: groupsOf(fixture) })
     expect(report.folds[0]?.status).toBe("insufficient_data")
-    expect(report.verdict.verdict).toBe("pilot_underpowered")
+    // The fixture's one column is constant, so the instrument fails before the
+    // single fold does: `insufficient_data` is the honest verdict for both reasons.
+    expect(report.verdict.verdict).toBe("insufficient_data")
   })
 })
 
@@ -137,20 +139,20 @@ describe("the trainer works when there is something to learn", () => {
   })
 })
 
-describe("a constant table cannot beat the prior", () => {
-  test("every arm reports the prior and the verdict is pilot_no_signal", () => {
+describe("a constant table is a broken instrument", () => {
+  test("the diversity gate fails and the verdict says so instead of reading the arms", () => {
     const fixture = constant(6)
     const report = pilotOf({ table: tableOf(fixture), groups: groupsOf(fixture) })
     const prior = metrics(report, "prior")
 
+    // The arms still report the prior -- they cannot do anything else -- but the
+    // verdict refuses the table rather than presenting 0.5 as a measurement.
     expect(prior.macroRecall).toBe(0.5)
     for (const arm of PILOT_ARMS) expect(metrics(report, arm)).toEqual(prior)
-    for (const fold of report.folds) {
-      expect(fold.arms.stump).toEqual(fold.arms.prior)
-      expect(fold.arms.linear).toEqual(fold.arms.prior)
-    }
-    expect(report.verdict.signal.passes).toBe(false)
-    expect(report.verdict.verdict).toBe("pilot_no_signal")
+    expect(report.verdict.columns.varying).toBe(0)
+    expect(report.verdict.columns.gate).toBe("fail")
+    expect(report.verdict.verdict).toBe("insufficient_data")
+    expect(report.verdict.reasons.join(" ")).toContain("feature columns vary")
     expect(report.verdict.promote).toBe(false)
   })
 })
@@ -162,7 +164,9 @@ describe("the labelled file cannot leak its label through a feature", () => {
     expect(set.rows).toBe(199)
     expect(set.items).toHaveLength(178)
     expect(set.table.rows).toHaveLength(178)
-    expect(set.table.featureNames).toHaveLength(62)
+    // The vocabulary is path-derived, so it is exactly the union of the rows' paths.
+    expect(set.table.featureNames.length).toBeGreaterThan(0)
+    expect(set.table.rows.every((row) => row.length === set.table.featureNames.length)).toBe(true)
     expect(set.excluded).toEqual([{ label: "already_named", support: 21 }])
     const support = Object.fromEntries(audit.balance.labels.map((row) => [row.label, row.support]))
     expect(support).toEqual({ one_thing: 120, unrelated: 58 })
@@ -171,9 +175,18 @@ describe("the labelled file cannot leak its label through a feature", () => {
   test("no single feature reconstructs the label", () => {
     const audit: NaturalAudit = naturalAudit(loadNatural(readFileSync(labelledPath, "utf8")))
     expect(audit.leaks).toBe(0)
-    expect(audit.purity).toHaveLength(62)
+    expect(audit.purity).toHaveLength(audit.shape[1])
     for (const row of audit.purity) expect(row.purity).toBeLessThan(1)
     expect(audit.forbidden).toEqual([])
     expect(audit.nan).toBe(0)
+  })
+
+  test("the structural vocabulary varies on the natural state shape", () => {
+    const audit: NaturalAudit = naturalAudit(loadNatural(readFileSync(labelledPath, "utf8")))
+    // The first featuriser was written for `atoms` and left all 62 columns constant
+    // on `stage`/`earlier`/`panel`. This is the regression guard for that mismatch.
+    expect(audit.shape[1]).toBeGreaterThan(0)
+    expect(audit.diversity.varying).toBeGreaterThanOrEqual(Math.ceil(audit.shape[1] * 0.7))
+    expect(audit.diversity.gate).toBe("pass")
   })
 })

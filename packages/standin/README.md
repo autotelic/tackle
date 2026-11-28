@@ -159,35 +159,40 @@ artifact, and it is the only thing in this package that reads a corpus without a
 ```sh
 standin matrix --corpus packages/joggle/testdata/single-path-corpus.jsonl \
   --out packages/standin/testdata/single-path-features.json
-# rows 120  cols 62  stump 0.67  prior 0.85  leaks: 0  diversity 0.81 (50/62) gate pass  separability pass
+# rows 120  cols 122  stump 0.67  prior 0.85  leaks: 0  diversity 0.98 (119/122) gate pass  separability pass
 ```
 
-Every feature is computed from `state` alone: node counts by token kind, bracket depth (max
-and mean), argument arity, body size in chars and lines as buckets, identifier shapes
-(camelCase / snake_case / one word / PascalCase / other, counted from token _shapes_), the
-presence of calls, member accesses, conditionals and loops, and the number of atoms and
-helpers. No source text, raw identifier, name hash, `label`, `provenance` or `labelSet`
-reaches a value, and `forbidden` refuses a vocabulary that names one. `featureSchemaHash` is
-a sorted-names hash, so the artifact says which columns its numbers belong to.
+Every feature is computed from `state` alone, and the vocabulary is derived from paths in
+whatever state it is handed: object/array/scalar counts per top-level key, max depth and max
+array length, a key-name histogram, string shape (length, line and word buckets, camel /
+snake / kebab / plain separators, never the string itself), numeric counts and bucket
+min/max, and the absent markers (nulls, empty arrays and objects, duplicate key names).
+`panel.fields.count` is the length of the array at that path, and array indices collapse to
+`[]` so `panel.fieldTypes[].types.count` aligns across rows with different array lengths.
+Opaque keys such as atom hashes collapse the same way; an id may not become a column. No
+source text, raw identifier, name hash, `label`, `provenance` or `labelSet` reaches a name
+or a value, and `forbidden` refuses a vocabulary that names one. `featureSchemaHash` is a
+sorted-names hash, so the artifact says which columns its numbers belong to.
 
 Five audits read the same table:
 
-| Audit            | Question                                                  | Result here              |
-| ---------------- | --------------------------------------------------------- | ------------------------ |
-| `diversity`      | Does the table vary at all, in every feature family?      | yes; 50/62 columns vary  |
-| `purity`         | Can a lookup on one feature value read the label off?     | no column is perfect     |
-| `recoverability` | Can one feature and one threshold beat chance, in-sample? | 0.67 raw / 0.50 balanced |
-| `separability`   | Does one feature beat chance on held-out groups?          | no; top five are 0.50    |
-| `forbidden`      | Does a feature name carry the answer?                     | no findings              |
+| Audit            | Question                                                  | Result here               |
+| ---------------- | --------------------------------------------------------- | ------------------------- |
+| `diversity`      | Do at least 70% of the columns vary?                      | yes; 119/122 columns vary |
+| `purity`         | Can a lookup on one feature value read the label off?     | no column is perfect      |
+| `recoverability` | Can one feature and one threshold beat chance, in-sample? | 0.67 raw / 0.50 balanced  |
+| `separability`   | Does one feature beat chance on held-out groups?          | no; top five are 0.50     |
+| `forbidden`      | Does a feature name carry the answer?                     | no findings               |
 
 The matrix is a floor, not a result: the stump is fitted and scored on the same table, so
 0.67 is the constant-majority raw accuracy, not a claimed signal. The purity table is clean
 and the leak count is zero.
 
-`diversity` is the gate that has to run first. Thirty of the 62 columns were constant in the
-previous corpus, so separability passed because nothing could split, not because the label was
-independent of shape. `diversity` counts each feature's distinct values and fails below 70%
-varying or when any family (`atoms`, `site`, `helper`) is entirely constant.
+`diversity` is the gate that has to run first. A corpus whose columns are constant makes
+separability pass because nothing could split, not because the label was independent of
+shape. `diversity` counts each feature's distinct values and fails below 70% varying. The
+gate is deliberately path-agnostic: a constant `stage` family is one scalar key on every
+row, not evidence that the table is degenerate, so the share is the whole test.
 
 `separability` is the audit with a held-out split. It fits one feature and one threshold on
 the training groups and scores balanced accuracy on the groups it did not see, over ten folds
