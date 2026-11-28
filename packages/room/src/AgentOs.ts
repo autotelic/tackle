@@ -1,6 +1,6 @@
 import { AgentOs, hostDirMount, type ExecutionOutcome } from "@rivet-dev/agentos-core"
 import { Effect } from "effect"
-import { existsSync } from "node:fs"
+import { existsSync, readFileSync, statSync } from "node:fs"
 import { mkdir } from "node:fs/promises"
 import { homedir } from "node:os"
 import { dirname, join, resolve } from "node:path"
@@ -112,6 +112,21 @@ export const createAgentOsRoom = (
       // mount would make the VM a viewer rather than the place the work happens.
       const mounts =
         worktree === undefined ? [] : [hostDirMount(WORKSPACE, worktree, { readOnly: false })]
+      // A linked worktree's `.git` is a file naming an absolute gitdir outside the checkout.
+      // Project that gitdir (the main repository's .git) at the same absolute path so git in
+      // the guest can resolve the pointer; otherwise every command reports "not a git repository".
+      if (worktree !== undefined) {
+        const dotGit = join(worktree, ".git")
+        if (existsSync(dotGit) && statSync(dotGit).isFile()) {
+          const pointer = readFileSync(dotGit, "utf8")
+            .match(/^gitdir:\s*(.+)$/mu)?.[1]
+            ?.trim()
+          if (pointer !== undefined) {
+            const common = resolve(pointer, "..", "..")
+            if (existsSync(common)) mounts.push(hostDirMount(common, common, { readOnly: false }))
+          }
+        }
+      }
       // The worker is a Pi Durable process. Its runtime and the factory source live on the
       // host; project them read-only rather than installing a second copy in every guest.
       const piRoot = process.env.PI_AGENT_NPM ?? join(homedir(), ".pi/agent/npm")
