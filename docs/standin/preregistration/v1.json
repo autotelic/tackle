@@ -1,6 +1,6 @@
 {
   "version": "v1",
-  "status": "draft -- two hashes pending, not signable until they are filled",
+  "status": "draft",
   "programme": "batten",
   "artifact": "tenon",
   "operation": "spile",
@@ -87,5 +87,6 @@
     "preregistration": "pending -- human operator via a factory desk answer; the agent may prepare, never sign",
     "promotion": "pending -- human operator; the maintainer may veto conformance but must not promote",
     "separationOfDuties": "the same person must not sign both"
-  }
+  },
+  "statusNote": "draft -- two hashes pending, not signable until they are filled"
 }

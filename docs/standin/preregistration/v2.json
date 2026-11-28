@@ -1,6 +1,6 @@
 {
   "version": "v2",
-  "status": "draft -- natural-group source and split hashes pending",
+  "status": "draft",
   "programme": "batten",
   "artifact": "tenon",
   "operation": "spile",
@@ -69,7 +69,11 @@
     "insufficientData": "a label with fewer than 30 pooled test items, fewer than 5 repos, a test repo missing a label, or a CI too wide to distinguish 5 points"
   },
   "baselines": [
-    { "name": "prior", "definition": "always the majority label", "scores": "macro recall 1/L" },
+    {
+      "name": "prior",
+      "definition": "always the majority label",
+      "scores": "macro recall 1/L"
+    },
     {
       "name": "structural stump",
       "definition": "best single feature, fitted on training groups, scored out-of-fold"
@@ -96,5 +100,6 @@
     "promotion": "pending -- human operator; the maintainer may veto conformance, must not promote",
     "separationOfDuties": "the same person does not sign both",
     "record": "every promotion receipt names clearedGate"
-  }
+  },
+  "statusNote": "draft -- natural-group source and split hashes pending"
 }
