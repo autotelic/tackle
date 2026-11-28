@@ -7,7 +7,7 @@ import { adopt, type AdoptInput } from "../src/factory/adopt.ts"
 import { raiseDesk } from "../src/factory/desk.ts"
 import { appendEvent } from "../src/factory/events.ts"
 import { runPass } from "../src/factory/kernel.ts"
-import { notifyPass } from "../src/factory/notify.ts"
+import { boardHeartbeatFile, notifyPass } from "../src/factory/notify.ts"
 import { readWorkstream, workstreamFile } from "../src/factory/store.ts"
 
 /* oxlint-disable plumb/prefer-property-tests -- one fixed scratch repository and one fake CLI. */
@@ -103,11 +103,37 @@ test("adopt records the notify target, and a record written before it decodes un
   }
 }, 20_000)
 
-test("a board-transport workstream does not shell out to intercom", async () => {
+test("a board-transport workstream falls back to intercom without a live extension", async () => {
   const f = fixture()
   try {
     const intercom = fakeIntercom(f)
     expect((await adopted(f, { notify: { session: "herdr", transport: "board" } })).ok).toBe(true)
+    await taskEvent(f)
+    const result = await runPass({
+      id: "permissions-1862",
+      worker: "true",
+      at: "2026-11-23T00:02:00.000Z",
+      home: f.home,
+    })
+    expect(result.ok).toBe(true)
+    expect(intercom.sent()).toHaveLength(1)
+    expect(result.receipt?.notify).toMatchObject({ sent: true })
+  } finally {
+    delete process.env.PI_INTERCOM_CLI
+    rmSync(f.root, { recursive: true, force: true })
+  }
+}, 20_000)
+
+test("a live board extension suppresses the intercom fallback", async () => {
+  const f = fixture()
+  try {
+    const intercom = fakeIntercom(f)
+    expect((await adopted(f, { notify: { session: "herdr", transport: "board" } })).ok).toBe(true)
+    mkdirSync(join(f.home, "extensions"), { recursive: true })
+    writeFileSync(
+      boardHeartbeatFile({ session: "herdr", home: f.home }),
+      JSON.stringify({ session: "herdr", at: new Date().toISOString(), pid: process.pid }) + "\n",
+    )
     await taskEvent(f)
     const result = await runPass({
       id: "permissions-1862",

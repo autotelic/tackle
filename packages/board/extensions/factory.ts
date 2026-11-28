@@ -13,6 +13,7 @@
  * This file is not typechecked by the package: pi loads it and strips the types itself.
  */
 import { existsSync, watch, type FSWatcher } from "node:fs"
+import { mkdir, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -76,6 +77,7 @@ const signature = (row: Row): string =>
 export default function (pi: ExtensionAPI): void {
   const watchers: Array<FSWatcher> = []
   let timer: ReturnType<typeof setTimeout> | undefined
+  let heartbeat: ReturnType<typeof setInterval> | undefined
   let sessionId: string | undefined
   let ctx: ExtensionContext | undefined
   const seen = new Map<string, string>()
@@ -90,6 +92,16 @@ export default function (pi: ExtensionAPI): void {
       throw new Error(result.stderr.trim() || "factory status exited " + result.code)
     const parsed: unknown = JSON.parse(result.stdout)
     return Array.isArray(parsed) ? (parsed as ReadonlyArray<Row>) : []
+  }
+
+  const writeHeartbeat = async (): Promise<void> => {
+    if (sessionId === undefined) return
+    const directory = join(factoryHome(), "extensions")
+    await mkdir(directory, { recursive: true })
+    await writeFile(
+      join(directory, encodeURIComponent(sessionId) + ".json"),
+      JSON.stringify({ session: sessionId, at: new Date().toISOString(), pid: process.pid }) + "\n",
+    )
   }
 
   const scan = async (announce: boolean): Promise<void> => {
@@ -149,6 +161,12 @@ export default function (pi: ExtensionAPI): void {
   pi.on("session_start", async (_event, context) => {
     ctx = context
     sessionId = context.sessionManager.getSessionId()
+    await writeHeartbeat().catch((cause: unknown) => {
+      context.ui.notify("factory heartbeat: " + String(cause), "error")
+    })
+    heartbeat = setInterval(() => {
+      void writeHeartbeat().catch(() => undefined)
+    }, 20_000)
     await scan(false).catch((cause: unknown) => {
       context.ui.notify("factory watch: " + String(cause), "error")
     })
@@ -157,6 +175,7 @@ export default function (pi: ExtensionAPI): void {
 
   pi.on("session_shutdown", async () => {
     if (timer !== undefined) clearTimeout(timer)
+    if (heartbeat !== undefined) clearInterval(heartbeat)
     for (const watcher of watchers) watcher.close()
     watchers.length = 0
   })

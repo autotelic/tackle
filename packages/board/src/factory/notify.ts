@@ -1,9 +1,11 @@
 import { spawnSync } from "node:child_process"
+import { readFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { listDesk } from "./desk.ts"
 import {
   defaultNotifyOutcomes,
+  factoryHome,
   readWorkstream,
   type NotifyOutcome,
   type Workstream,
@@ -137,6 +139,16 @@ export const sendSession = (input: {
   }
 }
 
+/** The file the board extension writes while it is alive and watching. */
+export const boardHeartbeatFile = (input: {
+  readonly session: string
+  readonly home?: string | undefined
+}): string =>
+  join(input.home ?? factoryHome(), "extensions", encodeURIComponent(input.session) + ".json")
+
+/** A heartbeat older than this is a dead client, and intercom is the fallback. */
+const HEARTBEAT_TTL_MS = 60_000
+
 /** The truth fields a heartbeat carries, in the shape the chief already reads. */
 export interface AttentionFields {
   readonly id: string
@@ -149,6 +161,21 @@ export interface AttentionFields {
   readonly checkpoint: string | null
   readonly commit: string | null
   readonly lastPass: number | null
+}
+
+const boardClientAlive = async (input: {
+  readonly session: string
+  readonly home?: string | undefined
+}): Promise<boolean> => {
+  const text = await readFile(boardHeartbeatFile(input), "utf8").catch(() => undefined)
+  if (text === undefined) return false
+  // SAFETY: a malformed heartbeat is a dead client, not a reason to lose the notice.
+  try {
+    const value = JSON.parse(text) as { readonly at?: unknown }
+    return typeof value.at === "string" && Date.now() - Date.parse(value.at) < HEARTBEAT_TTL_MS
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -191,9 +218,14 @@ export const notifyPass = async (input: {
   const record = await readWorkstream({ id: receipt.workstream, home: input.home })
   const notify = record?.notify
   if (notify === undefined) return undefined
-  // The board extension reads the truth itself; sending through intercom as well would make
-  // one pass two messages with different transports.
-  if ((notify.transport ?? "intercom") === "board") return undefined
+  // The board extension reads the truth itself. If it is alive, sending through intercom as
+  // well would make one pass two messages with different transports. If it is not alive, the
+  // board record is still the truth but nobody is watching it, so intercom is the fallback.
+  if (
+    (notify.transport ?? "intercom") === "board" &&
+    (await boardClientAlive({ session: notify.session, home: input.home }))
+  )
+    return undefined
   if (!(notify.outcomes ?? defaultNotifyOutcomes).includes(outcome)) return undefined
   const desk = newestDesk(
     (await listDesk({ home: input.home })).filter((item) => item.workstream === receipt.workstream),
