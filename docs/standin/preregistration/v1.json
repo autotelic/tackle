@@ -1,0 +1,79 @@
+{
+  "version": "v1",
+  "status": "draft -- two hashes pending, not signable until they are filled",
+  "programme": "batten",
+  "artifact": "tenon",
+  "operation": "spile",
+  "question": {
+    "ruleId": "joggle/single-path",
+    "decisionId": "verdict",
+    "kind": "Classify",
+    "labelSet": ["reimplements", "legitimate_local"],
+    "thresholdHash": "pending"
+  },
+  "corpus": {
+    "path": "packages/joggle/testdata/single-path-corpus.jsonl",
+    "corpusHash": "1b8f6ce76ec1e22a",
+    "generatorVersion": "2",
+    "predicateVersion": "1",
+    "seed": 1,
+    "role": "training and separability diagnosis only -- never the scoring set"
+  },
+  "scoring": {
+    "primarySplit": "natural",
+    "naturalGroupSource": "pending -- pinned repos at pinned commits, one group per repo/file/unit",
+    "naturalGroupKey": "provenance.group",
+    "trainingSplitHash": "pending",
+    "verificationSplitHash": "pending",
+    "minItemsPerLabel": 30,
+    "minGroups": 5
+  },
+  "metrics": {
+    "classify": {
+      "primary": "macro recall / BA* with unanswered counted wrong",
+      "chance": "1/K",
+      "secondary": [
+        "accuracy on the natural set",
+        "per-label recall",
+        "precision at the rule threshold",
+        "macro recall with abstentions excluded from the denominator"
+      ]
+    },
+    "noul": {
+      "primary": "Brier skill score, pbar estimated from training groups only",
+      "abstention": "imputed at pbar; a fully abstaining model scores BSS = 0",
+      "secondary": "BSS at p = 0.5 on the balanced split",
+      "coverageFloor": 0.7,
+      "fallbackTest": "an abstention must reach remote or unjudged; never a silent drop"
+    }
+  },
+  "margin": {
+    "pointEstimate": 0.05,
+    "confidenceInterval": "95% paired group bootstrap of the difference, 10000 resamples, fixed seed, same groups in both arms",
+    "rule": "point estimate >= 0.05 AND the CI of the difference excludes zero",
+    "lowerBoundRule": "reported, not required; if the CI excludes zero and the lower bound is under 0.05 the promotion is PROVISIONAL until a second corpus from a different repo family clears the same bar",
+    "insufficientData": "if a label has fewer than 30 test items, or the CI is too wide to distinguish a 5-point effect, record insufficient_data -- not a failure"
+  },
+  "baselines": [
+    { "name": "prior", "definition": "always the majority label", "scores": "macro recall 1/K exactly" },
+    { "name": "structural stump", "definition": "best single feature, fitted on training groups, scored on held-out groups", "scores": "macro recall, out-of-fold" },
+    { "name": "open decision model 0.8B", "definition": "smallest open decision model, our exact state and question definitions, its own prompt format, trained on none of our split, version pinned", "reports": "macro recall, BA*, coverage, cost, latency" }
+  ],
+  "stoppingRule": {
+    "priorWins": "if the prior beats the head on the primary metric, stop training this shape",
+    "abstentionEatsTheGain": "if reaching the promotion bar needs coverage below 0.70, stop",
+    "repoShapedAdvantage": "if the margin vanishes under grouped CV by repo/unit, stop",
+    "fewerThanThreeShapes": "if fewer than three shapes clear influence > 0 and per-label support, stop and delete questions instead"
+  },
+  "discipline": [
+    "the public Decision Index is a secondary external-validity diagnostic, never a gate",
+    "the balanced corpus is never a scoring set",
+    "no companion Noul ships without measured influence > 0",
+    "any label recoverable from a field in model-visible state invalidates the item"
+  ],
+  "signatures": {
+    "preregistration": "pending -- human operator via a factory desk answer; the agent may prepare, never sign",
+    "promotion": "pending -- human operator; the maintainer may veto conformance but must not promote",
+    "separationOfDuties": "the same person must not sign both"
+  }
+}
