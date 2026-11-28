@@ -26,6 +26,15 @@ import {
   type RemedyReport,
 } from "./remedies.ts"
 import { cacheDirFor, runCacheDirFor, scopedAnswerCacheDir, shortHash } from "./state.ts"
+import {
+  candidatesJsonl,
+  censusOf,
+  commitOf,
+  naturalGenerator,
+  naturalRuleIds,
+  orgOf,
+  type NaturalRepoInput,
+} from "./census.ts"
 import { canonical } from "./canonical.ts"
 import { loadConfig, isEnabled, severityFor } from "./config.ts"
 import { layer as gitLayer, Service as Git } from "./git.ts"
@@ -1376,8 +1385,26 @@ const corpusCommand = Command.make(
     ),
     out: Flag.String("out").pipe(
       Flag.withDescription(
-        "Where to write the JSONL corpus. Its manifest is written beside it, at <out>.manifest.json.",
+        "Where to write the corpus. Synthetic mode writes a JSONL file and its manifest at <out>.manifest.json; natural mode writes candidates.jsonl, census.json and feasibility.json into this directory.",
       ),
+    ),
+    natural: Flag.Boolean("natural").pipe(
+      Flag.withDescription(
+        "Census the natural candidates of real checkouts instead of generating synthetic items. No labels and no model calls; the corpus stays unlabelled.",
+      ),
+      Flag.withDefault(false),
+    ),
+    repo: Flag.String("repo").pipe(
+      Flag.withDescription(
+        "A checkout to census, repeatable. Analysed at its current commit with types off. Natural mode only.",
+      ),
+      Flag.atLeast(0),
+    ),
+    org: Flag.String("org").pipe(
+      Flag.withDescription(
+        "The org for a --repo, matched by position. One value applies to every repo; omitted falls back to origin's URL and then the checkout's parent directory. Natural mode only.",
+      ),
+      Flag.atLeast(0),
     ),
   },
   (config) =>
@@ -1385,6 +1412,92 @@ const corpusCommand = Command.make(
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const output = path.resolve(process.cwd(), config.out)
+      if (config.natural) {
+        if (config.repo.length === 0) {
+          return yield* WorkspaceError.make({
+            path: output,
+            operation: "corpus",
+            cause: "--natural needs at least one --repo",
+          })
+        }
+        if (config.org.length > 1 && config.org.length !== config.repo.length) {
+          return yield* WorkspaceError.make({
+            path: output,
+            operation: "corpus",
+            cause:
+              "--org must be given once (for every repo) or once per --repo; got " +
+              String(config.org.length) +
+              " for " +
+              String(config.repo.length) +
+              " repo(s)",
+          })
+        }
+        if (naturalGenerator(config.rule) === undefined) {
+          return yield* WorkspaceError.make({
+            path: output,
+            operation: "corpus",
+            cause:
+              "no natural generator for " +
+              config.rule +
+              "; " +
+              naturalRuleIds.join(", ") +
+              " ship",
+          })
+        }
+        const repos: Array<NaturalRepoInput> = []
+        for (const [index, repoArg] of config.repo.entries()) {
+          const root = path.resolve(process.cwd(), repoArg)
+          const commit = yield* commitOf(root)
+          const explicit = config.org.length === 1 ? config.org[0] : config.org[index]
+          const remote = explicit === undefined ? yield* orgOf(root) : ""
+          const org = explicit ?? (remote === "" ? path.basename(path.dirname(root)) : remote)
+          // Types off: the census reads what the parser and the joins can see,
+          // and a type trace would both cost a program and change the yield.
+          const workspace = yield* loadWorkspace(root, ["."])
+          repos.push({ path: root, group: path.basename(root), org, commit, workspace })
+        }
+        const artifacts = censusOf({ ruleId: config.rule, repos })
+        yield* fs.makeDirectory(output, { recursive: true })
+        yield* fs.writeFileString(
+          path.join(output, "candidates.jsonl"),
+          candidatesJsonl(artifacts.candidates),
+        )
+        yield* fs.writeFileString(
+          path.join(output, "census.json"),
+          JSON.stringify(artifacts.census, null, 2) + "\n",
+        )
+        yield* fs.writeFileString(
+          path.join(output, "feasibility.json"),
+          JSON.stringify(artifacts.feasibility, null, 2) + "\n",
+        )
+        const lines = artifacts.census.repos.map((row) => {
+          const classes = Object.entries(row.classes)
+            .map(([name, count]) => name + "=" + String(count))
+            .join(",")
+          const share = artifacts.feasibility.crossRepoDuplicateShare[row.repo] ?? 0
+          return (
+            row.repo.padEnd(16) +
+            "  " +
+            String(row.candidates).padStart(6) +
+            "  " +
+            classes.padEnd(28) +
+            "  " +
+            share.toFixed(2)
+          )
+        })
+        lines.push(
+          "repos " +
+            String(artifacts.feasibility.repos) +
+            "  orgs " +
+            String(artifacts.feasibility.orgs) +
+            "  candidates " +
+            String(artifacts.feasibility.candidates) +
+            "  effectiveGroups " +
+            String(artifacts.feasibility.effectiveGroups.clusters),
+        )
+        yield* write(lines.join("\n"))
+        return
+      }
       if (config.rule !== SINGLE_PATH_RULE_ID) {
         return yield* WorkspaceError.make({
           path: output,
@@ -1433,13 +1546,18 @@ const corpusCommand = Command.make(
     }),
 ).pipe(
   Command.withDescription(
-    "Emit a seeded synthetic corpus for one rule's judged question, with the label re-derived from the state by a code predicate and a manifest recording the hash, the counts and the predicate's own failures. No model is called and nothing is trained.",
+    "Emit a seeded synthetic corpus for one rule's judged question, with the label re-derived from the state by a code predicate and a manifest recording the hash, the counts and the predicate's own failures. With --natural, instead census the unlabelled candidates real checkouts offer: no labels, no model, no repository code executed.",
   ),
-  Command.withShortDescription("Emit a code-labelled synthetic corpus."),
+  Command.withShortDescription("Emit a code-labelled synthetic corpus, or census natural candidates."),
   Command.withExamples([
     {
       command: "joggle corpus --rule joggle/single-path --seed 1 --count 120 --out corpus.jsonl",
       description: "Emit the 120-item verification split beside its manifest.",
+    },
+    {
+      command:
+        "joggle corpus --rule joggle/reversal --natural --repo ../zod --repo ../fastify --out /tmp/census",
+      description: "Census the unlabelled candidates in two checkouts.",
     },
   ]),
 )

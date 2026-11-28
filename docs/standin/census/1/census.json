@@ -1,0 +1,113 @@
+{
+  "ruleId": "joggle/reversal",
+  "repos": [
+    {
+      "repo": "tackle",
+      "path": "/Users/togmund/autotelic/tackle",
+      "org": "autotelic",
+      "commit": "0ca7febf563e90fee3807b1380840753003763f8",
+      "files": 1697,
+      "candidates": 1719,
+      "classes": {
+        "contained": 64,
+        "exact": 1636,
+        "groups": 19
+      }
+    },
+    {
+      "repo": "shakti-v2",
+      "path": "/Users/togmund/autotelic/shakti-v2",
+      "org": "autotelic",
+      "commit": "4992f61bd3298df4117460002b8e4b8032c089d4",
+      "files": 3093,
+      "candidates": 781,
+      "classes": {
+        "contained": 236,
+        "exact": 396,
+        "groups": 149
+      }
+    },
+    {
+      "repo": "zod",
+      "path": "/tmp/census-repos/zod",
+      "org": "colinhacks",
+      "commit": "d40c329910436e528d3c26cb1b9179e05abebf05",
+      "files": 526,
+      "candidates": 165,
+      "classes": {
+        "contained": 41,
+        "exact": 121,
+        "groups": 3
+      }
+    },
+    {
+      "repo": "drizzle-orm",
+      "path": "/tmp/census-repos/drizzle-orm",
+      "org": "drizzle-team",
+      "commit": "3bcb6a27ec1f4f1602aeeb0af2f5aec61010d72d",
+      "files": 969,
+      "candidates": 569,
+      "classes": {
+        "contained": 82,
+        "exact": 482,
+        "groups": 5
+      }
+    },
+    {
+      "repo": "fastify",
+      "path": "/tmp/census-repos/fastify",
+      "org": "fastify",
+      "commit": "c38830f1c658e11d0599ad15cf226f4f7ace7091",
+      "files": 284,
+      "candidates": 29,
+      "classes": {
+        "contained": 0,
+        "exact": 29,
+        "groups": 0
+      }
+    }
+  ],
+  "orgs": [
+    {
+      "org": "autotelic",
+      "repos": 2,
+      "candidates": 2500,
+      "classes": {
+        "contained": 300,
+        "exact": 2032,
+        "groups": 168
+      }
+    },
+    {
+      "org": "colinhacks",
+      "repos": 1,
+      "candidates": 165,
+      "classes": {
+        "contained": 41,
+        "exact": 121,
+        "groups": 3
+      }
+    },
+    {
+      "org": "drizzle-team",
+      "repos": 1,
+      "candidates": 569,
+      "classes": {
+        "contained": 82,
+        "exact": 482,
+        "groups": 5
+      }
+    },
+    {
+      "org": "fastify",
+      "repos": 1,
+      "candidates": 29,
+      "classes": {
+        "contained": 0,
+        "exact": 29,
+        "groups": 0
+      }
+    }
+  ],
+  "candidates": 3263
+}
