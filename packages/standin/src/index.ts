@@ -22,6 +22,27 @@ export {
   type SettledResponse,
 } from "./provider.ts"
 export {
+  FEATURE_NAMES,
+  featurise,
+  featureSchemaHash,
+  shapeOf,
+  type FeatureName,
+  type Featurised,
+  type IdentifierShape,
+} from "./features.ts"
+export {
+  forbidden,
+  forbiddenTokens,
+  leaks,
+  purity,
+  recoverability,
+  type ForbiddenFinding,
+  type PurityRow,
+  type Stump,
+  type Table,
+} from "./leak.ts"
+export { matrixOf, tableOf, type BalanceRow, type MatrixItem, type MatrixReport } from "./matrix.ts"
+export {
   OBSERVED_MAJORITY_LABEL,
   OBSERVED_PRIOR,
   OBSERVED_PRIOR_SOURCE,

@@ -12,6 +12,7 @@ import {
   type CorpusHead,
 } from "./evaluate.ts"
 import { MissLedger } from "./misses.ts"
+import { matrixOf } from "./matrix.ts"
 
 const usage =
   "usage: standin misses --ledger <path> [--format text|json]\n" +
@@ -19,8 +20,10 @@ const usage =
   '       json: { "misses": [...] } with the ledger rows\n' +
   "       standin baseline --corpus <jsonl> --prior <share> --out <json>\n" +
   "       standin evaluate --corpus <jsonl> --head <manifest|none> --threshold <n> --out <json>\n" +
+  "       standin matrix --corpus <jsonl> --out <json> [--prior <share>]\n" +
   "       baseline: the constant-majority predictor, prior-weighted and balanced\n" +
-  "       evaluate: precision/recall at a threshold, with unlooked counted as neither"
+  "       evaluate: precision/recall at a threshold, with unlooked counted as neither\n" +
+  "       matrix: structural features over state only, with a purity and stump leak audit"
 
 const fail = (message: string): number => {
   process.stderr.write(message + "\n" + usage + "\n")
@@ -249,13 +252,72 @@ const evaluateCommand = (argv: ReadonlyArray<string>): number => {
   return writeJson(out, report)
 }
 
+/**
+ * `standin matrix` -- featurise the corpus and audit the features for leakage.
+ *
+ * The artifact is the deliverable; the line is what a terminal shows. Both numbers are
+ * named so neither can be mistaken for the other: `prior` is the constant-majority
+ * baseline the ledger's shape implies, and `stump` is the best in-sample single-threshold
+ * read of the label. Nothing is trained, so a stump well above the prior would be a leak
+ * or a coincidence, not a result.
+ */
+const matrixCommand = (argv: ReadonlyArray<string>): number => {
+  let values: Record<string, unknown>
+  try {
+    const parsed = parseArgs({
+      args: [...argv],
+      allowPositionals: true,
+      options: {
+        corpus: { type: "string" },
+        prior: { type: "string" },
+        majority: { type: "string" },
+        out: { type: "string" },
+      },
+    })
+    values = parsed.values
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : String(error))
+  }
+
+  const corpusPath = stringOption(values["corpus"])
+  if (corpusPath === undefined) return fail("expected --corpus <jsonl>")
+  const out = stringOption(values["out"])
+  if (out === undefined) return fail("expected --out <json>")
+  const prior = parseShare(stringOption(values["prior"])) ?? OBSERVED_PRIOR
+
+  const text = readFile(corpusPath, "corpus")
+  if (typeof text === "number") return text
+  const corpus = loadCorpus(text)
+  const report = matrixOf({
+    items: corpus.items,
+    corpusHash: corpus.corpusHash,
+    corpusPath,
+    prior,
+    majorityLabel: stringOption(values["majority"]),
+  })
+  const written = writeJson(out, report)
+  if (written !== 0) return written
+  const [rows, columns] = report.shape
+  write(
+    [
+      "rows " + String(rows),
+      "cols " + String(columns),
+      "stump " + report.stump.accuracy.toFixed(2),
+      "prior " + report.baseline.priorWeightedAccuracy.toFixed(2),
+      "leaks: " + String(report.leaks),
+    ].join("  "),
+  )
+  return 0
+}
+
 /** Dispatch one command. The `misses` contract does not move. */
 export const main = (argv: ReadonlyArray<string>): number => {
   const command = argv[0]
   if (command === "misses") return misses(argv)
   if (command === "baseline") return baselineCommand(argv.slice(1))
   if (command === "evaluate") return evaluateCommand(argv.slice(1))
-  return fail("expected one of `misses`, `baseline`, or `evaluate`")
+  if (command === "matrix") return matrixCommand(argv.slice(1))
+  return fail("expected one of `misses`, `baseline`, `evaluate`, or `matrix`")
 }
 
 process.exitCode = main(process.argv.slice(2))

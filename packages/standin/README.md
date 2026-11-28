@@ -115,3 +115,39 @@ no head manifest, when the corpus hash does not match the manifest's `corpusHash
 prior-weighted recall on the violation label is at or below the constant-majority baseline, or
 when abstention exceeds 20% of the verification set. Abstaining is never scored as a wrong
 answer; it is counted in the unlooked bucket, and the gate refuses on the budget instead.
+
+## Structural features, and the leak audit
+
+Before any head is trained there is one number worth having: what a purely structural
+feature set can do. `standin matrix` featurises the state and audits the columns in one
+artifact, and it is the only thing in this package that reads a corpus without a head:
+
+```sh
+standin matrix --corpus packages/joggle/testdata/single-path-corpus.jsonl \
+  --out packages/standin/testdata/single-path-features.json
+# rows 100  cols 62  stump 0.64  prior 0.85  leaks: 0
+```
+
+Every feature is computed from `state` alone: node counts by token kind, bracket depth (max
+and mean), argument arity, body size in chars and lines as buckets, identifier shapes
+(camelCase / snake_case / one word / PascalCase / other, counted from token _shapes_), the
+presence of calls, member accesses, conditionals and loops, and the number of atoms and
+helpers. No source text, raw identifier, name hash, `label`, `provenance` or `labelSet`
+reaches a value, and `forbidden` refuses a vocabulary that names one. `featureSchemaHash` is
+a sorted-names hash, so the artifact says which columns its numbers belong to.
+
+Three audits read the same table:
+
+| Audit            | Question                                                  | Result here              |
+| ---------------- | --------------------------------------------------------- | ------------------------ |
+| `purity`         | Can a lookup on one feature value read the label off?     | no column is perfect     |
+| `recoverability` | Can one feature and one threshold beat chance, in-sample? | 0.64 raw / 0.64 balanced |
+| `forbidden`      | Does a feature name carry the answer?                     | no findings              |
+
+The matrix is a floor, not a result: the stump is fitted and scored on the same table, so
+0.64 is an upper bound on one threshold's power, not a claim about generalisation. It sits
+well below the 0.85 prior-weighted baseline, the purity table is clean, and the leak count is
+zero — which is what "no leakage" can mean before a held-out split exists. The one column
+that carries the signal (`site.numbers`) separates the corpus items that scale by a literal
+from the ones that do not; that is structure the generator left in the state, not the label
+copied into a feature.

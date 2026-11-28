@@ -1,0 +1,422 @@
+{
+  "kind": "standin/matrix",
+  "corpus": "packages/joggle/testdata/single-path-corpus.jsonl",
+  "corpusHash": "17492e76253d4ce0",
+  "featureSchemaHash": "1d754c2d9620bc9c",
+  "shape": [
+    100,
+    62
+  ],
+  "nan": 0,
+  "balance": {
+    "support": 100,
+    "labels": [
+      {
+        "label": "legitimate_local",
+        "support": 50,
+        "share": 0.5
+      },
+      {
+        "label": "reimplements",
+        "support": 50,
+        "share": 0.5
+      }
+    ]
+  },
+  "purity": [
+    {
+      "feature": "atoms.count",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "atoms.helpers.count",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "atoms.helpers.max",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "atoms.refs.count",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "atoms.refs.max",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "site.count",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "site.chars.bucket",
+      "purity": 0.51,
+      "values": 2,
+      "leak": false
+    },
+    {
+      "feature": "site.lines.bucket",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "site.depth.max",
+      "purity": 0.5,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "site.depth.mean",
+      "purity": 0.54,
+      "values": 5,
+      "leak": false
+    },
+    {
+      "feature": "site.arity.max",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "site.arity.mean",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "site.arity.0",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "site.arity.1",
+      "purity": 0.53,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "site.arity.2",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "site.arity.3plus",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "site.calls",
+      "purity": 0.56,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "site.members",
+      "purity": 0.56,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "site.conditionals",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "site.loops",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "site.functions",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "site.identifiers",
+      "purity": 0.56,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "site.keywords",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "site.numbers",
+      "purity": 0.64,
+      "values": 2,
+      "leak": false
+    },
+    {
+      "feature": "site.strings",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "site.templates",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "site.operators",
+      "purity": 0.64,
+      "values": 2,
+      "leak": false
+    },
+    {
+      "feature": "site.ident.camel",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "site.ident.snake",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "site.ident.single",
+      "purity": 0.56,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "site.ident.pascal",
+      "purity": 0.56,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "site.ident.other",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "site.has.call",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "site.has.member",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "site.has.conditional",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "site.has.loop",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "helper.chars.bucket.max",
+      "purity": 0.55,
+      "values": 2,
+      "leak": false
+    },
+    {
+      "feature": "helper.lines.bucket.max",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "helper.depth.max",
+      "purity": 0.5,
+      "values": 2,
+      "leak": false
+    },
+    {
+      "feature": "helper.depth.mean",
+      "purity": 0.55,
+      "values": 4,
+      "leak": false
+    },
+    {
+      "feature": "helper.arity.max",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "helper.arity.0",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "helper.arity.1",
+      "purity": 0.54,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "helper.arity.2",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "helper.arity.3plus",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "helper.calls",
+      "purity": 0.54,
+      "values": 3,
+      "leak": false
+    },
+    {
+      "feature": "helper.members",
+      "purity": 0.55,
+      "values": 2,
+      "leak": false
+    },
+    {
+      "feature": "helper.conditionals",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "helper.loops",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "helper.functions",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "helper.identifiers",
+      "purity": 0.55,
+      "values": 2,
+      "leak": false
+    },
+    {
+      "feature": "helper.numbers",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "helper.strings",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "helper.ident.camel",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "helper.ident.snake",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "helper.ident.single",
+      "purity": 0.55,
+      "values": 2,
+      "leak": false
+    },
+    {
+      "feature": "helper.ident.pascal",
+      "purity": 0.55,
+      "values": 2,
+      "leak": false
+    },
+    {
+      "feature": "helper.ident.other",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "helper.has.call",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "helper.has.member",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "helper.has.conditional",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    },
+    {
+      "feature": "helper.has.loop",
+      "purity": 0.5,
+      "values": 1,
+      "leak": false
+    }
+  ],
+  "stump": {
+    "feature": "site.numbers",
+    "threshold": 1.5,
+    "accuracy": 0.64,
+    "balanced": 0.64,
+    "correct": 64
+  },
+  "leaks": 0,
+  "forbidden": [],
+  "prior": {
+    "majority": 0.85,
+    "majorityLabel": "legitimate_local",
+    "source": "ledger shape legitimate_local/not_a_derivation/reimplements, n=1,753, 85% majority",
+    "weights": {
+      "legitimate_local": 0.85,
+      "reimplements": 0.15
+    }
+  },
+  "baseline": {
+    "priorWeightedAccuracy": 0.85,
+    "balancedAccuracy": 0.5
+  }
+}
