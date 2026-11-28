@@ -73,9 +73,9 @@ export const servedStatus = async (input?: {
  * The attention a wait compares: everything a chief would act on, and nothing that merely ages.
  *
  * `ageMinutes` is deliberately absent. It changes on every read, so a signature that included
- * it would wake a wait that had nothing to wake for. `updatedAt` is present because it is the
- * one field that moves when a record is written for any reason — a notify target installed, a
- * gate installed, a phase changed — and every one of those is attention.
+ * it would wake a wait that had nothing to wake for. `updatedAt` is also absent: it moves when
+ * the record is touched for any reason, including a running pass's own bookkeeping, and a
+ * heartbeat must not be woken by a field its line does not show.
  *
  * @param status - the served truth.
  * @returns a stable string that changes exactly when attention does.
@@ -85,7 +85,6 @@ export const attentionOf = (status: Status): string =>
     rows: status.rows.map(({ record, truth }) => [
       record.id,
       record.phase,
-      record.updatedAt,
       record.head,
       record.checkpoint.sha,
       truth.running === null ? null : [truth.running.pass, truth.running.pid],

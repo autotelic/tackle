@@ -79,7 +79,7 @@ const usage = [
   "  factory gates --id <id> --file <gates.json>",
   "  factory notify --id <id> --session <session> [--outcomes done,blocked,gate,failed]",
   "  factory notify --id <id> --clear",
-  "  factory attention --id <id> [--session <session>] [--once] [--interval <ms>] [--max-interval <ms>]",
+  "  factory attention --id <id> [--session <session>] [--once] [--heartbeat] [--interval <ms>] [--max-interval <ms>]",
   "  factory conventions --id <id> [--path AGENTS.md]",
   "  factory retire --id <id> [--close-pr]",
   "  factory daemon start --worker <command> [--interval <ms>]",
@@ -828,6 +828,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
         id: { type: "string" },
         session: { type: "string" },
         once: { type: "boolean", default: false },
+        heartbeat: { type: "boolean", default: false },
         interval: { type: "string" },
         "max-interval": { type: "string" },
       },
@@ -856,48 +857,59 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     if (typeof maximum === "string") return fail(maximum)
     if (initial > maximum) return fail("--interval must not exceed --max-interval")
 
-    const sendAttention = async (): Promise<boolean> => {
+    const heartbeat = parsed.values.heartbeat === true
+    let lastText: string | null = null
+    const sendAttention = async (
+      force: boolean,
+    ): Promise<"sent" | "same" | "failed" | "stopped"> => {
       const served = await servedStatus()
       const row = served.rows.find((entry) => entry.record.id === record.id)
       if (row === undefined) {
         console.log("factory: " + record.id + " attention stopped: workstream not found")
-        return false
+        return "stopped"
       }
-      const answer = sendSession({
-        session,
-        text: attentionText({
-          id: row.record.id,
-          phase: row.record.phase,
-          runningPass: row.truth.running?.pass ?? null,
-          pendingEvents: row.truth.pendingEvents,
-          nextEvent: row.truth.nextEvent?.id ?? null,
-          desk: row.truth.openDesk?.id ?? null,
-          held: row.truth.held?.reason ?? null,
-          checkpoint: row.record.checkpoint.sha ?? null,
-          commit: row.record.head ?? null,
-          lastPass: row.truth.lastReceipt?.pass ?? null,
-        }),
+      const text = attentionText({
+        id: row.record.id,
+        phase: row.record.phase,
+        runningPass: row.truth.running?.pass ?? null,
+        pendingEvents: row.truth.pendingEvents,
+        nextEvent: row.truth.nextEvent?.id ?? null,
+        desk: row.truth.openDesk?.id ?? null,
+        held: row.truth.held?.reason ?? null,
+        checkpoint: row.record.checkpoint.sha ?? null,
+        commit: row.record.head ?? null,
+        lastPass: row.truth.lastReceipt?.pass ?? null,
       })
+      // A running pass writes receipts and touches its record while its printed truth stays
+      // the same. The line, not the signature, is what a chief reads; do not send it twice.
+      if (!force && !heartbeat && text === lastText) {
+        console.log("factory: " + record.id + " attention unchanged")
+        return "same"
+      }
+      const answer = sendSession({ session, text })
+      if (answer.sent) lastText = text
       console.log(
         "factory: " +
           record.id +
           " attention " +
           (answer.sent ? "sent" : "not sent: " + (answer.detail ?? "unknown")),
       )
-      return row.record.phase !== "done"
+      if (row.record.phase === "done") return "stopped"
+      return answer.sent ? "sent" : "failed"
     }
 
     let interval = initial
-    let alive = await sendAttention()
-    if (parsed.values.once || !alive) return
+    const initialSend = await sendAttention(true)
+    if (parsed.values.once || initialSend === "stopped") return
     for (;;) {
       const waited = await waitForAttention({
         seconds: Math.ceil(interval / 1000),
         id: record.id,
       })
-      alive = await sendAttention()
-      if (!alive) return
-      interval = waited.changed ? initial : Math.min(interval * 2, maximum)
+      const sent = await sendAttention(false)
+      if (sent === "stopped") return
+      if (sent === "sent") interval = initial
+      else if (!waited.changed) interval = Math.min(interval * 2, maximum)
     }
   }
 

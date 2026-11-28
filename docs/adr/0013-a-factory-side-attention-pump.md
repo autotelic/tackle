@@ -16,13 +16,13 @@ truth, backing off when nothing changes, so the chief does not carry a polling l
 
 ## Decision
 
-1. Add `factory attention --id <id>` as a factory-side pump. It sends one heartbeat
-   immediately, then repeats after the current interval. The interval starts at one minute and
-   doubles to thirty minutes; a real attention change (running pass, pending event, desk item,
-   held state, receipt, head) resets it to one minute.
-2. The heartbeat is the same truth `factory status` serves: phase, running pass, pending
-   count, next event, desk, held reason, checkpoint, head, last pass. It is not a second store
-   and it does not write. `--once` exists for a test or a one-shot nudge.
+1. Add `factory attention --id <id>` as a factory-side pump. It sends the current truth
+   immediately, then watches with the same wait. The interval starts at one minute and doubles
+   to thirty minutes; a change that alters the printed line resets it to one minute. The
+   default sends only when the line changes; `--heartbeat` opts into repeating it unchanged.
+2. The line is the same truth `factory status` serves: phase, running pass, pending count,
+   next event, desk, held reason, checkpoint, head, last pass. It is not a second store and it
+   does not write. `--once` exists for a test or a one-shot nudge.
 3. The pump uses the existing wait narrowed to one workstream (`waitForAttention({ id })`), so
    another workstream's write does not reset this one's backoff.
 4. Delivery is still `sendSession` — today the local intercom adapter. That is a transport
@@ -33,10 +33,10 @@ truth, backing off when nothing changes, so the chief does not carry a polling l
 
 ## Consequences
 
-- A chief can be woken by the factory every pass/interval without keeping its own ten-minute
-  timer.
-- The pump sends even when nothing moved: that is the heartbeat, and the backoff is what keeps
-  it from becoming noise.
+- A chief can be woken by the factory when the printed truth changes without keeping its own
+  ten-minute timer.
+- The pump is quiet when nothing moved. `--heartbeat` is the explicit choice to send the same
+  line on the backoff schedule, and the reason the default is not a heartbeat.
 - A pass-end `notifyPass` and a heartbeat can both arrive for the same pass. They answer
   different questions — "the pass ended" and "here is the truth now" — and the duplicate is
   accepted until the two are folded into one mailbox record.
