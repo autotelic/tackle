@@ -158,6 +158,8 @@ export const supervisorGuest: RoomGuest = {
             // durable worker the host runs.
             PI_AGENT_MODULES: "/opt/pi/node_modules/@earendil-works",
             FACTORY_TACKLE_ROOT: "/opt/tackle",
+            // The room's durable directory; the worker opens one journal per pass inside it, so
+            // a pass does not cross the bridge carrying every earlier pass's conversation.
             FACTORY_DURABLE_DIR: "/room/durable",
             FACTORY_DURABLE_STORAGE: "jsonl",
             TACKLE_ROOM_SESSION: "/room/session.sqlite",

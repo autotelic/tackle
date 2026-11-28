@@ -6,13 +6,23 @@
  * ~/.factory/sessions. That is a transcript, not a durable task: a crash loses the turn, and
  * the factory has no journal to resume from.
  *
- * This worker opens the room-owned idea in the factory's own durable storage:
+ * This worker opens the room-owned idea in the factory's own durable storage, one journal per
+ * pass:
  *
- *   ~/.factory/durable/<workstream>.sqlite
+ *   ~/.factory/durable/<workstream>.pass-<n>.sqlite
+ *
+ * A journal is a conversation, and Pi Durable replays all of it into each model request. One
+ * journal per workstream therefore grew without bound; a room-bound pass paid for that transcript
+ * on every call, and the guest's V8 CPU budget ran out before the model answered
+ * (`agentos_bridge::queue_tracker v8_cpu_time_ms 30000/30000`). Per-pass journals make a pass
+ * start from its own prompt. Cross-pass history is NOT carried: the only continuity is the
+ * bounded one-line checkpoint the kernel passes as FACTORY_PASS_HANDOFF, summarised from the
+ * previous receipt, and the factory receipt remains the pass record (ADR 0009, ADR 0017).
  *
  * Pi Durable's Harness owns the conversation, tool calls, checkpoints and retries. The factory
  * still owns the pass receipt, event queue, PR and phase. The worker gets the same
- * FACTORY_PROMPT the old script got; the difference is that the run is resumable.
+ * FACTORY_PROMPT the old script got; the difference is that the run is resumable — the journal
+ * key is a function of the pass, so a crash inside a pass resumes that pass's conversation.
  *
  * Pi Durable is installed with Pi, not in this workspace's node_modules. The imports below
  * discover it from the Pi agent directory; when the worker runs inside a room, that directory
@@ -55,6 +65,7 @@ const chord = await import(
 )
 
 const workstream = process.env.FACTORY_WORKSTREAM ?? "unknown"
+const pass = (process.env.FACTORY_PASS ?? "").trim()
 const prompt = process.env.FACTORY_PROMPT ?? ""
 if (prompt.trim() === "") {
   console.error("factory-durable-worker: FACTORY_PROMPT is empty")
@@ -85,7 +96,13 @@ const context = chord.BACKGROUND_CONTEXT
 const directory = join(process.env.FACTORY_DURABLE_DIR ?? join(homedir(), ".factory", "durable"))
 await mkdir(directory, { recursive: true })
 const jsonlStorage = process.env.FACTORY_DURABLE_STORAGE === "jsonl"
-const journal = join(directory, workstream + (jsonlStorage ? "" : ".sqlite"))
+// The kernel stamps FACTORY_PASS_JOURNAL (`<workstream>.pass-<n>`) so both sides agree on one
+// name; a caller with only FACTORY_PASS (a hand run, an older kernel) gets the same shape here.
+// No pass at all is a single long-lived session — the chief — and keeps the workstream's name.
+const journalName =
+  (process.env.FACTORY_PASS_JOURNAL ?? "").trim() ||
+  (pass === "" ? workstream : workstream + ".pass-" + pass)
+const journal = join(directory, journalName + (jsonlStorage ? "" : ".sqlite"))
 const storage = jsonlStorage
   ? await jsonl.openNodeJsonlStorage(journal, context)
   : await sqlite.openNodeSqliteStorage(journal)
@@ -120,15 +137,36 @@ const root = await harness.root(context, {
   },
 })
 harness.resume()
+// The handoff is the only thing this pass is told about earlier ones. It is bounded by the
+// kernel (a receipt summary, not a transcript) and bounded again here, because the env is not
+// the only way this can be set.
+const handoff = (process.env.FACTORY_PASS_HANDOFF ?? "").trim().slice(0, 1200)
+const content =
+  handoff === ""
+    ? prompt
+    : "Continuity checkpoint from the pass before this one (the earlier transcript is not " +
+      "carried; open the worktree and the receipts for detail):\n" +
+      handoff +
+      "\n\n" +
+      prompt
+// The request id names the journal as well as the prompt: the same pass replayed after a crash
+// reuses its submission in its own journal, and a new pass can never match an older one.
 const requestId = createHash("sha256")
-  .update(workstream + "\u0000" + prompt)
+  .update(journalName + "\u0000" + workstream + "\u0000" + prompt)
   .digest("hex")
   .slice(0, 24)
-const submission = await root.submit({ type: "input", content: prompt, requestId }, context)
+const submission = await root.submit({ type: "input", content, requestId }, context)
 const settled = await submission.wait(context)
 if (settled.status !== "done") {
   console.error("factory-durable-worker: " + settled.status + " " + JSON.stringify(settled))
   await close(1)
 }
-console.log("factory-durable-worker: done " + workstream + " journal " + journal)
+console.log(
+  "factory-durable-worker: done " +
+    workstream +
+    " pass " +
+    (pass === "" ? "-" : pass) +
+    " journal " +
+    journal,
+)
 await close(0)

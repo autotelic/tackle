@@ -16,6 +16,7 @@ import { appendEvent, consumeEvents, readEvents, type Event } from "./events.ts"
 import { baseWorkerEnv, prepareWorkstreamCredentials, resolveCredentialEnv } from "./executor.ts"
 import { snapshotJournal } from "./journal.ts"
 import { notifyPass, type Notice } from "./notify.ts"
+import { passHandoff, passJournalKey } from "./pass-journal.ts"
 import { resolveRoom } from "./room-binding.ts"
 import { guestEnv, supervisorGuest, type RoomGuest } from "./room-vm.ts"
 import {
@@ -366,6 +367,38 @@ export const runningPass = async (input: {
     if (decoded.success.pid !== undefined && alive(decoded.success.pid)) return decoded.success.pass
   }
   return undefined
+}
+
+/** The part of an earlier receipt a fresh conversation is told, decoded defensively. */
+const PriorReceipt = Schema.Struct({
+  pass: Schema.Finite,
+  status: Schema.String,
+  phase: Schema.optional(Schema.String),
+  exit: Schema.optional(Schema.Finite),
+  commit: Schema.optional(Schema.String),
+  events: Schema.optional(Schema.Array(Schema.String)),
+})
+
+/**
+ * The handoff from the last charged pass, read from its receipt.
+ *
+ * Each pass opens a fresh durable journal (ADR 0017), so this line is the *only* cross-pass
+ * continuity the worker gets. A missing or unreadable receipt is nothing to say, not a refusal:
+ * the pass still runs, it just starts from its prompt alone.
+ */
+const priorPassHandoff = async (input: {
+  readonly id: string
+  readonly pass: number
+  readonly home?: string | undefined
+}): Promise<string | undefined> => {
+  const text = await readFile(
+    receiptFile({ id: input.id, pass: input.pass, home: input.home }),
+    "utf8",
+  ).catch(() => undefined)
+  if (text === undefined) return undefined
+  const decoded = Schema.decodeResult(Schema.fromJsonString(PriorReceipt))(text)
+  if (Result.isFailure(decoded)) return undefined
+  return passHandoff(decoded.success)
 }
 
 const writeReceipt = async (input: {
@@ -905,16 +938,24 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
       : 2_147_000_000
   const compressReport = join(factoryHome(), "compress", record.id + "-" + pass + ".json")
   await mkdir(join(factoryHome(), "compress"), { recursive: true, mode: 0o700 })
+  // A fresh durable journal per pass, keyed by the pass number: one journal per workstream
+  // replays every earlier turn into this pass's model request, and in a room that transcript is
+  // what exhausts the guest's CPU budget. The pass record stays the receipt (ADR 0009, ADR 0017).
+  const handoff = await priorPassHandoff({ id: record.id, pass: used, home: input.home })
   const workerEnv: NodeJS.ProcessEnv = {
     ...workerBase,
-    // The room's own contract: root, id and the absolute journal path. The worker opens the
-    // same file the control plane checkpoints, so a restarted pass resumes one conversation.
+    // The room's own contract: root, id and the absolute session path. A restarted pass
+    // resumes the conversation its own journal key names, never the whole workstream's.
     ...(room?.environment ?? {}),
     // The worker is an agent this factory creates. Low thinking is the default; a Pi
     // worker must pass it to `pi --thinking` because this env is a descriptor, not a flag.
     FACTORY_THINKING: "low",
     PI_REASONING_LEVEL: "low",
     FACTORY_WORKSTREAM: record.id,
+    FACTORY_PASS: String(pass),
+    // The journal key, computed here so the worker and this record agree on one name.
+    FACTORY_PASS_JOURNAL: passJournalKey({ workstream: record.id, pass }),
+    ...(handoff === undefined ? {} : { FACTORY_PASS_HANDOFF: handoff }),
     FACTORY_PROJECT: record.project,
     FACTORY_PHASE: record.phase,
     FACTORY_EVENTS: JSON.stringify(events),

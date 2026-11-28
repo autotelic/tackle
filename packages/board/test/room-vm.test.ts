@@ -161,6 +161,12 @@ test("a bound pass boots the room's VM and runs the worker in the guest", async 
     )
     // The workstream's own label travels with the worker, not with a terminal it cannot see.
     expect(run?.env.FACTORY_WORKSTREAM).toBe(f.roomId)
+    // The pass names its own durable journal here, so the guest does not replay the
+    // workstream's whole transcript on every model call (ADR 0017).
+    expect(run?.env.FACTORY_PASS).toBe("1")
+    expect(run?.env.FACTORY_PASS_JOURNAL).toBe(f.roomId + ".pass-1")
+    // A first pass has no earlier receipt, so there is nothing to hand over.
+    expect(run?.env.FACTORY_PASS_HANDOFF).toBeUndefined()
 
     // Nothing ran on the host: the only process was the guest's.
     expect(existsSync(hostWitness)).toBe(false)
@@ -170,6 +176,57 @@ test("a bound pass boots the room's VM and runs the worker in the guest", async 
       pid: 4242,
       started: true,
     })
+  } finally {
+    rmSync(f.root, { recursive: true, force: true })
+  }
+}, 20_000)
+
+test("each pass names its own journal and is handed the previous receipt", async () => {
+  const f = await fixture()
+  try {
+    expect((await adopted(f)).ok).toBe(true)
+    await taskEvent(f)
+    const guest = fakeGuest()
+
+    const first = await runPass({
+      id: f.roomId,
+      worker: "true",
+      at: "2026-11-21T00:02:00.000Z",
+      home: f.home,
+      guest,
+    })
+    expect(first.ok).toBe(true)
+    await appendEvent({
+      id: f.roomId,
+      home: f.home,
+      event: {
+        id: "ticket-2",
+        kind: "task",
+        at: "2026-11-21T00:03:00.000Z",
+        payload: { task: "the next pass" },
+        status: "pending",
+      },
+    })
+    const second = await runPass({
+      id: f.roomId,
+      worker: "true",
+      at: "2026-11-21T00:04:00.000Z",
+      home: f.home,
+      guest,
+    })
+    expect(second.ok).toBe(true)
+
+    // Two passes, two journals: the second pass starts from its own prompt instead of
+    // replaying the first one's conversation into the bridge.
+    expect(guest.runs).toHaveLength(2)
+    expect(guest.runs[0]?.env.FACTORY_PASS_JOURNAL).toBe(f.roomId + ".pass-1")
+    expect(guest.runs[1]?.env.FACTORY_PASS).toBe("2")
+    expect(guest.runs[1]?.env.FACTORY_PASS_JOURNAL).toBe(f.roomId + ".pass-2")
+    expect(guest.runs[1]?.env.FACTORY_PASS_JOURNAL).not.toBe(
+      guest.runs[0]?.env.FACTORY_PASS_JOURNAL,
+    )
+    // And the only continuity is a line summarised from the receipt.
+    expect(guest.runs[1]?.env.FACTORY_PASS_HANDOFF).toContain("pass 1: status done")
   } finally {
     rmSync(f.root, { recursive: true, force: true })
   }
