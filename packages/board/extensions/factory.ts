@@ -23,7 +23,7 @@
  * This file is not typechecked by the package: pi loads it and strips the types itself.
  */
 import { existsSync, watch } from "node:fs"
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises"
+import { mkdir, open, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { homedir, hostname } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
@@ -181,7 +181,7 @@ export default function (pi: ExtensionAPI): void {
       if (!name.endsWith(".json")) continue
       const id = name.slice(0, -".json".length)
       if (deliveredNotices.has(id)) continue
-      if (names.includes(id + ".ack")) continue
+      if (names.includes(id + ".ack") || names.includes(id + ".claim")) continue
       const text = await readFile(join(directory, name), "utf8").catch(() => undefined)
       if (text === undefined) continue
       let notice: any
@@ -191,19 +191,35 @@ export default function (pi: ExtensionAPI): void {
         continue
       }
       if (notice?.session !== sessionId || typeof notice.text !== "string") continue
-      deliveredNotices.add(id)
-      pi.sendMessage(
-        {
-          customType: "factory",
-          content: notice.text,
-          display: true,
-          details: { boardNotice: id },
+      // Claim before injecting. A reload can leave two watchers on one directory; both can pass
+      // an ack check before either writes the ack. O_EXCL is the one atomic decision.
+      const claimed = await open(join(directory, id + ".claim"), "wx").then(
+        async (handle) => {
+          await handle.close()
+          return true
         },
-        { triggerTurn: true, deliverAs: "followUp" },
+        () => false,
       )
-      await writeFile(join(directory, id + ".ack"), new Date().toISOString() + "\n").catch(
-        () => undefined,
-      )
+      if (!claimed) continue
+      deliveredNotices.add(id)
+      try {
+        pi.sendMessage(
+          {
+            customType: "factory",
+            content: notice.text,
+            display: true,
+            details: { boardNotice: id },
+          },
+          { triggerTurn: true, deliverAs: "followUp" },
+        )
+        await writeFile(join(directory, id + ".ack"), new Date().toISOString() + "\n").catch(
+          () => undefined,
+        )
+      } catch (cause) {
+        deliveredNotices.delete(id)
+        await rm(join(directory, id + ".claim"), { force: true }).catch(() => undefined)
+        throw cause
+      }
     }
   }
 
