@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process"
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { alive } from "@autotelic/room/run"
-import { changedPaths, subjectFor } from "./commit.ts"
+import { selectShipPaths, subjectFor } from "./commit.ts"
 import { passesUsed, runningPass } from "./kernel.ts"
 import { readWorkstream, workstreamDir, writeWorkstream } from "./store.ts"
 
@@ -41,14 +41,24 @@ export const sweepDirty = async (input: {
   if (status.status !== 0)
     return { ok: false, reason: "SweepStatusFailed: " + (status.stderr ?? "").trim() }
   if ((status.stdout ?? "").trim() === "") return { ok: true }
+  const selection = await selectShipPaths({
+    id: input.id,
+    status: status.stdout ?? "",
+    home: input.home,
+  })
+  if (selection.paths.length === 0) {
+    for (const path of selection.scratch)
+      console.log("factory daemon: " + input.id + " left untracked and unnamed: " + path)
+    return { ok: true }
+  }
   const used = await passesUsed({ id: input.id, home: input.home })
   const subject = await subjectFor({
     id: input.id,
-    changed: changedPaths(status.stdout ?? ""),
+    changed: selection.paths,
     pass: used + 1,
     home: input.home,
   })
-  const added = git(record.path, ["add", "-A"])
+  const added = git(record.path, ["add", "--", ...selection.paths])
   if (added.status !== 0)
     return { ok: false, reason: "SweepAddFailed: " + (added.stderr ?? "").trim() }
   const committed = git(record.path, ["commit", "--no-verify", "-m", subject])

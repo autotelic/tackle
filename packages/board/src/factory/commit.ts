@@ -58,3 +58,34 @@ export const subjectFor = async (input: {
   if (labels.length > 1) return labels.length + " tickets — " + labels.join(", ")
   return input.id + " worktree (pass " + input.pass + ")"
 }
+
+/**
+ * Which dirty paths the factory is allowed to commit.
+ *
+ * Tracked files are the branch's own history and always ship. An untracked path ships only when
+ * a pending contract names it; otherwise it is scratch (`__probe.mjs`, a second README rewrite)
+ * and is left for its author. The sweep must not turn experimentation into history.
+ */
+export const selectShipPaths = async (input: {
+  readonly id: string
+  readonly status: string
+  readonly home?: string | undefined
+}): Promise<{ readonly paths: ReadonlyArray<string>; readonly scratch: ReadonlyArray<string> }> => {
+  const entries = input.status
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .filter((line) => line.length > 3)
+    .map((line) => ({ untracked: line.startsWith("??"), path: line.slice(3).trim() }))
+  const pending = (await readEvents({ id: input.id, home: input.home })).filter(
+    (event) => event.status === "pending",
+  )
+  const contracts = pending.map((event) => textOf(event.payload))
+  const paths: Array<string> = []
+  const scratch: Array<string> = []
+  for (const entry of entries) {
+    if (!entry.untracked || contracts.some((text) => text.includes(entry.path))) {
+      paths.push(entry.path)
+    } else scratch.push(entry.path)
+  }
+  return { paths, scratch }
+}
