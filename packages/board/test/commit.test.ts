@@ -36,3 +36,36 @@ test("a sweep ships tracked and contract-named paths, and leaves unnamed scratch
     rmSync(home, { recursive: true, force: true })
   }
 })
+
+test("a contract's directory and brace shorthand cover implied sibling files", async () => {
+  const home = mkdtempSync(join(tmpdir(), "factory-ship-implied-"))
+  try {
+    await appendEvent({
+      id: "ws",
+      home,
+      event: {
+        id: "task-2",
+        kind: "task",
+        at: "2026-11-29T00:00:00.000Z",
+        payload: {
+          task: "WRITE CONTRACT: `services/ui/app/components/StatusPill/{index,parts}.tsx`",
+        },
+        status: "pending",
+      },
+    })
+    const selected = await selectShipPaths({
+      id: "ws",
+      home,
+      status:
+        "?? services/ui/app/components/StatusPill/index.tsx\n?? services/ui/app/components/StatusPill/parts.test.tsx\n?? services/ui/app/components/StatusPill/context.tsx\n?? __probe.mjs\n",
+    })
+    expect(selected.paths).toEqual([
+      "services/ui/app/components/StatusPill/index.tsx",
+      "services/ui/app/components/StatusPill/parts.test.tsx",
+      "services/ui/app/components/StatusPill/context.tsx",
+    ])
+    expect(selected.scratch).toEqual(["__probe.mjs"])
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
