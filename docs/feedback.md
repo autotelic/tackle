@@ -72,6 +72,7 @@ reporter read the artefact it had, and the artefact was wrong for it.
 | `report-tackle-factory-1795326769939`   | `conformance:factory run --id tackle-factory --worker <worker> (change set):6d4bc28c96c0`                                                                  | conformance | `fixed`       | fixed in `3a465cb1`; the diff base is the pass's own `rev-parse HEAD`                                                                                         |
 | `report-permissions-1862-1795367455336` | `conformance:node -e "require('./packages/domain/dist/permissions/conditions.js')" and grep -rn shared_with_my_company:52d5f75b7746`                       | conformance | `owner-repo`  | permissions-1862: its `packages/domain` conditions catalogue — one declared key, no body; queued behind `desk-r1862a`                                         |
 | `report-permissions-1862-1795381355167` | `ergonomics:read this session's 69 user messages and categorise the ones a guardrail should have caught:243cf011696f`                                      | ergonomics  | `gate-defect` | `desk-tackle-factory-branch-guard`: one `symbolic-ref` call from `runPass`; four mechanisms already ship, one shipped in this pass, the rest classified below |
+| `report-enterprise-1854-1795985146010`  | `blocker:linearis issues update AUT-239 --labels hold --label-by adding:4dbe68467e49`                                                                      | blocker     | `waiting`     | `desk-enterprise-1854-1795909222915` — credential path for a live revision in `forest-builder-demo-437619`; AUT-239 held, queue advanced to AUT-242           |
 
 ### Case: the REST shard that named no test
 
@@ -539,6 +540,24 @@ meets the same trap until the `dist` question in MIGRATION.md item 2 is settled.
 **What would change it:** the branch guard landing (the row closes as `fixed` with the commit and the two
 fixtures); a requesting repo enabling `plumb-effect` and closing four rows as `fixed` by configuration; or a
 `shape` key measured against a literal-only pair, which turns the one `waiting` row into evidence either way.
+
+### Case: the event that stopped re-arming and the credential it left behind
+
+`report-enterprise-1854-1795985146010` is a blocker report whose own lines say the tooling half is already
+done. The command — `linearis issues update AUT-239 --labels hold --label-by adding` — applied the label
+(verified `state: In Review`, labels `[hold]`), the `linear:issue:3ebb6cf1…` event was consumed, and the
+ledger moved on (69 consumed / 33 pending, next pending AUT-242). What is left is not a defect in this
+repo: `desk-enterprise-1854-1795909222915` holds the credential path for a live revision of the enterprise
+image in `forest-builder-demo-437619`, which a workstream cannot supply and this one may not touch.
+
+Verdict `waiting`, not `owner-repo`: the enterprise workstream already owns the desk item and the queue
+has advanced; the report names the resource, so a second row here would be a mail without a destination.
+Nothing in tackle was edited, and no Linear state was moved — AUT-239 and AUT-242 are another
+workstream's tickets.
+
+**What would change it:** the desk item answered with a credential path, after which the live revision is
+the enterprise workstream's to run; or the same event re-arming after consumption, which is a
+`factory-defect` in `packages/board/src/factory/**` and a protected-path ask rather than a trunk edit.
 
 ## 4. What a verdict is not
 
