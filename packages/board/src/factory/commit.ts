@@ -80,6 +80,8 @@ const isTestSibling = (
 ): boolean => {
   const name = basename(path)
   const inTestDirectory = path.includes("/test/") || path.includes("/tests/")
+  const testStem = name.replace(/\.(?:test|spec)\.[^.]+$/u, "")
+  if (inTestDirectory && trackedStems.has(testStem)) return true
   for (const candidate of named) {
     const stem = basename(candidate).replace(/\.[^.]+$/u, "")
     if (dirname(candidate) === dirname(path)) {
