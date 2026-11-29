@@ -450,9 +450,17 @@ export const deskEvents = async (input: {
   return events
 }
 
-/** Read the project's open Linear issues after the workstream's Linear cursor. */
+/**
+ * Read the project's open Linear issues, after the cursor or the whole open set.
+ *
+ * A poll reads only issues updated after the workstream's Linear cursor, so a pass that already
+ * saw an issue is not handed it twice. The pass boundary uses the other rule: every open issue is
+ * work until it is Done, so `allOpen` drops the cursor and queues the project's whole open set.
+ * The event ids are deterministic, so a re-poll cannot duplicate one.
+ */
 export const linearEvents = (input: {
   readonly record: Workstream
+  readonly allOpen?: boolean | undefined
   readonly runLinear?: ((args: ReadonlyArray<string>) => Result.Result<string, string>) | undefined
 }): ReadonlyArray<WatchEvent> => {
   if (input.record.linearProjectId === undefined) return []
@@ -469,7 +477,7 @@ export const linearEvents = (input: {
       (issue) =>
         issue.project?.id === input.record.linearProjectId &&
         linearIssueInScope(issue) &&
-        Date.parse(issue.updatedAt) > since &&
+        (input.allOpen === true || Date.parse(issue.updatedAt) > since) &&
         !linearIssueClosed(issue.state),
     )
     .map((issue) => ({
@@ -584,15 +592,21 @@ export const watchOnce = async (input: {
   const found = await readWorkstream({ id: input.id, home: input.home })
   if (found === undefined) return { appended: [], passes: [] }
   let record = found
+  const readExisting = await readEvents({ id: input.id, home: input.home })
+  // A pending task is the work this pass runs. Queueing the project's open issues beside it
+  // would start a second pass on the same turn and split the effort; the open set waits until
+  // the task is consumed, then the next boundary queues it.
+  const pendingTask = readExisting.some(
+    (event) => event.status === "pending" && event.kind === "task",
+  )
   const polled = [
     ...githubEvents({ record, runGh: input.runGh, at: input.at }),
     ...baseEvents({ record, runGit: input.runGit }),
-    ...linearEvents({ record, runLinear: input.runLinear }),
+    ...(pendingTask ? [] : linearEvents({ record, runLinear: input.runLinear, allOpen: true })),
     ...(await reportEvents({ record })),
     ...(await deskEvents({ record, home: input.home })),
   ]
   const candidates = input.events ?? polled
-  const readExisting = await readEvents({ id: input.id, home: input.home })
   const staleDesk = readExisting
     .filter(
       (event) =>
