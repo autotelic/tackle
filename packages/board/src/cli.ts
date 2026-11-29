@@ -6,6 +6,7 @@ import {
   type IncomingMessage,
   type ServerResponse,
 } from "node:http"
+import { request as requestUpstreamTls } from "node:https"
 import { existsSync } from "node:fs"
 import { json } from "./http.ts"
 import { chmod, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises"
@@ -247,7 +248,7 @@ const observe = async (root: string) => {
       roomFacts.map(async ({ room, run, worktree }) => {
         // A VM service has no host lease: its port lives inside the guest, and the board asks
         // the supervisor for the health path instead of probing a host port.
-        if (room.runtime?.kind === "agentos") {
+        if (room.runtime?.kind === "agentos" && room.runtime.previewPort !== undefined) {
           const declared = room.service
           const port = room.runtime.previewPort
           if (declared === undefined || port === undefined) return undefined
@@ -883,38 +884,45 @@ const servePreview = async ({
     response.end(body)
     return
   }
-  const upstream = requestUpstream(
-    {
-      host: "127.0.0.1",
-      port: target.port,
-      path: preview.value.path,
-      method: "GET",
-      // One connection per preview request, closed with the answer: no pool outlives the page.
-      agent: false,
-      headers: {
-        ...Object.fromEntries(
-          Object.entries(request.headers).filter(
-            ([name, value]) => value !== undefined && !hopByHopHeaders.has(name.toLowerCase()),
+  const forward = (secure: boolean): void => {
+    const upstream = (secure ? requestUpstreamTls : requestUpstream)(
+      {
+        host: "127.0.0.1",
+        port: target.port,
+        path: preview.value.path,
+        method: "GET",
+        // One connection per preview request, closed with the answer: no pool outlives the page.
+        agent: false,
+        rejectUnauthorized: false,
+        headers: {
+          ...Object.fromEntries(
+            Object.entries(request.headers).filter(
+              ([name, value]) => value !== undefined && !hopByHopHeaders.has(name.toLowerCase()),
+            ),
           ),
-        ),
-        // The app resolves a tenant from Host. A preview host is not a tenant; allow the shop
-        // to name the upstream Host explicitly instead of forwarding the board's own host.
-        host: process.env.FACTORY_PREVIEW_HOST ?? "127.0.0.1",
+          // The app resolves a tenant from Host. A preview host is not a tenant; allow the shop
+          // to name the upstream Host explicitly instead of forwarding the board's own host.
+          host: process.env.FACTORY_PREVIEW_HOST ?? "127.0.0.1",
+        },
       },
-    },
-    (answer) => {
-      response.writeHead(answer.statusCode ?? 502, answer.headers)
-      answer.pipe(response)
-    },
-  )
-  // SAFETY: a refused or reset connection is the observation this route exists to report; it
-  // becomes a 502 unless the answer already began, in which case the stream is truncated.
-  upstream.on("error", () => {
-    if (response.headersSent) response.destroy()
-    else json({ response, status: 502, body: { error: "preview did not answer" } })
-  })
-  response.once("close", () => upstream.destroy())
-  upstream.end()
+      (answer) => {
+        response.writeHead(answer.statusCode ?? 502, answer.headers)
+        answer.pipe(response)
+      },
+    )
+    // An HTTPS-only dev server reset the plain request; retry TLS before calling it dead.
+    upstream.on("error", () => {
+      if (!secure) {
+        forward(true)
+        return
+      }
+      if (response.headersSent) response.destroy()
+      else json({ response, status: 502, body: { error: "preview did not answer" } })
+    })
+    response.once("close", () => upstream.destroy())
+    upstream.end()
+  }
+  forward(false)
 }
 
 const serve = async ({
