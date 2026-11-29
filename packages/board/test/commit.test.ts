@@ -22,9 +22,15 @@ test("a sweep ships tracked and contract-named paths, and leaves unnamed scratch
     const selected = await selectShipPaths({
       id: "ws",
       home,
-      status: "?? services/ui/app/parts.tsx\n?? __probe.mjs\n M README.md\n",
+      status:
+        "?? services/ui/app/parts.tsx\n?? __probe.mjs\n M README.md\nR  old/place.ts -> new/place.ts\n",
     })
-    expect(selected.paths).toEqual(["services/ui/app/parts.tsx", "README.md"])
+    expect(selected.paths).toEqual([
+      "services/ui/app/parts.tsx",
+      "README.md",
+      "old/place.ts",
+      "new/place.ts",
+    ])
     expect(selected.scratch).toEqual(["__probe.mjs"])
   } finally {
     rmSync(home, { recursive: true, force: true })
