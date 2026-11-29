@@ -29,6 +29,7 @@ import {
   readEvents,
   type Provenance,
 } from "./events.ts"
+import { parseBullets, queueTasks } from "./intake.ts"
 import { heldBy, type WorkstreamTruth } from "./truth.ts"
 import { runPass } from "./kernel.ts"
 import {
@@ -74,7 +75,8 @@ const usage = [
   "  factory executor prepare --id <id>",
   "  factory executor lease --id <id> [--ttl <seconds>] [--out <file>]",
   "  factory telemetry [--since <iso>] [--json] [--check]",
-  "  factory event --id <id> --kind <kind> [--payload <json>] [--at <iso>]",
+  "  factory event --id <id> --kind <kind> [--payload <json>] [--at <iso>] [--source linear|chat|signal --ref <ref> --title <text> --evidence <passage>]",
+  "  factory queue --id <id> [--text <bullet list> | --file <path>] [--source chat|signal] [--at <iso>]",
   "  factory event retire --id <id> --event <event-id>",
   "  factory event resolve --id <id> --event <event-id> --reason <text>",
   "  factory adopt-commits --id <id> --from <ref> --commits <sha,sha> [--policy keep-parent|prefer-source] --expected-head <sha>",
@@ -510,6 +512,45 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
         parsed.values.id +
         (provenance === undefined ? "" : " (" + provenance.source + " " + provenance.ref + ")"),
     )
+    return
+  }
+
+  if (command === "queue" || command === "intent") {
+    const parsed = parseArgs({
+      args: argv.slice(1),
+      options: {
+        id: { type: "string" },
+        text: { type: "string" },
+        file: { type: "string" },
+        source: { type: "string", default: "chat" },
+        at: { type: "string" },
+      },
+      allowPositionals: false,
+    })
+    if (parsed.values.id === undefined) return fail("queue needs --id")
+    if (!isSource(parsed.values.source)) return fail("--source must be linear, chat or signal")
+    const text =
+      parsed.values.text ??
+      (parsed.values.file === undefined ? "" : await readFile(parsed.values.file, "utf8"))
+    const items = parseBullets(text)
+    if (items.length === 0) return fail("queue needs a bullet list in --text or --file")
+    const at = parsed.values.at ?? new Date().toISOString()
+    const { queued, known } = await queueTasks({
+      id: parsed.values.id,
+      at,
+      items,
+      source: parsed.values.source,
+    })
+    console.log(
+      "factory: queued " +
+        queued.length +
+        " of " +
+        items.length +
+        " item(s) for " +
+        parsed.values.id +
+        (known.length === 0 ? "" : ", " + known.length + " already queued"),
+    )
+    for (const id of queued) console.log("  " + id)
     return
   }
 

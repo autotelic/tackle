@@ -48,11 +48,16 @@ What exists:
 
 - Every source can queue into the same log, and a re-run of any producer is a no-op. `docs/signals.md`
   already describes where evidence comes from; the contract above is the door it comes in by.
-- Open, next events (not built here): the chat-list queue surface (`factory intent` / `factory queue`
-  taking a bullet list in one action), the boundary that syncs every configured source rather than
+- The chat-list surface is `factory queue --id <workstream> [--text <bullets> | --file <path>]
+  [--source chat|signal]` (`intake.ts:queueTasks`): each bullet becomes a `task` event with chat
+  provenance keyed by its words (`chat:<slug>`), so re-sending a list, or reordering it, queues
+  nothing twice. `factory intent` is the same command. The list is prose, not a ledger: the item
+  keeps its own source, the event only names it.
+- Open, next events (not built here): the boundary that syncs every configured source rather than
   Linear alone (`watchOnce`, `watch.ts:601-672`), and the source-exhaustion check that makes a
   workstream done only when no source has pending work (`isWork`, `watch.ts:487`). Until the boundary
   knows a source, a chat or signal item is queued by hand and is exhausted when its events are
   consumed.
 - `packages/board/test/events.test.ts` pins idempotency and the bound; `watch.test.ts` pins the
-  Linear provenance.
+  Linear provenance; `intake.test.ts` pins the chat list (quiet re-run, repeated bullet, signal
+  source) and `factory-cli.test.ts` pins the command.
