@@ -19,11 +19,16 @@ smallest client that does not invent a second store.
 1. `notify.transport` is `intercom` (default) or `board`. A board-transport workstream
    prefers the board extension, but falls back to intercom when no live extension heartbeat
    exists. The heartbeat is the difference between "the board client is watching" and "only
-   the record exists".
+   the record exists". A board notice is acknowledged only when the client writes the ack for
+   that notice; a heartbeat is not an acknowledgement.
 2. `packages/board/extensions/factory.ts` is a Pi extension. It watches `FACTORY_HOME`'s
    workstreams and desk, reads `factory status --json`, filters records whose notify target is
    this session and whose transport is `board`, and injects one custom message through
-   `pi.sendMessage` when the printed truth changes.
+   `pi.sendMessage` when the printed truth changes. It also watches
+   `FACTORY_HOME/board/notices/<session>/`: `notifyPass` posts one JSON notice there, waits
+   bounded for the matching `.ack`, and only then records `sent: true` for the board.
+   `board-wake-unconfirmed` on the receipt means the ack did not arrive and intercom carried
+   the notice instead.
 3. The first scan seeds the signature; a plain start does not send the current status. Changes
    after that are delivered. `/factory-inbox` prints the current board truth for this session.
    The extension writes a heartbeat every 20 seconds; without a fresh heartbeat the factory
@@ -40,7 +45,8 @@ smallest client that does not invent a second store.
   The factory record is the source; the extension is the wake; intercom is the fallback, not
   the primary.
 - The extension can only deliver while the session is running. If it is not loaded, the board
-  still shows the truth and `/factory-inbox` is the manual pull; there is no durable ack yet.
+  still shows the truth and `/factory-inbox` is the manual pull; the notice times out and
+  intercom carries it, with `board-wake-unconfirmed` on the receipt.
 - A failed read is an `ui.notify` error, not a lost pass. The receipt remains the record.
-- The next reliability cut is an outbox/ack: a notice that survives a dead session and a
-  failure that becomes a visible desk item, rather than a line only the extension could read.
+- The board's wake is its ack: a notice that no client acknowledged is never reported as a
+  board delivery, so the fallback cannot be mistaken for a quiet board.

@@ -7,7 +7,7 @@ import { adopt, type AdoptInput } from "../src/factory/adopt.ts"
 import { raiseDesk } from "../src/factory/desk.ts"
 import { appendEvent } from "../src/factory/events.ts"
 import { runPass } from "../src/factory/kernel.ts"
-import { boardHeartbeatFile, notifyPass } from "../src/factory/notify.ts"
+import { notifyPass, type BoardNotice } from "../src/factory/notify.ts"
 import { readWorkstream, workstreamFile } from "../src/factory/store.ts"
 
 /* oxlint-disable plumb/prefer-property-tests -- one fixed scratch repository and one fake CLI. */
@@ -107,33 +107,8 @@ test("a board-transport workstream falls back to intercom without a live extensi
   const f = fixture()
   try {
     const intercom = fakeIntercom(f)
+    process.env.FACTORY_BOARD_ACK_TIMEOUT_MS = "10"
     expect((await adopted(f, { notify: { session: "herdr", transport: "board" } })).ok).toBe(true)
-    await taskEvent(f)
-    const result = await runPass({
-      id: "permissions-1862",
-      worker: "echo done > pass.txt",
-      at: "2026-11-23T00:02:00.000Z",
-      home: f.home,
-    })
-    expect(result.ok).toBe(true)
-    expect(intercom.sent()).toHaveLength(1)
-    expect(result.receipt?.notify).toMatchObject({ sent: true })
-  } finally {
-    delete process.env.PI_INTERCOM_CLI
-    rmSync(f.root, { recursive: true, force: true })
-  }
-}, 20_000)
-
-test("a live board heartbeat does not suppress intercom until a wake is acknowledged", async () => {
-  const f = fixture()
-  try {
-    const intercom = fakeIntercom(f)
-    expect((await adopted(f, { notify: { session: "herdr", transport: "board" } })).ok).toBe(true)
-    mkdirSync(join(f.home, "extensions"), { recursive: true })
-    writeFileSync(
-      boardHeartbeatFile({ session: "herdr", home: f.home }),
-      JSON.stringify({ session: "herdr", at: new Date().toISOString(), pid: process.pid }) + "\n",
-    )
     await taskEvent(f)
     const result = await runPass({
       id: "permissions-1862",
@@ -144,6 +119,80 @@ test("a live board heartbeat does not suppress intercom until a wake is acknowle
     expect(result.ok).toBe(true)
     expect(intercom.sent()).toHaveLength(1)
     expect(result.receipt?.notify).toMatchObject({
+      sent: true,
+      detail: "board-wake-unconfirmed; sent intercom",
+    })
+  } finally {
+    delete process.env.PI_INTERCOM_CLI
+    delete process.env.FACTORY_BOARD_ACK_TIMEOUT_MS
+    rmSync(f.root, { recursive: true, force: true })
+  }
+}, 20_000)
+
+test("a board acknowledgement suppresses intercom", async () => {
+  const f = fixture()
+  try {
+    const intercom = fakeIntercom(f)
+    expect((await adopted(f, { notify: { session: "herdr", transport: "board" } })).ok).toBe(true)
+    const posted: Array<BoardNotice> = []
+    const notice = await notifyPass({
+      at: "2026-11-23T00:02:00.000Z",
+      home: f.home,
+      board: {
+        post: async (item) => {
+          posted.push(item)
+        },
+        waitForAck: async (item) => posted.some((candidate) => candidate.id === item.id),
+      },
+      outcome: {
+        ok: true,
+        receipt: {
+          workstream: "permissions-1862",
+          pass: 1,
+          phase: "build",
+          checkpoint: "a".repeat(40),
+          commit: "b".repeat(40),
+        },
+      },
+    })
+    expect(posted).toHaveLength(1)
+    expect(posted[0]?.text).toContain("factory permissions-1862 pass #1 done")
+    expect(intercom.sent()).toHaveLength(0)
+    expect(notice).toMatchObject({ session: "herdr", outcome: "done", sent: true })
+    expect(notice?.detail).toBeUndefined()
+  } finally {
+    delete process.env.PI_INTERCOM_CLI
+    rmSync(f.root, { recursive: true, force: true })
+  }
+}, 20_000)
+
+test("a board timeout sends intercom and records the fallback", async () => {
+  const f = fixture()
+  try {
+    const intercom = fakeIntercom(f)
+    expect((await adopted(f, { notify: { session: "herdr", transport: "board" } })).ok).toBe(true)
+    const notice = await notifyPass({
+      at: "2026-11-23T00:02:00.000Z",
+      home: f.home,
+      board: {
+        post: async () => undefined,
+        waitForAck: async () => false,
+      },
+      outcome: {
+        ok: true,
+        receipt: {
+          workstream: "permissions-1862",
+          pass: 1,
+          phase: "build",
+          checkpoint: "a".repeat(40),
+          commit: "b".repeat(40),
+        },
+      },
+    })
+    expect(intercom.sent()).toHaveLength(1)
+    expect(notice).toMatchObject({
+      session: "herdr",
+      outcome: "done",
       sent: true,
       detail: "board-wake-unconfirmed; sent intercom",
     })
