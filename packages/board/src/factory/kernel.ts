@@ -433,11 +433,11 @@ const priorNoWork = async (input: {
 }
 
 /**
- * Whether the pass left a typed refusal or desk item instead of code.
+ * Whether the pass left a decision or evidence instead of code.
  *
  * A read-only pass (reconcile) writes its evidence outside the repo, and a pass that stops for
- * a human raises a desk item. Both are work even when `git status` is clean, so they are the
- * exception the no-work contract allows (`docs/workstream.md` invariant 4).
+ * a human raises a desk item or a blocked report. All are work even when `git status` is clean,
+ * so they are the exception the no-work contract allows (`docs/workstream.md` invariant 4).
  */
 export const producedDecision = async (input: {
   readonly id: string
