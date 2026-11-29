@@ -844,6 +844,7 @@ export const watchOnce = async (input: {
   }
   const appended: Array<string> = []
   const passes: Array<PassOutcome> = []
+  let started = false
   const priority = (kind: string): number => (kind === "review" ? 0 : kind === "comment" ? 1 : 2)
   const issueRank = (event: WatchEvent): number => {
     if (event.kind !== "issue") return 0
@@ -1032,7 +1033,10 @@ export const watchOnce = async (input: {
       })
       appended.push(event.id)
     }
-    if (!decision.wake) continue
+    // Append every candidate in this poll, but start at most one pass. The remaining events
+    // are pending for the next poll, with that poll's own timestamp.
+    if (!decision.wake || started) continue
+    started = true
     const pass = await runPass({
       id: input.id,
       worker: input.worker,
@@ -1041,9 +1045,6 @@ export const watchOnce = async (input: {
       eventIds: [event.id],
     })
     passes.push(pass)
-    // One pass per poll. A poll that keeps looping starts every queued pass with the same
-    // `input.at`, drains the whole queue without letting the queue be re-read, and makes the
-    // receipts indistinguishable. The next poll owns the next event.
     if (pass.ok) {
       const current = await readWorkstream({ id: input.id, home: input.home })
       if (current !== undefined) {
@@ -1069,7 +1070,6 @@ export const watchOnce = async (input: {
           await writeWorkstream({ record: next, home: input.home })
       }
     }
-    break
   }
   return { appended, passes }
 }
