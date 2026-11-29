@@ -8,6 +8,10 @@ export const changedPaths = (status: string): ReadonlyArray<string> =>
     .filter((line) => line.length > 3)
     .map((line) => line.slice(3).trim())
 
+/** Linear escapes underscores in prose; git paths do not. Match the same string. */
+export const normalizeContractText = (text: string): string =>
+  text.replaceAll("\\\\_", "_").replaceAll("\\_", "_")
+
 const textOf = (payload: unknown): string => {
   if (typeof payload !== "object" || payload === null) return ""
   const value = payload as {
@@ -16,9 +20,11 @@ const textOf = (payload: unknown): string => {
     readonly description?: unknown
     readonly task?: unknown
   }
-  return [value.identifier, value.title, value.description, value.task]
-    .filter((part): part is string => typeof part === "string")
-    .join("\n")
+  return normalizeContractText(
+    [value.identifier, value.title, value.description, value.task]
+      .filter((part): part is string => typeof part === "string")
+      .join("\n"),
+  )
 }
 
 const labelOf = (event: Event): string | undefined => {
