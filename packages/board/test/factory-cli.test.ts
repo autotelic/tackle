@@ -40,6 +40,34 @@ const record = {
   updatedAt: "2026-11-23T00:00:00.000Z",
 }
 
+test("fleet --json reads the slots, the queue and the meters without scheduling", () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-fleet-"))
+  try {
+    const home = join(root, "home")
+    mkdirSync(join(home, "workstreams"), { recursive: true })
+    const env: NodeJS.ProcessEnv = { ...process.env, FACTORY_HOME: home }
+    // No usage endpoint in a test: the view must render "unknown", not reach the network.
+    delete env.FACTORY_USAGE_URL
+    const out = execFileSync(
+      process.execPath,
+      ["--conditions=development", cli, "fleet", "--json"],
+      {
+        encoding: "utf8",
+        env,
+      },
+    )
+    const view = JSON.parse(out) as Record<string, unknown>
+    // The shape is stable even on an empty home: empty lists, a slot ceiling, no 429s.
+    expect(view.active).toEqual([])
+    expect(view.queued).toEqual([])
+    expect(view.lastRateLimit).toEqual({})
+    expect((view.slots as { limit: number }).limit).toBeGreaterThan(0)
+    expect(view.meters).toBeTruthy()
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test("adopt-commits queues a provenance-bearing task event", () => {
   const root = mkdtempSync(join(tmpdir(), "factory-adopt-"))
   try {

@@ -57,6 +57,8 @@ import {
 import { runDaemon, startDaemon, stopDaemon } from "./daemon.ts"
 import { runReady } from "./ready.ts"
 import { readTelemetry } from "./telemetry.ts"
+import { readUsage, renderUsage, usageJson } from "./usage.ts"
+import { fleetJson, fleetView, renderFleet } from "./fleet.ts"
 import { watchOnce } from "./watch.ts"
 
 const usage = [
@@ -75,6 +77,8 @@ const usage = [
   "  factory executor prepare --id <id>",
   "  factory executor lease --id <id> [--ttl <seconds>] [--out <file>]",
   "  factory telemetry [--since <iso>] [--json] [--check]",
+  "  factory usage [--json]",
+  "  factory fleet [--json]",
   "  factory event --id <id> --kind <kind> [--payload <json>] [--at <iso>] [--source linear|chat|signal --ref <ref> --title <text> --evidence <passage>]",
   "  factory queue --id <id> [--text <bullet list> | --file <path>] [--source chat|signal] [--at <iso>]",
   "  factory event retire --id <id> --event <event-id>",
@@ -271,6 +275,36 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
           "$" + session.costUsd.toFixed(3),
         ].join("  "),
       )
+    return
+  }
+
+  if (command === "usage") {
+    const parsed = parseArgs({
+      args: argv.slice(1),
+      options: { json: { type: "boolean", default: false } },
+      allowPositionals: false,
+    })
+    const result = await readUsage(
+      process.env.FACTORY_USAGE_URL === undefined ? {} : { url: process.env.FACTORY_USAGE_URL },
+    )
+    if (parsed.values.json) {
+      console.log(usageJson(result))
+    } else {
+      console.log(renderUsage(result))
+    }
+    // A meter read is a report, not a gate: the caller decides what a percentage means.
+    return
+  }
+
+  if (command === "fleet") {
+    const parsed = parseArgs({
+      args: argv.slice(1),
+      options: { json: { type: "boolean", default: false } },
+      allowPositionals: false,
+    })
+    // A view: one read of the slots, the logs and the meters, then print. It schedules nothing.
+    const view = await fleetView()
+    console.log(parsed.values.json ? fleetJson(view) : renderFleet(view))
     return
   }
 
