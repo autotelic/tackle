@@ -59,6 +59,7 @@ import { noRowCoercionRule } from "./rules/no-row-coercion.js";
 import { noStringInstantRule } from "./rules/no-string-instant.js";
 import { routeNestedRequiresOutletRule } from "./rules/route-nested-requires-outlet.js";
 import { modalRouteRendersDialogRule } from "./rules/modal-route-renders-dialog.js";
+import { importBoundaryRule } from "./rules/import-boundary.js";
 /** Generic Oxlint rules that reject low-evidence and low-signal implementation patterns. */
 const plumbPlugin = eslintCompatPlugin({
     meta: { name: "plumb" },
@@ -123,6 +124,7 @@ const plumbPlugin = eslintCompatPlugin({
         "no-string-instant": noStringInstantRule,
         "route-nested-requires-outlet": routeNestedRequiresOutletRule,
         "modal-route-renders-dialog": modalRouteRendersDialogRule,
+        "import-boundary": importBoundaryRule,
     },
 });
 export default plumbPlugin;
