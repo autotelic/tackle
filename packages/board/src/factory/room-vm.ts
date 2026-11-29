@@ -1,8 +1,14 @@
 // The subpaths, not the package root: the root re-exports `AgentOs.ts`, which loads
 // `@rivet-dev/agentos-core` at import time, and the kernel is not the process that boots a VM.
 import { readRoom, roomDir, roomSoftware } from "@autotelic/room/store"
-import { ensureVmSupervisor, readVmStatus, vmExec } from "@autotelic/room/VmSupervisor"
-import { resolve } from "node:path"
+import {
+  ensureVmSupervisor,
+  readVmStatus,
+  stopVmSupervisor,
+  vmExec,
+} from "@autotelic/room/VmSupervisor"
+import { readFile } from "node:fs/promises"
+import { join, resolve } from "node:path"
 import type { RoomBinding } from "./store.ts"
 
 /*
@@ -30,6 +36,14 @@ export interface GuestStartInput {
   readonly room: RoomBinding
   /** The room's checkout, projected into the guest at `/workspace`. */
   readonly worktree: string
+  /**
+   * Stop a running VM first, so this pass gets a fresh V8 CPU bucket.
+   *
+   * The bridge's 30s `v8_cpu_time_ms` bucket is cumulative per VM, not per pass, and it has no
+   * configuration surface (ADR 0017). Recycling at the pass boundary is the only guarantee that
+   * a pass starts with the whole budget rather than the last pass's remainder.
+   */
+  readonly restart?: boolean | undefined
 }
 
 /**
@@ -109,6 +123,43 @@ const gapReason = async (input: GuestRunInput, said: string): Promise<string> =>
   )
 }
 
+/**
+ * The room's V8 CPU bucket, estimated from the sidecar's own warnings.
+ *
+ * The sidecar does not expose a counter; it logs `v8_cpu_time_ms observed=... capacity=...`
+ * when the bucket crosses 80% and when it is exhausted. That is an estimate, not accounting:
+ * `usedMs` is the last observed bucket fill, and absent means no warning was written.
+ */
+export interface VmCpuEstimate {
+  readonly budgetMs: number
+  readonly usedMs?: number | undefined
+  readonly exhausted: boolean
+  readonly source: "vm-log"
+}
+
+export const estimateVmCpu = async (binding: RoomBinding): Promise<VmCpuEstimate> => {
+  const text = await readFile(join(binding.root, binding.id, "vm.log"), "utf8").catch(
+    () => undefined,
+  )
+  if (text === undefined) return { budgetMs: 30_000, exhausted: false, source: "vm-log" }
+  let budgetMs = 30_000
+  let usedMs: number | undefined
+  for (const line of text.split("\n")) {
+    if (!line.includes("v8_cpu_time_ms")) continue
+    const observed = /observed=(\d+)/u.exec(line)
+    const capacity = /capacity=(\d+)/u.exec(line)
+    if (observed === null) continue
+    usedMs = Number(observed[1])
+    if (capacity !== null) budgetMs = Number(capacity[1])
+  }
+  return {
+    budgetMs,
+    ...(usedMs === undefined ? {} : { usedMs }),
+    exhausted: usedMs !== undefined && usedMs >= budgetMs,
+    source: "vm-log",
+  }
+}
+
 /** The room's own supervisor as the guest a pass uses. */
 export const supervisorGuest: RoomGuest = {
   start: async (input) => {
@@ -119,6 +170,7 @@ export const supervisorGuest: RoomGuest = {
     // The look before the boot is what makes `started` a fact rather than a guess: an already
     // running supervisor is the room's, and this pass is a guest in it.
     const before = await readVmStatus(paths)
+    if (input.restart === true && before.state === "running") await stopVmSupervisor(paths)
     const booted = await ensureVmSupervisor({
       root,
       id: input.room.id,
@@ -132,7 +184,7 @@ export const supervisorGuest: RoomGuest = {
       ok: true,
       socket: booted.run.socket,
       pid: booted.run.pid,
-      started: before.state !== "running",
+      started: input.restart === true || before.state !== "running",
     }
   },
   run: async (input) => {

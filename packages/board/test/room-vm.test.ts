@@ -183,6 +183,7 @@ test("a bound pass boots the room's VM and runs the worker in the guest", async 
       socket: "/tmp/room-vm.sock",
       pid: 4242,
       started: true,
+      cpu: { budgetMs: 30_000, exhausted: false, source: "vm-log" },
     })
   } finally {
     rmSync(f.root, { recursive: true, force: true })

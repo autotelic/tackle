@@ -20,7 +20,13 @@ import { notifyPass, type Notice } from "./notify.ts"
 import { passHandoff, passJournalKey } from "./pass-journal.ts"
 import { listReports } from "./report.ts"
 import { resolveRoom } from "./room-binding.ts"
-import { guestEnv, supervisorGuest, type RoomGuest } from "./room-vm.ts"
+import {
+  estimateVmCpu,
+  guestEnv,
+  supervisorGuest,
+  type RoomGuest,
+  type VmCpuEstimate,
+} from "./room-vm.ts"
 import { steerAttribution, steerFile, type SteerNote } from "./steer.ts"
 import {
   factoryHome,
@@ -290,6 +296,7 @@ export interface Receipt {
         readonly socket: string
         readonly pid: number
         readonly started: boolean
+        readonly cpu?: VmCpuEstimate | undefined
       }
     | undefined
   /**
@@ -1007,7 +1014,7 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   const booted =
     binding === undefined || room === undefined
       ? undefined
-      : await guest.start({ room: binding, worktree: room.worktree })
+      : await guest.start({ room: binding, worktree: room.worktree, restart: true })
   if (booted !== undefined && !booted.ok) return { ok: false, reason: booted.reason }
   const vm: Receipt["vm"] =
     booted === undefined || binding === undefined
@@ -1105,6 +1112,10 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
           env: guestEnv(workerEnv),
           wallMs,
         })
+  if (binding !== undefined && receipt.vm !== undefined) {
+    const cpu = await estimateVmCpu(binding)
+    receipt = { ...receipt, vm: { ...receipt.vm, cpu } }
+  }
   if (inGuest !== undefined && !inGuest.ok) {
     const journal = await snapshotJournal({
       id: record.id,
@@ -1115,6 +1126,26 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     })
     const failed: Receipt = { ...receipt, status: "failed", exit: -1, journal }
     await writeReceipt({ id: input.id, receipt: failed, home: input.home })
+    if (failed.vm?.cpu?.exhausted === true) {
+      await raiseDesk({
+        item: {
+          id: "desk-" + record.id + "-cpu-" + pass,
+          workstream: record.id,
+          kind: "decision",
+          title: "Pass #" + pass + " exhausted the room's V8 CPU budget",
+          body:
+            "The guest's cumulative v8_cpu_time_ms bucket reached " +
+            String(failed.vm.cpu.usedMs ?? failed.vm.cpu.budgetMs) +
+            "/" +
+            String(failed.vm.cpu.budgetMs) +
+            " ms. The event stays pending; the next pass recycles the VM and starts with the full bucket. This is not a no-work pass and halving the ticket will not fix a git-heavy orientation.",
+          choices: ["continue", "done"],
+          route: "live",
+          at: input.at,
+        },
+        home: input.home,
+      })
+    }
     return { ok: false, reason: inGuest.reason, receipt: failed }
   }
   let result: ProcessResult
@@ -1364,7 +1395,11 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
             " and #" +
             pass +
             " both ended with status 0 and left no commit, diff, desk item or report. The event is still pending; the workstream is not parked. Halve the scope of the next event so a single pass can move it, then answer continue; answer done to retire the workstream."
-          : "The pass ended with status 0 but left no commit, diff, desk item or report. Its event was left pending, not consumed. A second no-work pass asks you to halve the event's scope.",
+          : "The pass ended with status 0 but left no commit, diff, desk item or report. Its event was left pending, not consumed. The room's CPU budget was not exhausted (" +
+            String(receipt.vm?.cpu?.usedMs ?? "no warning") +
+            "/" +
+            String(receipt.vm?.cpu?.budgetMs ?? 30_000) +
+            " ms), so this is a read-only start or an event too large for one pass, not a budget failure. A second no-work pass asks you to halve the event's scope.",
         choices: ["continue", "done"],
         route: "live",
         at: input.at,

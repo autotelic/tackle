@@ -42,6 +42,10 @@ crosses the bridge, and the guest stops the VM when a bounded resource bucket is
    the pass record (ADR 0009); this is a summary of a record, not a second store.
 5. **No second state store.** Nothing new is written: the journals are Pi Durable's, the summary is
    derived from the receipt that already exists.
+6. **A bound pass recycles the VM.** The factory stops the room's supervisor and boots it again
+   before the worker starts, because the 30s `v8_cpu_time_ms` bucket is per VM and has no
+   configuration surface. The receipt carries `vm.cpu` as an estimate parsed from the sidecar's
+   own 80%/100% warnings; an exhausted bucket is a distinct desk card, not a no-work pass.
 
 ## The AgentOs limit boundary (checked, and it is real)
 
