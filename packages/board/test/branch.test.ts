@@ -27,6 +27,10 @@ const fixture = () => {
   git(repo, "add", "README.md")
   git(repo, "commit", "-q", "-m", "init")
   git(repo, "remote", "add", "origin", "https://github.com/autotelic/tackle.git")
+  // Shipping pushes at pass end; rewrite only the push to a local bare origin.
+  const origin = join(root, "origin.git")
+  git(root, "init", "--bare", "-q", origin)
+  git(repo, "config", "url." + origin + ".pushInsteadOf", "https://github.com/autotelic/tackle.git")
   git(repo, "switch", "-q", "-c", BRANCH)
   return { root, repo, home: join(root, "home") }
 }
