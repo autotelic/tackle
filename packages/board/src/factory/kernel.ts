@@ -891,6 +891,13 @@ const acquirePassLock = async (input: {
     const text = await readFile(path, "utf8").catch(() => undefined)
     const pid = text === undefined ? NaN : Number(text)
     if (Number.isFinite(pid) && alive(pid)) return pid
+    console.log(
+      "factory: cleared stale pass lock for " +
+        input.id +
+        " (pid " +
+        (Number.isFinite(pid) ? String(pid) : "unreadable") +
+        ")",
+    )
     await rm(path, { force: true })
   }
   return process.pid

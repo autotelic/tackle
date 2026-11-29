@@ -5,7 +5,7 @@ import { spawn } from "node:child_process"
 import { closeSync, openSync } from "node:fs"
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
-import { factoryHome, listWorkstreams } from "./store.ts"
+import { factoryHome, listWorkstreams, workstreamDir } from "./store.ts"
 import { alive } from "@autotelic/room/run"
 import { sweepDirty } from "./sweep.ts"
 import { queueOpenSet, watchOnce } from "./watch.ts"
@@ -150,6 +150,12 @@ export const runDaemon = async (input: {
     for (const record of await listWorkstreams({ home: input.home })) {
       if (driving.has(record.id)) continue
       driving.add(record.id)
+      const lock = join(workstreamDir(input.home), record.id + ".pass.lock")
+      const lockPid = Number(await readFile(lock, "utf8").catch(() => ""))
+      if (lockPid > 0 && !alive(lockPid)) {
+        await rm(lock, { force: true })
+        console.log("factory daemon: " + record.id + " cleared stale pass lock from pid " + lockPid)
+      }
       const at = new Date().toISOString()
       void sweepDirty({ id: record.id, at, home: input.home })
         .then((swept) => {
