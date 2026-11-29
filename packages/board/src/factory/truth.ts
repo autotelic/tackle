@@ -59,6 +59,8 @@ export interface LastReceipt {
   readonly at: string
   /** The pass's captured checkpoint, or null when it ended before capturing one. */
   readonly checkpoint: string | null
+  /** The pass's own wall time, when its final receipt recorded one. */
+  readonly durationMs?: number
 }
 
 export interface WorkstreamTruth {
