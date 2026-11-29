@@ -6,7 +6,10 @@ on:
 
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: true
+  # Never cancel a publish in flight: changesets/action publishes first and creates tags/releases
+  # after; a newer main push cancelling it leaves npm ahead of the record. Queued runs may be
+  # replaced, the running one must finish.
+  cancel-in-progress: false
 
 permissions:
   contents: write
