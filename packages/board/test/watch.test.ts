@@ -568,6 +568,7 @@ const linearProjectRecord = (): Workstream => ({
   ...base(),
   linearProjectId: "proj-tackle",
   cursors: { ...base().cursors, linear: "2026-11-21T07:00:00.000Z" },
+  updatedAt: "2026-11-21T08:00:00.000Z",
 })
 
 const openIssue = (id: string, identifier: string, updatedAt: string) => ({
