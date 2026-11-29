@@ -237,6 +237,9 @@ export const createPreview = async (options: PreviewOptions): Promise<Preview> =
     path: workstream.path,
     port: service.port,
   })
+  // Guard again at the seam: an injected generator can return an empty string, and
+  // `?token=` is a preview of a login wall, not a refusal with a reason.
+  if (token.trim() === "") throw new PreviewRefused(`token generator printed no token: ${command}`)
 
   const now = options.now ?? new Date().toISOString()
   const idleTtlSeconds = options.idleTtlSeconds ?? DEFAULT_IDLE_TTL_SECONDS
