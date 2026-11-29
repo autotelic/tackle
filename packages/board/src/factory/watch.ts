@@ -354,11 +354,16 @@ const checkEvents = (input: {
       headRefOid: input.head,
       state,
       failed: failed.map(checkName),
+      failedChecks: failed.map((check) => ({
+        name: checkName(check),
+        detailsUrl: check.detailsUrl ?? null,
+      })),
       checks: input.checks.map((check) => ({
         name: checkName(check),
         state: checkState(check),
         conclusion: check.conclusion ?? null,
         status: check.status ?? null,
+        detailsUrl: check.detailsUrl ?? null,
         completedAt: check.completedAt ?? null,
       })),
     },
@@ -676,7 +681,40 @@ const CheckPayload = Schema.Struct({
   state: Schema.String,
   headRefOid: Schema.optional(Schema.String),
   failed: Schema.optional(Schema.Array(Schema.String)),
+  failedChecks: Schema.optional(
+    Schema.Array(
+      Schema.Struct({ name: Schema.String, detailsUrl: Schema.optional(Schema.NullOr(Schema.String)) }),
+    ),
+  ),
 })
+
+/** Pull the failing lines once, in the daemon, instead of letting the worker do gh archaeology. */
+const failedLogLines = (input: {
+  readonly checks: ReadonlyArray<{
+    readonly name: string
+    readonly detailsUrl?: string | null | undefined
+  }>
+  readonly repo: string
+  readonly runGh?: ((args: ReadonlyArray<string>) => Result.Result<string, string>) | undefined
+}): string => {
+  const gh = input.runGh ?? ((args) => run({ command: process.env.GH_BIN ?? "gh", args }))
+  const runs = [
+    ...new Set(
+      input.checks.flatMap((check) => {
+        const match = /\/runs\/(\d+)/u.exec(check.detailsUrl ?? "")
+        return match?.[1] === undefined ? [] : [match[1]]
+      }),
+    ),
+  ]
+  const chunks: Array<string> = []
+  for (const runId of runs) {
+    const answer = gh(["run", "view", runId, "--log-failed", "--repo", input.repo])
+    if (!Result.isSuccess(answer)) continue
+    const lines = answer.success.split("\n").filter((line) => line.trim() !== "")
+    chunks.push(lines.slice(-120).join("\n"))
+  }
+  return chunks.join("\n\n").slice(-6000)
+}
 
 /** A commit already in the worktree's history is not new work for this workstream. */
 const ownCommit = (input: {
@@ -909,6 +947,11 @@ export const watchOnce = async (input: {
       const head = Result.isSuccess(check) ? (check.success.headRefOid ?? event.headSha) : undefined
       if (failed && head === record.head) {
         const taskId = "check-failed:" + head
+        const logs = failedLogLines({
+          checks: check.success.failedChecks ?? [],
+          repo: record.repo,
+          runGh: input.runGh,
+        })
         const task: Event = {
           id: taskId,
           kind: "check-failed",
@@ -916,12 +959,13 @@ export const watchOnce = async (input: {
           payload: {
             headSha: head,
             failed: check.success.failed ?? [],
+            ...(logs === "" ? {} : { logs }),
             task:
               "CI is red at " +
               head +
               " for: " +
               (check.success.failed ?? []).join(", ") +
-              ". Fix these jobs, commit, push, and stop. Do not wait for CI.",
+              ". Fix these jobs, commit, push, and stop. Do not wait for CI. The failing lines are in this note; do not run gh for them.",
           },
           status: "pending",
           actor: "github",
