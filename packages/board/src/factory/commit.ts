@@ -75,7 +75,12 @@ export const selectShipPaths = async (input: {
     .split("\n")
     .map((line) => line.trimEnd())
     .filter((line) => line.length > 3)
-    .map((line) => ({ untracked: line.startsWith("??"), path: line.slice(3).trim() }))
+    .map((line) => {
+      const raw = line.slice(3).trim()
+      // A rename is `R  old -> new`; both ends are real paths and `git add` needs both.
+      const paths = raw.includes(" -> ") ? raw.split(" -> ").map((path) => path.trim()) : [raw]
+      return { untracked: line.startsWith("??"), paths }
+    })
   const pending = (await readEvents({ id: input.id, home: input.home })).filter(
     (event) => event.status === "pending",
   )
@@ -83,9 +88,10 @@ export const selectShipPaths = async (input: {
   const paths: Array<string> = []
   const scratch: Array<string> = []
   for (const entry of entries) {
-    if (!entry.untracked || contracts.some((text) => text.includes(entry.path))) {
-      paths.push(entry.path)
-    } else scratch.push(entry.path)
+    for (const path of entry.paths) {
+      if (!entry.untracked || contracts.some((text) => text.includes(path))) paths.push(path)
+      else scratch.push(path)
+    }
   }
   return { paths, scratch }
 }

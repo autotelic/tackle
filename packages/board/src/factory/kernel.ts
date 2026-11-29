@@ -808,7 +808,16 @@ const runInTerminal = async (input: {
   await writeFile(script, "#!/bin/sh\n" + exports + "\nexec " + input.worker + "\n", {
     mode: 0o700,
   })
-  const name = ("factory-" + input.record.id + "-" + input.pass).slice(0, 32)
+  // The name is a label, not an identity. A stale hc terminal with the same workstream/pass
+  // must not refuse the next run; a short time suffix keeps labels readable and unique.
+  const name = (
+    "factory-" +
+    input.record.id +
+    "-" +
+    input.pass +
+    "-" +
+    Date.now().toString(36).slice(-4)
+  ).slice(0, 32)
   return runProcess(
     hc.value,
     [
