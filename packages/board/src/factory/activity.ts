@@ -18,7 +18,7 @@ const StoredPass = Schema.Struct({
   workstream: Schema.String,
   pass: Schema.Finite,
   at: Schema.String,
-  status: Schema.Literals(["running", "done", "failed"]),
+  status: Schema.Literals(["running", "done", "failed", "rate-limited"]),
   phase: Phase,
   events: Schema.Array(Schema.String),
   // The receipt's writer. `factory status` names the pid a running pass claims, and asks the

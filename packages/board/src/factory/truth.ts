@@ -55,7 +55,7 @@ export interface LastReceipt {
    * The receipt's own status, as written. `running` here beside a null `WorkstreamTruth.running`
    * is a writer that died mid-pass, not a pass in flight; the text says `interrupted`.
    */
-  readonly status: "running" | "done" | "failed"
+  readonly status: "running" | "done" | "failed" | "rate-limited"
   readonly at: string
   /** The pass's captured checkpoint, or null when it ended before capturing one. */
   readonly checkpoint: string | null

@@ -17,6 +17,13 @@ import { appendEvent, consumeEvents, readEvents, type Event } from "./events.ts"
 import { selectShipPaths, subjectFor } from "./commit.ts"
 import { baseWorkerEnv, prepareWorkstreamCredentials, resolveCredentialEnv } from "./executor.ts"
 import { snapshotJournal } from "./journal.ts"
+import {
+  acquireFleetSlot,
+  fleetLimit,
+  rateLimitFrom,
+  releaseFleetSlot,
+  type RateLimit,
+} from "./limit.ts"
 import { notifyPass, type Notice } from "./notify.ts"
 import { passHandoff, passJournalKey } from "./pass-journal.ts"
 import { listReports } from "./report.ts"
@@ -29,6 +36,7 @@ import {
   type VmCpuEstimate,
 } from "./room-vm.ts"
 import { steerAttribution, steerFile, type SteerNote } from "./steer.ts"
+import { readUsage, type UsageResult } from "./usage.ts"
 import {
   factoryHome,
   landingLock,
@@ -266,7 +274,11 @@ export interface Receipt {
   readonly workstream: string
   readonly pass: number
   readonly at: string
-  readonly status: "running" | "done" | "failed"
+  /**
+   * `rate-limited` is a pass that never started: the Go meter refused it, so it charged no
+   * work, consumed no event, and counts against no budget. It is not a failure.
+   */
+  readonly status: "running" | "done" | "failed" | "rate-limited"
   readonly phase: Workstream["phase"]
   readonly events: ReadonlyArray<string>
   readonly checkpoint: string | undefined
@@ -315,6 +327,8 @@ export interface Receipt {
    * needs to hear; a delivery failure is `sent: false` here, never a failed pass.
    */
   readonly notify?: Notice | undefined
+  /** Which meter refused the pass and when to try again; present only on `rate-limited`. */
+  readonly rateLimited?: RateLimit | undefined
 }
 
 /** Conformance is a landing gate; a pass records that it was deliberately not measured. */
@@ -352,9 +366,58 @@ const receiptFile = (input: {
 export const passesUsed = async (input: {
   readonly id: string
   readonly home?: string | undefined
-}): Promise<number> =>
-  (await readdir(receiptsDir(input)).catch(() => [])).filter((name) => name.endsWith(".json"))
-    .length
+}): Promise<number> => {
+  const names = (await readdir(receiptsDir(input)).catch(() => [])).filter((name) =>
+    name.endsWith(".json"),
+  )
+  let used = 0
+  for (const name of names) {
+    const text = await readFile(join(receiptsDir(input), name), "utf8").catch(() => undefined)
+    const decoded =
+      text === undefined
+        ? undefined
+        : Schema.decodeResult(Schema.fromJsonString(StoredStatus))(text)
+    // A rate-limited pass never ran, so it does not spend the workstream's pass budget. Its
+    // receipt is overwritten by the next attempt at the same number, so retrying is free.
+    if (
+      decoded !== undefined &&
+      Result.isSuccess(decoded) &&
+      decoded.success.status === "rate-limited"
+    )
+      continue
+    used += 1
+  }
+  return used
+}
+
+const StoredStatus = Schema.Struct({ status: Schema.optional(Schema.String) })
+
+const PersistedRateLimit = Schema.Struct({
+  rateLimited: Schema.optional(
+    Schema.Struct({
+      until: Schema.String,
+      window: Schema.Literals(["rolling", "weekly", "monthly"]),
+      status: Schema.String,
+      percent: Schema.Finite,
+    }),
+  ),
+})
+
+/** The newest receipt's rate-limit record, when it has not expired yet. */
+const pendingRateLimit = async (input: {
+  readonly id: string
+  readonly home?: string | undefined
+}): Promise<RateLimit | undefined> => {
+  const names = (await readdir(receiptsDir(input)).catch(() => [] as Array<string>))
+    .filter((name) => name.endsWith(".json"))
+    .sort()
+  const newest = names.at(-1)
+  if (newest === undefined) return undefined
+  const text = await readFile(join(receiptsDir(input), newest), "utf8").catch(() => undefined)
+  if (text === undefined) return undefined
+  const decoded = Schema.decodeResult(Schema.fromJsonString(PersistedRateLimit))(text)
+  return Result.isSuccess(decoded) ? decoded.success.rateLimited : undefined
+}
 
 const RunningReceipt = Schema.Struct({
   pass: Schema.Finite,
@@ -888,6 +951,8 @@ interface RunPassInput {
   readonly eventIds?: ReadonlyArray<string>
   /** The room VM seam; absent is the room's own supervisor. Replaced only by a test. */
   readonly guest?: RoomGuest | undefined
+  /** The meter seam; absent reads the real Go endpoint. Replaced only by a test. */
+  readonly readUsage?: (() => Promise<UsageResult>) | undefined
 }
 
 const passLock = (input: { readonly id: string; readonly home?: string | undefined }): string =>
@@ -999,6 +1064,41 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
       (record.phase !== "reconcile" || event.kind !== "task"),
   )
   if (events.length === 0) return { ok: false, reason: "NoPendingEvents" }
+
+  // The Go meter is fleet-wide, so a refusal is not this workstream's failure. Until the
+  // recorded reset passes, do not even read the meters again: every daemon tick would spend a
+  // request to learn the same thing. After it, one read decides; a rate-limited receipt charges
+  // no pass and consumes no event, so the same event is retried when the window resets.
+  const saved = await pendingRateLimit({ id: record.id, home: input.home })
+  const now = Date.parse(input.at)
+  if (saved !== undefined && Date.parse(saved.until) > now)
+    return {
+      ok: false,
+      reason: "RateLimited: " + saved.window + " resumes " + saved.until,
+    }
+  const usage = await (input.readUsage ?? (() => readUsage()))()
+  const limited = rateLimitFrom({ result: usage, now })
+  if (limited !== null) {
+    const rateLimited: Receipt = {
+      workstream: record.id,
+      pass: used + 1,
+      at: input.at,
+      status: "rate-limited",
+      phase: record.phase,
+      events: events.map((event) => event.id),
+      checkpoint: undefined,
+      exit: undefined,
+      pid: process.pid,
+      rateLimited: limited,
+    }
+    await writeReceipt({ id: record.id, receipt: rateLimited, home: input.home })
+    return {
+      ok: false,
+      reason: "RateLimited: " + limited.window + " resumes " + limited.until,
+      receipt: rateLimited,
+    }
+  }
+
   // Build uses the daemon's host worker; landing uses the record's room worker. The daemon
   // passes its host worker explicitly, so a room path in `record.worker` is not run on the host.
   const worker = useRoom ? (record.worker ?? input.worker) : (input.worker ?? record.worker)
@@ -1666,11 +1766,18 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
 export const runPass = async (input: RunPassInput): Promise<PassOutcome> => {
   const held = await acquirePassLock({ id: input.id, home: input.home })
   if (held !== undefined) return { ok: false, reason: "PassRunning: lock held by " + held }
+  // The per-workstream lock stops the same pass twice; this one stops fourteen workstreams
+  // from starting fourteen passes at once. A full fleet is a deferral, not a failure: the
+  // event stays pending and the daemon's next tick tries again.
+  const slot = await acquireFleetSlot({ home: input.home ?? factoryHome() })
+  if (slot === null)
+    return { ok: false, reason: "FleetBusy: " + fleetLimit() + " passes already running" }
   // SAFETY: the lock is a file a second process reads, so it must go on the throwing path too.
   // Nothing is caught here: the pass's failure travels on, and only the release is guaranteed.
   try {
     return await notified({ outcome: await runPassInner(input), home: input.home })
   } finally {
+    await releaseFleetSlot(slot)
     await rm(passLock(input), { force: true })
   }
 }
