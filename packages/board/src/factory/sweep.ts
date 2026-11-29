@@ -70,7 +70,7 @@ export const sweepDirty = async (input: {
     pass: used + 1,
     home: input.home,
   })
-  const added = git(record.path, ["add", "-A", "--", ...selection.paths])
+  const added = git(record.path, ["add", "-A", "--ignore-errors", "--", ...selection.paths])
   if (added.status !== 0)
     return { ok: false, reason: "SweepAddFailed: " + (added.stderr ?? "").trim() }
   const committed = git(record.path, ["commit", "--no-verify", "-m", subject])

@@ -109,10 +109,10 @@ export const subjectFor = async (input: {
   readonly pass: number
   readonly home?: string | undefined
 }): Promise<string> => {
-  const pending = (await readEvents({ id: input.id, home: input.home })).filter(
-    (event) => event.status === "pending",
-  )
-  const matched = pending.flatMap((event) => {
+  // A consumed event still owns the files its contract named. Include history so a pass that
+  // finished after its event was consumed is not attributed to the next ticket by accident.
+  const events = await readEvents({ id: input.id, home: input.home })
+  const matched = events.flatMap((event) => {
     const text = textOf(event.payload)
     const label = labelOf(event)
     if (label === undefined) return []
@@ -146,10 +146,9 @@ export const selectShipPaths = async (input: {
       const paths = raw.includes(" -> ") ? raw.split(" -> ").map((path) => path.trim()) : [raw]
       return { untracked: line.startsWith("??"), paths }
     })
-  const pending = (await readEvents({ id: input.id, home: input.home })).filter(
-    (event) => event.status === "pending",
-  )
-  const named = new Set(pending.flatMap((event) => contractPaths(textOf(event.payload))))
+  // Include consumed events: a finished pass's files are still that ticket's work, not scratch.
+  const events = await readEvents({ id: input.id, home: input.home })
+  const named = new Set(events.flatMap((event) => contractPaths(textOf(event.payload))))
   const namedDirectories = new Set([...named].map((path) => dirname(path)))
   const paths: Array<string> = []
   const scratch: Array<string> = []
@@ -159,7 +158,10 @@ export const selectShipPaths = async (input: {
         !entry.untracked ||
         named.has(path) ||
         isTestSibling(path, named) ||
-        (namedDirectories.has(dirname(path)) && isSourcePath(path))
+        ([...namedDirectories].some(
+          (directory) => dirname(path) === directory || dirname(path).startsWith(directory + "/"),
+        ) &&
+          isSourcePath(path))
       if (allowed) paths.push(path)
       else scratch.push(path)
     }

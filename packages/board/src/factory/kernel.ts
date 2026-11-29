@@ -1320,9 +1320,13 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
           pass,
           home: input.home,
         })
-        const added = spawnSync("git", ["-C", record.path, "add", "-A", "--", ...selection.paths], {
-          encoding: "utf8",
-        })
+        const added = spawnSync(
+          "git",
+          ["-C", record.path, "add", "-A", "--ignore-errors", "--", ...selection.paths],
+          {
+            encoding: "utf8",
+          },
+        )
         // Build may commit code that does not compile. The repo's pre-commit hook runs the whole
         // typecheck, so letting it fire here turns a correct in-progress edit into a lost pass.
         // Landing runs the gates; the build-phase ship is a checkpoint, not the gate.
