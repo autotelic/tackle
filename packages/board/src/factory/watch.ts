@@ -683,7 +683,10 @@ const CheckPayload = Schema.Struct({
   failed: Schema.optional(Schema.Array(Schema.String)),
   failedChecks: Schema.optional(
     Schema.Array(
-      Schema.Struct({ name: Schema.String, detailsUrl: Schema.optional(Schema.NullOr(Schema.String)) }),
+      Schema.Struct({
+        name: Schema.String,
+        detailsUrl: Schema.optional(Schema.NullOr(Schema.String)),
+      }),
     ),
   ),
 })
