@@ -305,6 +305,7 @@ const observe = async (root: string) => {
         leases,
         services,
         vmPreviews,
+        rooms: roomFacts,
         pathKey,
         observedAt,
       }),
