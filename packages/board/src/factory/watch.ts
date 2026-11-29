@@ -69,10 +69,10 @@ const Github = Schema.Struct({
 })
 
 /** A Linear state, as itself or as the `{ name, type }` the API serializes. */
-const LinearState = Schema.Union(
+const LinearState = Schema.Union([
   Schema.String,
   Schema.Struct({ name: Schema.String, type: Schema.optional(Schema.String) }),
-)
+])
 
 const LinearIssue = Schema.Struct({
   id: Schema.String,
@@ -95,7 +95,13 @@ const linearIssueClosed = (state: typeof LinearState.Type | undefined): boolean 
   if (state === undefined) return false
   const name = (typeof state === "string" ? state : state.name).trim().toLowerCase()
   const type = typeof state === "string" ? undefined : state.type?.trim().toLowerCase()
-  return name === "done" || type === "completed" || type === "canceled"
+  return (
+    name === "done" ||
+    name === "canceled" ||
+    name === "cancelled" ||
+    type === "completed" ||
+    type === "canceled"
+  )
 }
 
 const run = (input: { readonly command: string; readonly args: ReadonlyArray<string> }) => {
