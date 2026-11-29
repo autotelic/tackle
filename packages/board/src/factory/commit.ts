@@ -86,7 +86,10 @@ const isTestSibling = (path: string, named: ReadonlySet<string>): boolean => {
     }
     // A package's tests live in `test/`, not beside `src/factory/limit.ts`; a test whose stem
     // names a contract file is the same ticket even when the directory differs.
-    if (inTestDirectory && (name === stem + ".test.ts" || name === stem + ".test.tsx" || name === stem + ".test.js"))
+    if (
+      inTestDirectory &&
+      (name === stem + ".test.ts" || name === stem + ".test.tsx" || name === stem + ".test.js")
+    )
       return true
   }
   return false

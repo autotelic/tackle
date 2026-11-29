@@ -69,3 +69,31 @@ test("a contract's directory and brace shorthand cover implied sibling files", a
     rmSync(home, { recursive: true, force: true })
   }
 })
+
+test("a test in the package test directory ships for a named source file", async () => {
+  const home = mkdtempSync(join(tmpdir(), "factory-ship-test-dir-"))
+  try {
+    await appendEvent({
+      id: "ws",
+      home,
+      event: {
+        id: "task-3",
+        kind: "task",
+        at: "2026-11-29T00:00:00.000Z",
+        payload: { task: "Write packages/board/src/factory/limit.ts" },
+        status: "pending",
+      },
+    })
+    const selected = await selectShipPaths({
+      id: "ws",
+      home,
+      status: "?? packages/board/src/factory/limit.ts\n?? packages/board/test/limit.test.ts\n",
+    })
+    expect(selected.paths).toEqual([
+      "packages/board/src/factory/limit.ts",
+      "packages/board/test/limit.test.ts",
+    ])
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
