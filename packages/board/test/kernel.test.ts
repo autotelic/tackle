@@ -22,6 +22,7 @@ import {
   type Receipt,
 } from "../src/factory/kernel.ts"
 import { readWorkstream } from "../src/factory/store.ts"
+import { appendSteer } from "../src/factory/steer.ts"
 
 /* oxlint-disable plumb/prefer-property-tests, plumb/no-known-value-widening -- fixed scratch repo and fixture builder. */
 
@@ -396,6 +397,48 @@ test("two consecutive no-work passes raise a stall card and keep the workstream 
     expect(stall?.choices).toContain("done")
     expect(stall?.id).toBe("desk-permissions-1862-no-work")
     expect((await readEvents({ id: "permissions-1862", home: f.home }))[0]?.status).toBe("pending")
+  } finally {
+    rmSync(f.root, { recursive: true, force: true })
+  }
+}, 20_000)
+
+test("a pass quotes the steer notes it worked under, including one appended mid-pass", async () => {
+  const f = fixture()
+  try {
+    await adoptBuild(f)
+    await buildTask(f)
+    await appendSteer({
+      id: "permissions-1862",
+      home: f.home,
+      note: { at: "2026-11-21T00:01:30.000Z", by: "human", text: "try the refusal path first" },
+    })
+    const worker = join(f.root, "worker.sh")
+    writeFileSync(
+      worker,
+      [
+        "#!/bin/sh",
+        // A human appending while the pass runs: the receipt must quote this too.
+        'printf "\\n## 2026-11-21T00:01:45.000Z \u2014 human\\n\\nquote me mid pass\\n" >> "$FACTORY_STEER"',
+        "echo handled > handled.txt",
+        'git add -A && git commit -q -m "handled"',
+        "",
+      ].join("\n"),
+    )
+    chmodSync(worker, 0o755)
+
+    const result = await runPass({
+      id: "permissions-1862",
+      worker,
+      at: "2026-11-21T00:02:00.000Z",
+      home: f.home,
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.receipt.steer?.map((note) => note.text)).toEqual([
+      "try the refusal path first",
+      "quote me mid pass",
+    ])
+    expect(result.receipt.steer?.[1]?.by).toBe("human")
   } finally {
     rmSync(f.root, { recursive: true, force: true })
   }
