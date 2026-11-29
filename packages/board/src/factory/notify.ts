@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process"
 import { readFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { join } from "node:path"
+import { heartbeatReport, type HeartbeatReport } from "./chief.ts"
 import { listDesk } from "./desk.ts"
 import {
   defaultNotifyOutcomes,
@@ -147,8 +148,6 @@ export const boardHeartbeatFile = (input: {
   join(input.home ?? factoryHome(), "extensions", encodeURIComponent(input.session) + ".json")
 
 /** A heartbeat older than this is a dead client, and intercom is the fallback. */
-const HEARTBEAT_TTL_MS = 60_000
-
 /** The truth fields a heartbeat carries, in the shape the chief already reads. */
 export interface AttentionFields {
   readonly id: string
@@ -163,18 +162,19 @@ export interface AttentionFields {
   readonly lastPass: number | null
 }
 
-const boardClientAlive = async (input: {
+/** The board client's heartbeat, classified so a dead client is named rather than assumed. */
+const boardClientHeartbeat = async (input: {
   readonly session: string
   readonly home?: string | undefined
-}): Promise<boolean> => {
+}): Promise<HeartbeatReport> => {
   const text = await readFile(boardHeartbeatFile(input), "utf8").catch(() => undefined)
-  if (text === undefined) return false
-  // SAFETY: a malformed heartbeat is a dead client, not a reason to lose the notice.
+  if (text === undefined) return heartbeatReport({ heartbeat: undefined, now: Date.now() })
+  // SAFETY: a malformed heartbeat is a dead client, not a reason to lose the notice; the
+  // report says which kind of dead rather than collapsing it into a silent boolean.
   try {
-    const value = JSON.parse(text) as { readonly at?: unknown }
-    return typeof value.at === "string" && Date.now() - Date.parse(value.at) < HEARTBEAT_TTL_MS
+    return heartbeatReport({ heartbeat: JSON.parse(text), now: Date.now() })
   } catch {
-    return false
+    return heartbeatReport({ heartbeat: undefined, now: Date.now() })
   }
 }
 
@@ -220,10 +220,13 @@ export const notifyPass = async (input: {
   if (notify === undefined) return undefined
   // A board heartbeat is not a delivery acknowledgement. Until the board extension can prove
   // that a peer woke from a pass notice, suppressing intercom creates a receipt that says
-  // sent:true for a channel nobody received. Intercom is the fallback until then.
-  const boardWakeUnconfirmed =
-    (notify.transport ?? "intercom") === "board" &&
-    (await boardClientAlive({ session: notify.session, home: input.home }))
+  // sent:true for a channel nobody received. The report names whether the heartbeat was stale
+  // or stopped, so the receipt carries the fact rather than a bare boolean.
+  const boardReport =
+    (notify.transport ?? "intercom") === "board"
+      ? await boardClientHeartbeat({ session: notify.session, home: input.home })
+      : undefined
+  const boardWakeUnconfirmed = boardReport !== undefined && boardReport.state !== "alive"
   if (!(notify.outcomes ?? defaultNotifyOutcomes).includes(outcome)) return undefined
   const desk = newestDesk(
     (await listDesk({ home: input.home })).filter((item) => item.workstream === receipt.workstream),
@@ -246,7 +249,14 @@ export const notifyPass = async (input: {
     outcome,
     sent: answer.sent,
     ...(boardWakeUnconfirmed
-      ? { detail: "board-wake-unconfirmed; sent intercom" }
+      ? {
+          detail:
+            "board-wake-unconfirmed (" +
+            String(boardReport?.state) +
+            ": " +
+            String(boardReport?.reason) +
+            "); sent intercom",
+        }
       : answer.detail === undefined
         ? {}
         : { detail: answer.detail }),

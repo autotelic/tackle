@@ -119,6 +119,14 @@ export interface ChiefCheckpoint {
   readonly imported: number
   /** How many messages this chief has delivered; the handoff record cites it. */
   readonly announcements: number
+  /**
+   * Envelope refs this chief already woke for, oldest first.
+   *
+   * It lives in the checkpoint, not in the process, because the mailbox is at-least-once and
+   * a restarted session sees the same delivery again. A ref is `senderDid\0messageId`; the
+   * list is bounded so a long-lived chief's journal cannot grow without limit.
+   */
+  readonly seen: ReadonlyArray<string>
   /** When this checkpoint was committed, as the task's own clock wrote it. */
   readonly at: string
 }
@@ -128,11 +136,15 @@ export const emptyChiefCheckpoint = (at: string): ChiefCheckpoint => ({
   printed: {},
   imported: 0,
   announcements: 0,
+  seen: [],
   at,
 })
 
 const object = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
+
+/** How many envelope refs a checkpoint remembers; older refs fall out of the window. */
+export const MAX_SEEN_ENVELOPES = 64
 
 /**
  * Read a checkpoint back from the task's journal.
@@ -154,10 +166,14 @@ export const decodeChiefCheckpoint = (value: unknown): ChiefCheckpoint => {
     typeof candidate === "number" && Number.isFinite(candidate) && candidate >= 0
       ? Math.floor(candidate)
       : 0
+  const seen: Array<string> = []
+  if (Array.isArray(value["seen"]))
+    for (const ref of value["seen"]) if (typeof ref === "string") seen.push(ref)
   return {
     printed,
     imported: count(value["imported"]),
     announcements: count(value["announcements"]),
+    seen: seen.slice(-MAX_SEEN_ENVELOPES),
     at: typeof value["at"] === "string" ? value["at"] : "",
   }
 }
@@ -204,10 +220,181 @@ export const chiefWake = (input: {
       printed,
       imported: input.checkpoint.imported,
       announcements: input.checkpoint.announcements + (lines.length === 0 ? 0 : 1),
+      seen: input.checkpoint.seen,
       at: input.at,
     },
     announce: lines.length === 0 ? null : lines.join("\n"),
   }
+}
+
+/**
+ * The one wake a mailbox delivery is allowed, across restarts.
+ *
+ * The board client's in-memory `WakeLedger` is enough for one process. A durable task restarts,
+ * so its memory is the checkpoint: a delivery replayed after a restart is acknowledged without
+ * starting a second turn because the ref was committed with the previous sleep.
+ */
+export interface EnvelopeArrival {
+  readonly receipt?: {
+    readonly message?: { readonly senderDid?: string; readonly messageId?: string }
+    readonly state?: string
+  }
+}
+
+/** The key a delivery is deduped by: the mailbox's own identity for one message. */
+export const envelopeRef = (input: {
+  readonly senderDid: string
+  readonly messageId: string
+}): string => input.senderDid + "\u0000" + input.messageId
+
+const arrivalRef = (arrival: EnvelopeArrival): string | undefined => {
+  const message = arrival.receipt?.message
+  if (message === undefined) return undefined
+  if (typeof message.senderDid !== "string" || typeof message.messageId !== "string")
+    return undefined
+  return envelopeRef({ senderDid: message.senderDid, messageId: message.messageId })
+}
+
+/** What a mail read decides: the checkpoint to commit and the envelopes that are news. */
+export interface ChiefMailWake {
+  readonly checkpoint: ChiefCheckpoint
+  readonly woke: ReadonlyArray<string>
+}
+
+/**
+ * Wake once per envelope, not once per delivery.
+ *
+ * A duplicate inside one page is deduped by the same set as one from the previous process, so
+ * the batch and the journal share one rule. An already-acked delivery is history and is never
+ * news, which is the one case the journal does not have to remember.
+ *
+ * @param input - the page's arrivals and the checkpoint the previous wake committed.
+ * @returns the checkpoint to commit and the refs this wake is for.
+ */
+export const chiefMailWake = (input: {
+  readonly arrivals: ReadonlyArray<EnvelopeArrival>
+  readonly checkpoint: ChiefCheckpoint
+}): ChiefMailWake => {
+  const seen = [...input.checkpoint.seen]
+  const known = new Set(seen)
+  const woke: Array<string> = []
+  for (const arrival of input.arrivals) {
+    const ref = arrivalRef(arrival)
+    if (ref === undefined) continue
+    if (arrival.receipt?.state === "acked") continue
+    if (known.has(ref)) continue
+    known.add(ref)
+    seen.push(ref)
+    woke.push(ref)
+  }
+  return {
+    checkpoint: { ...input.checkpoint, seen: seen.slice(-MAX_SEEN_ENVELOPES) },
+    woke,
+  }
+}
+
+/** The Rat King NSID a session's presence is published under. */
+export const ATTENTION_STATUS = "sh.mschf.ratking.attention.status" as const
+
+/**
+ * The presence record one durable task publishes for the workstreams it speaks for.
+ *
+ * The protocol's decoder reads `host`, `actor` and `ttl`; `workstreams` and `at` are carried
+ * beside them, so a reader that only knows presence still decodes the heartbeat and a factory
+ * reader can name what stopped without a second store.
+ */
+export interface AttentionHeartbeat {
+  readonly $type: typeof ATTENTION_STATUS
+  readonly host: string
+  readonly actor: string
+  readonly ttl: number
+  readonly workstreams: ReadonlyArray<string>
+  readonly at: string
+}
+
+/**
+ * Build the record a session publishes on every attention wake.
+ *
+ * @param input - the host, the session's actor, its workstreams and the ttl in seconds.
+ * @returns the `sh.mschf.ratking.attention.status` record.
+ */
+export const attentionHeartbeat = (input: {
+  readonly host: string
+  readonly actor: string
+  readonly workstreams: ReadonlyArray<string>
+  readonly ttl: number
+  readonly at: string
+}): AttentionHeartbeat => ({
+  $type: ATTENTION_STATUS,
+  host: input.host,
+  actor: input.actor,
+  ttl: input.ttl,
+  workstreams: input.workstreams,
+  at: input.at,
+})
+
+/** Why a heartbeat is or is not evidence that a session is awake. */
+export type HeartbeatState = "alive" | "stale" | "stopped"
+
+/** The explicit answer a reader gets instead of a silent absence. */
+export interface HeartbeatReport {
+  readonly state: HeartbeatState
+  readonly at: string | null
+  readonly ageMs: number | null
+  /** One line naming the state and what produced it; never empty. */
+  readonly reason: string
+}
+
+/**
+ * Classify a heartbeat file.
+ *
+ * There is no fourth answer. A missing file is `stopped` (the task never ran or its state was
+ * removed), a stopped marker is `stopped`, an unreadable time or an age beyond the ttl is
+ * `stale`, and everything else is `alive`. Returning `false` for all of these is how a dead
+ * chief became silent; the caller now has a reason to print.
+ *
+ * @param input - the decoded heartbeat (or anything), now, and the ttl to assume when absent.
+ * @returns the state, its age, and the reason in words.
+ */
+export const heartbeatReport = (input: {
+  readonly heartbeat: unknown
+  readonly now: number
+  readonly defaultTtlSeconds?: number | undefined
+}): HeartbeatReport => {
+  if (!object(input.heartbeat))
+    return {
+      state: "stopped",
+      at: null,
+      ageMs: null,
+      reason: "no heartbeat: the attention task is not running",
+    }
+  const value = input.heartbeat
+  const at = typeof value["at"] === "string" ? value["at"] : null
+  if (value["stopped"] === true)
+    return { state: "stopped", at, ageMs: null, reason: "the attention task reported stopped" }
+  if (at === null)
+    return { state: "stale", at, ageMs: null, reason: "the heartbeat has no readable time" }
+  const beat = Date.parse(at)
+  if (!Number.isFinite(beat))
+    return { state: "stale", at, ageMs: null, reason: "the heartbeat time does not parse" }
+  const ttl =
+    typeof value["ttl"] === "number" && Number.isFinite(value["ttl"]) && value["ttl"] > 0
+      ? value["ttl"]
+      : (input.defaultTtlSeconds ?? 60)
+  const ageMs = Math.max(0, input.now - beat)
+  if (ageMs > ttl * 1000)
+    return {
+      state: "stale",
+      at,
+      ageMs,
+      reason:
+        "the heartbeat is " +
+        String(Math.round(ageMs / 1000)) +
+        "s old, beyond its " +
+        String(ttl) +
+        "s ttl",
+    }
+  return { state: "alive", at, ageMs, reason: "the heartbeat is fresh" }
 }
 
 /** One thing that was said in the Pi session, and the transcript line it came from. */
