@@ -14,7 +14,7 @@ import { branchGuard } from "./branch.ts"
 import { seedContinuity } from "./continuity.ts"
 import { listDesk, raiseDesk, readAnswer, readDesk } from "./desk.ts"
 import { appendEvent, consumeEvents, readEvents, type Event } from "./events.ts"
-import { changedPaths, subjectFor } from "./commit.ts"
+import { selectShipPaths, subjectFor } from "./commit.ts"
 import { baseWorkerEnv, prepareWorkstreamCredentials, resolveCredentialEnv } from "./executor.ts"
 import { snapshotJournal } from "./journal.ts"
 import { notifyPass, type Notice } from "./notify.ts"
@@ -671,7 +671,7 @@ const promptOf = (input: {
           "The landing gate owns shared external services. Bring the test database up once and leave it running for the whole landing; a suite must not stop a shared database in its afterAll while another request is in flight.",
           "A red test found during build costs a turn and a re-run; the same test at landing costs one turn for the whole PR. Building is the throughput phase; verification is a phase.",
           "Build may commit code that does not compile or fails its own test; that is expected. The first ready may be red. That is the gate working.",
-          "Before pushing, stage every new and modified file; use `git status --porcelain` as well as the committed diff.",
+          "Before pushing, stage every new and modified file; use `git status --porcelain` as well as the committed diff. The worktree root is not a scratch pad: put probes and throwaway scripts in /tmp, never in the repository.",
           "Do not run recursive secret scans over /home, /opt, /room, or the filesystem root: the room mounts the Pi runtime and its own journal there. To check tracked files for credentials, use `git ls-files -z | xargs -0 grep -l ...` from /workspace, never a recursive scan of the whole guest.",
           "In a bound room, /workspace is the git checkout and git is on PATH with the linked worktree's gitdir mounted. Use `git status --short` and `git log -1 --oneline` only to orient; do not use `git grep`, `git ls-files`, or repo-wide scans, and do not search the filesystem for .git, look for a JavaScript git library, or install git. The room's 30s V8 CPU bucket is per VM, and git-heavy orientation spends it before the ticket.",
           "The durable conversation is fresh for this pass. Read `$FACTORY_CONTINUITY` first if it exists; the harness seeds it from this ticket, the last commit and the previous receipt. Before you stop, update that file with what you learned, the files you inspected, and the exact next edit. Keep it small. A pass that only reads must leave that note; a pass with an edit or commit should update it too.",
@@ -1277,36 +1277,47 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
       return { ok: false, reason: "ShipDirtyUnreadable", receipt: failed }
     }
     if ((dirty.stdout ?? "").trim() !== "") {
-      const subject = await subjectFor({
+      const selection = await selectShipPaths({
         id: record.id,
-        changed: changedPaths(dirty.stdout ?? ""),
-        pass,
+        status: dirty.stdout ?? "",
         home: input.home,
       })
-      const added = spawnSync("git", ["-C", record.path, "add", "-A"], { encoding: "utf8" })
-      // Build may commit code that does not compile. The repo's pre-commit hook runs the whole
-      // typecheck, so letting it fire here turns a correct in-progress edit into a lost pass.
-      // Landing runs the gates; the build-phase ship is a checkpoint, not the gate.
-      const commitArgs =
-        record.phase === "build"
-          ? ["-C", record.path, "commit", "--no-verify", "-m", subject]
-          : ["-C", record.path, "commit", "-m", subject]
-      const committed =
-        added.status === 0 ? spawnSync("git", commitArgs, { encoding: "utf8" }) : added
-      if (committed.status !== 0) {
-        const journal = await snapshotJournal({
+      for (const path of selection.scratch)
+        console.log("factory: " + record.id + " left untracked and unnamed: " + path)
+      if (selection.paths.length > 0) {
+        const subject = await subjectFor({
           id: record.id,
+          changed: selection.paths,
           pass,
-          at: input.at,
-          status: "failed",
           home: input.home,
         })
-        const failed: Receipt = { ...receipt, status: "failed", exit: -1, journal }
-        await writeReceipt({ id: input.id, receipt: failed, home: input.home })
-        return {
-          ok: false,
-          reason: "ShipCommitFailed: " + (committed.stderr ?? "").trim().slice(0, 300),
-          receipt: failed,
+        const added = spawnSync("git", ["-C", record.path, "add", "--", ...selection.paths], {
+          encoding: "utf8",
+        })
+        // Build may commit code that does not compile. The repo's pre-commit hook runs the whole
+        // typecheck, so letting it fire here turns a correct in-progress edit into a lost pass.
+        // Landing runs the gates; the build-phase ship is a checkpoint, not the gate.
+        const commitArgs =
+          record.phase === "build"
+            ? ["-C", record.path, "commit", "--no-verify", "-m", subject]
+            : ["-C", record.path, "commit", "-m", subject]
+        const committed =
+          added.status === 0 ? spawnSync("git", commitArgs, { encoding: "utf8" }) : added
+        if (committed.status !== 0) {
+          const journal = await snapshotJournal({
+            id: record.id,
+            pass,
+            at: input.at,
+            status: "failed",
+            home: input.home,
+          })
+          const failed: Receipt = { ...receipt, status: "failed", exit: -1, journal }
+          await writeReceipt({ id: input.id, receipt: failed, home: input.home })
+          return {
+            ok: false,
+            reason: "ShipCommitFailed: " + (committed.stderr ?? "").trim().slice(0, 300),
+            receipt: failed,
+          }
         }
       }
     }
