@@ -35,6 +35,8 @@ import { renderGithub, renderJson, renderText } from "./render.ts"
 import { harnessRun, type HarnessRun } from "./run.ts"
 import { initialise, initJson, onboardingFor, summaryFor } from "./init.ts"
 import { derivePin, pinMatches, RepoPinSchema, type RepoPin } from "./pin.ts"
+import { isBoardInvocation, runBoard } from "./board.ts"
+import { isFactoryInvocation, runFactory } from "./factory.ts"
 import { isRoomInvocation, runRoom } from "./room.ts"
 import { VERSION } from "./version.ts"
 
@@ -851,10 +853,11 @@ const shipCommand = Command.make(
   Command.withShortDescription("Write one ship record."),
 )
 
-// `jig room` is a passthrough, not a subcommand: the room owns its flags and its help.
-if (isRoomInvocation(process.argv)) {
-  process.exit(runRoom(process.argv))
-}
+// Sibling tools are passthroughs, not subcommands: each owns its flags and its help. The
+// doors keep jig from re-rendering a room, factory or board sentence it does not own.
+if (isRoomInvocation(process.argv)) process.exit(runRoom(process.argv))
+if (isFactoryInvocation(process.argv)) process.exit(runFactory(process.argv))
+if (isBoardInvocation(process.argv)) process.exit(runBoard(process.argv))
 
 const pinCommand = Command.make(
   "pin",
@@ -902,7 +905,7 @@ const pinCommand = Command.make(
 
 const cli = Command.make("jig").pipe(
   Command.withDescription(
-    "The harness: run every conformance engine in one pass, merge them into one report, and hold the ratchet. `jig room` opens the room.",
+    "The harness: run every conformance engine in one pass, merge them into one report, and hold the ratchet. `jig room`, `jig factory` and `jig board` open those CLIs.",
   ),
   Command.withSubcommands([
     checkCommand,
