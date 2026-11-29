@@ -2,6 +2,7 @@ import { DateTime } from "effect"
 import { Schema } from "effect"
 import * as Result from "effect/Result"
 import { mkdir, readFile, readdir, unlink, writeFile } from "node:fs/promises"
+import { createServer } from "node:net"
 import { join } from "node:path"
 import { PortClaim, PortLease, portClaimFile, portRange, portsDir } from "./PortLease.ts"
 import {
@@ -341,8 +342,22 @@ export const leaseRoomPort = async (input: {
     if (other.id === input.id || other.port === undefined) continue
     claimedElsewhere.add(other.port.number)
   }
+  // A room claim is not evidence the host port is free. A vision server, another shop or a
+  // stale process can own a number in the range; leasing it makes health probe the stranger.
+  // Probe the wildcard IPv6 address, not loopback: a server bound to `::` (the common
+  // dual-stack listener) leaves 127.0.0.1 bindable and would still shadow the room.
+  const hostFree = async (port: number): Promise<boolean> =>
+    await new Promise((resolve) => {
+      const server = createServer()
+      server.once("error", (cause: NodeJS.ErrnoException) =>
+        resolve(cause.code === "EADDRNOTAVAIL" || cause.code === "EAFNOSUPPORT"),
+      )
+      server.listen({ port, host: "::", exclusive: true }, () =>
+        server.close(() => resolve(true)),
+      )
+    })
   for (let port = portRange.first; port <= portRange.last; port++) {
-    if (claimedElsewhere.has(port)) continue
+    if (claimedElsewhere.has(port) || !(await hostFree(port))) continue
     const next: RoomFile = { ...room, port: { number: port, leasedAt: input.at } }
     // The room names the port before the claim file is created. Another allocator asks the
     // room whether a claim is live, so writing in this order means it can never mistake a claim
