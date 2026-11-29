@@ -258,7 +258,10 @@ export const sessionIdentity = async (input: {
       // A malformed identity is re-minted below; it is a local key, not a peer's claim.
     }
   }
-  const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as {
+  const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
+    "sign",
+    "verify",
+  ])) as unknown as {
     readonly publicKey: CryptoKey
     readonly privateKey: CryptoKey
   }
