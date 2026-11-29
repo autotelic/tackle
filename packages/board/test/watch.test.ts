@@ -646,10 +646,19 @@ test("a consumed open issue is re-armed by the open-set driver", async () => {
       home: root,
       at: "2026-11-21T09:00:00.000Z",
       runLinear: () =>
-        Result.succeed(JSON.stringify([openIssue("i1", "AUT-1", "2026-11-21T08:00:00.000Z")])),
+        Result.succeed(
+          JSON.stringify([
+            {
+              ...openIssue("i1", "AUT-1", "2026-11-21T08:00:00.000Z"),
+              description: "write the context file",
+            },
+          ]),
+        ),
     })
     expect(appended).toEqual([eventId])
-    expect((await readEvents({ id: record.id, home: root }))[0]?.status).toBe("pending")
+    const [rearmed] = await readEvents({ id: record.id, home: root })
+    expect(rearmed?.status).toBe("pending")
+    expect(rearmed?.payload).toMatchObject({ description: "write the context file" })
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

@@ -511,7 +511,12 @@ const issueEvent = (issue: typeof LinearIssue.Type): WatchEvent => ({
   id: "linear:issue:" + issue.id,
   kind: "issue",
   at: issue.updatedAt,
-  payload: { identifier: issue.identifier, title: issue.title, priority: issue.priority ?? 0 },
+  payload: {
+    identifier: issue.identifier,
+    title: issue.title,
+    priority: issue.priority ?? 0,
+    ...(issue.description === undefined ? {} : { description: issue.description }),
+  },
   provenance: provenanceOf({
     source: "linear",
     ref: issue.identifier,
@@ -575,12 +580,16 @@ export const queueOpenSet = async (input: {
   // A Linear event id is stable for the issue's whole life. If a previous pass consumed it but
   // the issue is still open, appending is a no-op and the open set would stay invisible. Re-arm
   // the existing row instead; the log stays one event per issue.
-  const existing = await readEvents({ id: input.id, home: input.home })
-  const consumed = candidates
-    .filter((event) => existing.some((row) => row.id === event.id && row.status === "consumed"))
-    .map((event) => event.id)
+  // Refresh every existing row with the current payload too: a ticket body can change while
+  // the event is still pending, and a fresh payload must reach the next continuity note.
   appended.push(
-    ...(await reopenEvents({ id: input.id, ids: consumed, at: input.at, home: input.home })),
+    ...(await reopenEvents({
+      id: input.id,
+      ids: candidates.map((event) => event.id),
+      events: candidates,
+      at: input.at,
+      home: input.home,
+    })),
   )
   return appended
 }
@@ -735,16 +744,15 @@ export const watchOnce = async (input: {
   // `watchOnce` must re-arm its own open set too, not rely on the daemon's extra tick: a CLI
   // watch once has no tick. A consumed id whose issue is still open is pending again here.
   if (queueable !== undefined) {
-    const consumed = queueable
-      .map(issueEvent)
-      .filter((event) =>
-        readExisting.some((row) => row.id === event.id && row.status === "consumed"),
-      )
-      .map((event) => event.id)
-    if (consumed.length > 0) {
-      await reopenEvents({ id: input.id, ids: consumed, at: input.at, home: input.home })
-      readExisting = await readEvents({ id: input.id, home: input.home })
-    }
+    const openEvents = queueable.map(issueEvent)
+    await reopenEvents({
+      id: input.id,
+      ids: openEvents.map((event) => event.id),
+      events: openEvents,
+      at: input.at,
+      home: input.home,
+    })
+    readExisting = await readEvents({ id: input.id, home: input.home })
   }
   const polled = [
     ...githubEvents({ record, runGh: input.runGh, at: input.at }),

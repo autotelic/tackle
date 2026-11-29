@@ -144,17 +144,33 @@ export const reopenEvents = async (input: {
   readonly id: string
   readonly ids: ReadonlyArray<string>
   readonly at: string
+  /** Fresh payloads to put on the matching rows, including still-pending ones. */
+  readonly events?: ReadonlyArray<Pick<Event, "id" | "payload">> | undefined
   readonly home?: string | undefined
 }): Promise<ReadonlyArray<string>> => {
   if (input.ids.length === 0) return []
   const events = await readEvents(input)
   const reopened = new Set(input.ids)
+  const fresh = new Map((input.events ?? []).map((event) => [event.id, event.payload]))
   let changed = false
   const text = events
     .map((event) => {
-      if (!reopened.has(event.id) || event.status !== "consumed") return event
-      changed = true
-      return { ...event, status: "pending" as const, at: input.at }
+      if (!reopened.has(event.id)) return event
+      const payload = fresh.get(event.id)
+      if (event.status === "consumed") {
+        changed = true
+        return {
+          ...event,
+          ...(payload === undefined ? {} : { payload }),
+          status: "pending" as const,
+          at: input.at,
+        }
+      }
+      if (payload !== undefined && JSON.stringify(payload) !== JSON.stringify(event.payload)) {
+        changed = true
+        return { ...event, payload }
+      }
+      return event
     })
     .map((event) => JSON.stringify(event))
     .join("\n")
