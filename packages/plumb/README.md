@@ -4,7 +4,7 @@ Opinionated [Oxlint](https://oxc.rs) rules that keep TypeScript *true*: a plumb 
 
 ## Plugins
 
-- **`plumb`**: generic rules that reject low-evidence and low-signal implementation patterns (60 rules).
+- **`plumb`**: generic rules that reject low-evidence and low-signal implementation patterns (61 rules).
 - **`plumb-effect`**: opt-in rules for Effect service and Layer architecture (27 rules). Enable only in repos that depend on `effect`.
 - **`plumb-react`**: opt-in React composition rules (4 rules). Enable only in React repos.
 - **`plumb-ui`**: opt-in catalog rules (2 rules). Reads cutlist's generated manifest; `no-deprecated-parts` reports an import of a part whose authored intent marks it `deprecated`, naming the recorded replacement, and `no-off-token-color` reports a color that is not one of the manifest's declared token colors — an off-palette class (`text-red-500`), a hard-coded value (`bg-[#334e68]`), an undeclared variable, an SVG paint literal, or an inline style color. Both fail open when the manifest is missing or malformed; `cutlist build --check` is the gate that keeps it current.
@@ -25,6 +25,23 @@ The root route and a parent that delegates its layout to an imported component a
   { "dialogs": ["ShaktiDialog", "ModalForm.Dialog", "Dialog"] },
 ]
 ```
+
+### Import boundaries (`plumb/import-boundary`)
+
+A module's internals are private by convention only unless something says so. `import-boundary` declares the modules and named bindings that the rest of a repository must reach through an owning module, and the paths allowed to import them directly. A file outside `allowed` is reported when it imports or re-exports a declared `module` — including a subpath — or imports a declared `binding` from anywhere:
+
+```ts
+"plumb/import-boundary": [
+  "error",
+  {
+    "modules": ["@acme/db/internal"],
+    "bindings": ["rawQuery"],
+    "allowed": ["src/db"],
+  },
+]
+```
+
+`allowed` entries are exact files or directory prefixes, absolute or repository-relative; slashes are normalised, so a Windows filename and a `./`-prefixed entry compare the same. The rule is inert when `modules` and `bindings` are both empty, and a finding is reported once per file, module and imported name even when several import forms match.
 
 ## Consuming
 

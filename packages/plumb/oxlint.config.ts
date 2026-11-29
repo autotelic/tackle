@@ -75,6 +75,7 @@ export default defineConfig({
     "plumb/no-string-instant": "error",
     "plumb/route-nested-requires-outlet": "error",
     "plumb/modal-route-renders-dialog": "error",
+    "plumb/import-boundary": "error",
     "plumb-meta/no-manual-ancestor-walks": "error",
     "plumb-meta/prefer-before-file-scope": "error",
     "plumb-meta/require-create-once": "error",

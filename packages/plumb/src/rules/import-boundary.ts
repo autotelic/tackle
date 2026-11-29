@@ -1,0 +1,175 @@
+import { defineRule } from "@oxlint/plugins";
+
+import type { ESTree } from "@oxlint/plugins";
+import { firstOptionRecord } from "../shared/rule-options.ts";
+import { isString } from "../shared/structural.ts";
+
+/** Normalise a path so Windows separators, `./` and a trailing slash compare equally.
+ *
+ * @param {string} path - The path or prefix to normalise.
+ * @returns {string} A slash-only path without a leading `./` or a trailing slash.
+ */
+export function normalizeBoundaryPath(path: string): string {
+	return path.replaceAll("\\", "/").replace(/^\.\//u, "").replace(/\/+$/u, "");
+}
+
+/**
+ * Whether the linted file sits inside one of the declared allowed paths.
+ *
+ * An allowed entry is an exact file or a directory prefix. A repository-relative
+ * entry also matches an absolute filename that ends at the same boundary, since
+ * `context.filename` is absolute in some hosts and relative in others.
+ *
+ * @param {string} filename - The file being linted.
+ * @param {ReadonlyArray<string>} allowed - The declared exact files or directory prefixes.
+ * @returns {boolean} True when the file is allowed to reach the boundary.
+ */
+export function isAllowedFile(filename: string, allowed: ReadonlyArray<string>): boolean {
+	const file = normalizeBoundaryPath(filename);
+	if (file.length === 0) return false;
+	return allowed.some((entry) => {
+		const prefix = normalizeBoundaryPath(entry);
+		if (prefix.length === 0) return false;
+		return (
+			file === prefix ||
+			file.startsWith(`${prefix}/`) ||
+			file.endsWith(`/${prefix}`) ||
+			file.includes(`/${prefix}/`)
+		);
+	});
+}
+
+/** Whether an import source names a declared module, including its subpaths.
+ *
+ * @param {string} source - The import or export source specifier.
+ * @param {ReadonlyArray<string>} modules - The declared module specifiers.
+ * @returns {boolean} True when the source is the module or a path below it.
+ */
+export function matchesModule(source: string, modules: ReadonlyArray<string>): boolean {
+	const specifier = source.replaceAll("\\", "/");
+	return modules.some((module) => {
+		const declared = module.replaceAll("\\", "/");
+		return declared.length > 0 && (specifier === declared || specifier.startsWith(`${declared}/`));
+	});
+}
+
+/** The imported name of a specifier, so a literal `import { "x" as y }` is still `x`.
+ *
+ * @param {ESTree.ImportSpecifier | ESTree.ExportSpecifier} specifier - The binding specifier.
+ * @returns {string} The imported or local name.
+ */
+function importedName(specifier: ESTree.ImportSpecifier | ESTree.ExportSpecifier): string {
+	const name = "imported" in specifier ? specifier.imported : specifier.local;
+	return typeof name === "string" ? name : name.name;
+}
+
+/** Decode the declared boundary, treating malformed entries as absent.
+ *
+ * @param {readonly unknown[] | undefined} options - The rule's raw options.
+ * @returns {{ modules: ReadonlyArray<string>; allowed: ReadonlyArray<string>; bindings: ReadonlyArray<string> }} The declared modules, allowed paths and bindings.
+ */
+function boundaryOptions(options: readonly unknown[] | undefined): {
+	readonly modules: ReadonlyArray<string>;
+	readonly allowed: ReadonlyArray<string>;
+	readonly bindings: ReadonlyArray<string>;
+} {
+	const record = firstOptionRecord(options);
+	const strings = (value: unknown): ReadonlyArray<string> =>
+		Array.isArray(value) ? value.filter((entry) => isString(entry) && entry.length > 0) : [];
+	return {
+		modules: strings(record["modules"]),
+		allowed: strings(record["allowed"]),
+		bindings: strings(record["bindings"]),
+	};
+}
+
+/**
+ * Keep a module's implementation private: a file outside the allowed paths must
+ * reach it through the module that owns the boundary, not by importing the
+ * module's internals or named bindings directly. Inert when no module or
+ * binding is declared.
+ */
+export const importBoundaryRule = defineRule({
+	meta: {
+		type: "problem",
+		docs: {
+			description:
+				"Disallow imports and re-exports that reach a declared module or binding from outside its allowed paths; import through the owning module instead.",
+		},
+		messages: {
+			importBoundary:
+				"{{name}} reaches {{module}} outside {{allowed}}; import it through the owning module.",
+		},
+		schema: [
+			{
+				type: "object",
+				properties: {
+					modules: { type: "array", items: { type: "string" } },
+					allowed: { type: "array", items: { type: "string" } },
+					bindings: { type: "array", items: { type: "string" } },
+				},
+				additionalProperties: false,
+			},
+		],
+		defaultOptions: [{}],
+	},
+	createOnce(context) {
+		const { modules, allowed, bindings } = boundaryOptions(context.options);
+		const inert = modules.length === 0 && bindings.length === 0;
+		const seen = new Set<string>();
+
+		function report(node: ESTree.Node, module: string, name: string): void {
+			const identity = `${context.filename}\u0000${module}\u0000${name}`;
+			if (seen.has(identity)) return;
+			seen.add(identity);
+			context.report({
+				node,
+				messageId: "importBoundary",
+				data: {
+					name,
+					module,
+					allowed: allowed.length > 0 ? allowed.join(", ") : "every declared path",
+				},
+			});
+		}
+
+		function check(node: ESTree.Node, source: string | null | undefined): void {
+			if (inert || source === null || source === undefined) return;
+			const moduleMatches = matchesModule(source, modules);
+			const specifiers =
+				node.type === "ImportDeclaration" || node.type === "ExportNamedDeclaration"
+					? node.specifiers
+					: [];
+			if (specifiers.length === 0) {
+				if (moduleMatches) report(node, source, "*");
+				return;
+			}
+			for (const specifier of specifiers) {
+				const name =
+					specifier.type === "ImportSpecifier" || specifier.type === "ExportSpecifier"
+						? importedName(specifier)
+						: specifier.type === "ImportDefaultSpecifier" ||
+							  specifier.type === "ExportDefaultSpecifier"
+							? "default"
+							: "*";
+				if (moduleMatches || bindings.includes(name)) report(specifier, source, name);
+			}
+		}
+
+		return {
+			before() {
+				if (inert) return false;
+				if (isAllowedFile(context.filename, allowed)) return false;
+			},
+			ImportDeclaration(node) {
+				check(node, node.source.value);
+			},
+			ExportAllDeclaration(node) {
+				check(node, node.source.value);
+			},
+			ExportNamedDeclaration(node) {
+				check(node, node.source?.value);
+			},
+		};
+	},
+});
