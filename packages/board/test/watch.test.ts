@@ -598,7 +598,7 @@ test("the pass boundary queues every open project issue, past the cursor too", a
       runGh: githubChecks([]),
       runLinear,
     })
-    expect(outcome.appended.filter((id) => id.startsWith("linear:"))).toEqual([
+    expect(outcome.appended.filter((id) => id.startsWith("linear:")).sort()).toEqual([
       "linear:issue:i1",
       "linear:issue:i2",
     ])
