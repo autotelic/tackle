@@ -692,7 +692,10 @@ test("a continuity note names this pass's event and keeps what the worker learne
     await adoptBuild(f)
     await buildTask(f)
     mkdirSync(join(f.home, "continuity"), { recursive: true })
-    writeFileSync(join(f.home, "continuity", "permissions-1862.md"), "# what I learned\n")
+    writeFileSync(
+      join(f.home, "continuity", "permissions-1862.md"),
+      '## THIS PASS — task-stale\n- task task-stale: {"task":"redo the canary"}\n\n## What I learned\n# what I learned\n',
+    )
     const worker = join(f.root, "worker.sh")
     writeFileSync(worker, "#!/bin/sh\necho handled > handled.txt\n")
     chmodSync(worker, 0o755)
@@ -704,10 +707,11 @@ test("a continuity note names this pass's event and keeps what the worker learne
     })
     expect(result.ok).toBe(true)
     const note = readFileSync(join(f.home, "continuity", "permissions-1862.md"), "utf8")
-    expect(note).toContain("## THIS PASS")
-    expect(note).toContain("ticket-1")
+    expect(note).toContain("## THIS PASS — ticket-1")
     expect(note).toContain("do the thing")
     expect(note).toContain("# what I learned")
+    expect(note).not.toContain("task-stale")
+    expect(note).not.toContain("redo the canary")
   } finally {
     rmSync(f.root, { recursive: true, force: true })
   }

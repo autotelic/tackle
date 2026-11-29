@@ -51,8 +51,12 @@ export const seedContinuity = async (input: {
   readonly home?: string | undefined
 }): Promise<string> => {
   const file = continuityFile({ id: input.record.id, room: input.record.room, home: input.home })
+  // The host copy is the operator's view and the room copy is the worker's; both must name the
+  // same pass, or an operator reading one and a worker reading the other disagree about work.
+  const hostFile = join(input.home ?? factoryHome(), "continuity", input.record.id + ".md")
   const existing = await readFile(file, "utf8").catch(() => undefined)
-  await mkdir(dirname(file), { recursive: true, mode: 0o700 })
+  await mkdir(dirname(hostFile), { recursive: true, mode: 0o700 })
+  if (file !== hostFile) await mkdir(dirname(file), { recursive: true, mode: 0o700 })
   const commit = lastCommit(input.path)
   const tickets =
     input.events.length === 0
@@ -62,19 +66,21 @@ export const seedContinuity = async (input: {
         )
   const marker = "## What I learned\n"
   const learnedAt = existing === undefined ? -1 : existing.indexOf(marker)
+  // Only the worker's own section is carried forward. An arbitrary old note (including one a
+  // human edited by hand) is not a learned section and must not outrank this pass's event.
   const learned =
-    existing === undefined
+    existing === undefined || learnedAt === -1
       ? ""
-      : learnedAt === -1
-        ? existing.trim()
-        : existing.slice(learnedAt + marker.length).trim()
+      : existing.slice(learnedAt + marker.length).trim()
+  const heading =
+    input.events.length === 1 ? "## THIS PASS — " + input.events[0]!.id : "## THIS PASS"
   const text = [
     "# Continuity — " + input.record.id + " (pass " + String(input.pass) + ")",
     "",
     "Read this note and the worktree. Do not read /tmp pass dumps or /room/durable transcripts;",
     "they are the transcript this note replaces.",
     "",
-    "## THIS PASS",
+    heading,
     ...tickets,
     "",
     "## Last commit",
@@ -90,5 +96,6 @@ export const seedContinuity = async (input: {
     "",
   ].join("\n")
   await writeFile(file, text)
+  if (file !== hostFile) await writeFile(hostFile, text)
   return file
 }
