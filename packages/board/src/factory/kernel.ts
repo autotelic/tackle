@@ -656,7 +656,7 @@ const promptOf = (input: {
           "Run only static conformance lenses (jig, joggle, cutlist) in this pass. Do not execute tests or wait for CI; landing runs them once. One coherent compression cut, commit, push, stop. If another cut is needed, it becomes the next event.",
         ]
       : [
-          "One pass is one small ticket. Do not re-reconnoitre the project: read the named ticket, the last receipt, and the ADR/SOW passages it points at, then make the smallest coherent change, commit, push, and stop. If the ticket needs more, it becomes the next event, not a longer pass.",
+          "One pass is one small ticket. WRITE FIRST: when THIS PASS names a file to create or edit, your first tool call must be that write. Do not run git, ls, find, grep, or open an exemplar before it; the continuity note carries the contract. After the write you may read at most two files. Then make the smallest coherent change, commit, push, and stop. If the ticket needs more, it becomes the next event, not a longer pass.",
           "Build: write the code, write the tests it needs (the ticket's acceptance test included), commit, push. Do not run the tests, lint, tsc, jig, or joggle. Do not wait for anything.",
           "A check-failed event names failing CI jobs at the current head. Fix those jobs, commit, push, and stop. Do not poll or wait for CI, and do not re-queue the same job unless a new commit changes the failure.",
           "Landing (ready event only): run the ticket's acceptance tests, the rest suite, jig, joggle, spec-check, policy-snapshots, and read CI. Fix what is red, then re-run landing.",

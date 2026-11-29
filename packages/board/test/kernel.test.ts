@@ -707,6 +707,7 @@ test("a continuity note names this pass's event and keeps what the worker learne
     })
     expect(result.ok).toBe(true)
     const note = readFileSync(join(f.home, "continuity", "permissions-1862.md"), "utf8")
+    expect(note).toContain("## WRITE FIRST")
     expect(note).toContain("## THIS PASS — ticket-1")
     expect(note).toContain("do the thing")
     expect(note).toContain("# what I learned")

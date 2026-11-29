@@ -77,9 +77,18 @@ export const seedContinuity = async (input: {
   const text = [
     "# Continuity — " + input.record.id + " (pass " + String(input.pass) + ")",
     "",
-    "Read this note and the worktree. Do not read /tmp pass dumps or /room/durable transcripts;",
+    "Read this note only. Do not read /tmp pass dumps or /room/durable transcripts;",
     "they are the transcript this note replaces.",
     "",
+    ...(input.record.phase === "build"
+      ? [
+          "## WRITE FIRST",
+          "If THIS PASS names a file to create or edit, your first tool call must be that write.",
+          "Do not run git, ls, find, grep, or open an exemplar before it; the contract is below.",
+          "After the write you may read at most two files.",
+          "",
+        ]
+      : []),
     heading,
     ...tickets,
     "",
