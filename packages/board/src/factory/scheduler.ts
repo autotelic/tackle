@@ -2,7 +2,9 @@ import { join } from "node:path"
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
+import { humanLaneHold } from "./ledger.ts"
 import { factoryHome, type SchedulingPriority } from "./store.ts"
+import type { Usage } from "./usage.ts"
 
 /**
  * The fleet dispatcher: one decision for the whole shop.
@@ -94,6 +96,15 @@ export interface ScheduleInput {
   readonly lastStarted: Readonly<Record<string, string>>
   readonly cooldownMs?: number
   readonly slots?: { readonly held: number; readonly limit: number } | undefined
+  /** Unexpired rate-limit holds; a null workstream holds the whole fleet. */
+  readonly holds?:
+    | ReadonlyArray<{
+        readonly workstream: string | null
+        readonly until: string
+      }>
+    | undefined
+  /** The latest meters, so dispatch can keep the human's lane before it spends a pass. */
+  readonly usage?: Usage | undefined
 }
 
 /**
@@ -107,6 +118,10 @@ export interface ScheduleInput {
 export const choosePass = (input: ScheduleInput): ScheduleChoice | null => {
   const slots = input.slots
   if (slots !== undefined && slots.limit > 0 && slots.held >= slots.limit) return null
+  // The human-chat reservation comes before any ranking: an exhausted reserve is not a reason
+  // to serve the oldest event faster, it is a reason to start nothing at all.
+  if (input.usage !== undefined && humanLaneHold(input.usage) !== null) return null
+  const held = (input.holds ?? []).filter((hold) => Date.parse(hold.until) > input.now)
   const cooldown = input.cooldownMs ?? DEFAULT_COOLDOWN_MS
   const candidates: Array<{
     readonly workstream: SchedulerWorkstream
@@ -116,6 +131,9 @@ export const choosePass = (input: ScheduleInput): ScheduleChoice | null => {
   }> = []
   for (const workstream of input.workstreams) {
     if (!eligibleWorkstream(workstream)) continue
+    // A rate-limited workstream keeps its event: the hold is checked before the pass starts, so
+    // the event is neither consumed nor re-dispatched on every daemon tick.
+    if (held.some((hold) => hold.workstream === null || hold.workstream === workstream.id)) continue
     const event = oldestPending(workstream)
     if (event === null) continue
     const started = Date.parse(input.lastStarted[workstream.id] ?? "")
