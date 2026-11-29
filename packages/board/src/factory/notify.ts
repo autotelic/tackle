@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process"
-import { readFile } from "node:fs/promises"
+import { randomUUID } from "node:crypto"
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
-import { join } from "node:path"
-import { heartbeatReport, type HeartbeatReport } from "./chief.ts"
+import { dirname, join } from "node:path"
 import { listDesk } from "./desk.ts"
 import {
   defaultNotifyOutcomes,
@@ -111,6 +111,113 @@ const intercomCli = (): string =>
 /** Long enough for a local intercom, short enough that a hung one cannot hold a pass. */
 const SEND_TIMEOUT_MS = 15_000
 
+/** A notice the board carries, and the file its client writes when the session woke. */
+export interface BoardNotice {
+  readonly id: string
+  readonly session: string
+  readonly text: string
+  readonly at: string
+}
+
+/** The directory one session's board notices and acknowledgements live in. */
+export const boardNoticeDir = (input: {
+  readonly session: string
+  readonly home?: string | undefined
+}): string =>
+  join(input.home ?? factoryHome(), "board", "notices", encodeURIComponent(input.session))
+
+export const boardNoticeFile = (input: {
+  readonly id: string
+  readonly session: string
+  readonly home?: string | undefined
+}): string => join(boardNoticeDir(input), input.id + ".json")
+
+export const boardAckFile = (input: {
+  readonly id: string
+  readonly session: string
+  readonly home?: string | undefined
+}): string => join(boardNoticeDir(input), input.id + ".ack")
+
+/** Temp + rename: a notice is either absent or complete, never half a JSON document. */
+const writeNoticeFile = async (path: string, text: string): Promise<void> => {
+  await mkdir(dirname(path), { recursive: true })
+  const temporary = path + ".tmp-" + process.pid
+  await writeFile(temporary, text)
+  await rename(temporary, path)
+}
+
+/** Post one notice for the board client to wake on. */
+export const postBoardNotice = async (
+  notice: BoardNotice,
+  home?: string | undefined,
+): Promise<void> =>
+  writeNoticeFile(
+    boardNoticeFile({ id: notice.id, session: notice.session, home }),
+    JSON.stringify(notice) + "\n",
+  )
+
+/** The client's acknowledgement: this session woke for this notice. */
+export const acknowledgeBoardNotice = async (input: {
+  readonly id: string
+  readonly session: string
+  readonly home?: string | undefined
+}): Promise<void> => {
+  const path = boardAckFile(input)
+  await mkdir(dirname(path), { recursive: true })
+  await writeFile(path, new Date().toISOString() + "\n")
+}
+
+const boardNoticeAcked = async (input: {
+  readonly id: string
+  readonly session: string
+  readonly home?: string | undefined
+}): Promise<boolean> =>
+  (await readFile(boardAckFile(input), "utf8").catch(() => undefined)) !== undefined
+
+/** The default wait: long enough for a live watcher, short enough not to hold a pass. */
+export const BOARD_ACK_TIMEOUT_MS = 5_000
+
+const boardAckTimeoutMs = (): number => {
+  const configured = Number(process.env.FACTORY_BOARD_ACK_TIMEOUT_MS ?? "")
+  return Number.isFinite(configured) && configured >= 0 ? configured : BOARD_ACK_TIMEOUT_MS
+}
+
+/** Wait for the acknowledgement, bounded by the deadline rather than by a retry count. */
+export const waitForBoardAck = async (input: {
+  readonly id: string
+  readonly session: string
+  readonly home?: string | undefined
+  readonly timeoutMs?: number | undefined
+}): Promise<boolean> => {
+  const deadline = Date.now() + (input.timeoutMs ?? boardAckTimeoutMs())
+  while (Date.now() < deadline) {
+    if (await boardNoticeAcked(input)) return true
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  return boardNoticeAcked(input)
+}
+
+/** The board edge notifyPass posts through, fakeable in a test without a watcher. */
+export interface BoardDelivery {
+  readonly post: (notice: BoardNotice) => Promise<void>
+  readonly waitForAck: (notice: BoardNotice) => Promise<boolean>
+}
+
+/** The file-backed board client the factory extension watches and acknowledges. */
+export const fileBoardDelivery = (input?: {
+  readonly home?: string | undefined
+  readonly timeoutMs?: number | undefined
+}): BoardDelivery => ({
+  post: async (notice) => postBoardNotice(notice, input?.home),
+  waitForAck: async (notice) =>
+    waitForBoardAck({
+      id: notice.id,
+      session: notice.session,
+      home: input?.home,
+      timeoutMs: input?.timeoutMs,
+    }),
+})
+
 /**
  * Send one message with wake, and never throw.
  *
@@ -162,22 +269,6 @@ export interface AttentionFields {
   readonly lastPass: number | null
 }
 
-/** The board client's heartbeat, classified so a dead client is named rather than assumed. */
-const boardClientHeartbeat = async (input: {
-  readonly session: string
-  readonly home?: string | undefined
-}): Promise<HeartbeatReport> => {
-  const text = await readFile(boardHeartbeatFile(input), "utf8").catch(() => undefined)
-  if (text === undefined) return heartbeatReport({ heartbeat: undefined, now: Date.now() })
-  // SAFETY: a malformed heartbeat is a dead client, not a reason to lose the notice; the
-  // report says which kind of dead rather than collapsing it into a silent boolean.
-  try {
-    return heartbeatReport({ heartbeat: JSON.parse(text), now: Date.now() })
-  } catch {
-    return heartbeatReport({ heartbeat: undefined, now: Date.now() })
-  }
-}
-
 /**
  * One status line for the chief. Unlike a pass notice, this is the pump's heartbeat: it says
  * what the workstream looks like now, including the case where nothing moved.
@@ -211,6 +302,8 @@ export const notifyPass = async (input: {
   readonly outcome: FinishedPass
   readonly at: string
   readonly home?: string | undefined
+  /** A test's board edge; the file-backed one is the default. */
+  readonly board?: BoardDelivery | undefined
 }): Promise<Notice | undefined> => {
   const receipt = input.outcome.receipt
   const outcome = outcomeOf(input.outcome)
@@ -218,48 +311,53 @@ export const notifyPass = async (input: {
   const record = await readWorkstream({ id: receipt.workstream, home: input.home })
   const notify = record?.notify
   if (notify === undefined) return undefined
-  // A board heartbeat is not a delivery acknowledgement. Until the board extension can prove
-  // that a peer woke from a pass notice, suppressing intercom creates a receipt that says
-  // sent:true for a channel nobody received. The report names whether the heartbeat was stale
-  // or stopped, so the receipt carries the fact rather than a bare boolean.
-  const boardReport =
-    (notify.transport ?? "intercom") === "board"
-      ? await boardClientHeartbeat({ session: notify.session, home: input.home })
-      : undefined
-  const boardWakeUnconfirmed = boardReport !== undefined && boardReport.state !== "alive"
   if (!(notify.outcomes ?? defaultNotifyOutcomes).includes(outcome)) return undefined
   const desk = newestDesk(
     (await listDesk({ home: input.home })).filter((item) => item.workstream === receipt.workstream),
   )
-  const answer = sendSession({
-    session: notify.session,
-    text: noticeText({
-      workstream: receipt.workstream,
-      pass: receipt.pass,
-      outcome,
-      phase: receipt.phase,
-      checkpoint: receipt.checkpoint ?? null,
-      commit: receipt.commit ?? null,
-      desk: desk === null ? null : desk.id,
-      reason: input.outcome.reason ?? null,
-    }),
+  const text = noticeText({
+    workstream: receipt.workstream,
+    pass: receipt.pass,
+    outcome,
+    phase: receipt.phase,
+    checkpoint: receipt.checkpoint ?? null,
+    commit: receipt.commit ?? null,
+    desk: desk === null ? null : desk.id,
+    reason: input.outcome.reason ?? null,
   })
+  if ((notify.transport ?? "intercom") === "board") {
+    // The board carries the notice and the session acknowledges it. A heartbeat is not an ack:
+    // a receipt may only say sent:true for the channel that actually woke the session.
+    const board = input.board ?? fileBoardDelivery({ home: input.home })
+    const notice: BoardNotice = {
+      id: randomUUID(),
+      session: notify.session,
+      text,
+      at: input.at,
+    }
+    const posted = await board.post(notice).then(
+      () => true,
+      () => false,
+    )
+    const acknowledged = posted && (await board.waitForAck(notice).catch(() => false))
+    if (acknowledged) return { session: notify.session, outcome, sent: true, at: input.at }
+    const fallback = sendSession({ session: notify.session, text })
+    return {
+      session: notify.session,
+      outcome,
+      sent: fallback.sent,
+      detail:
+        "board-wake-unconfirmed; sent intercom" +
+        (fallback.detail === undefined ? "" : " (" + fallback.detail + ")"),
+      at: input.at,
+    }
+  }
+  const answer = sendSession({ session: notify.session, text })
   return {
     session: notify.session,
     outcome,
     sent: answer.sent,
-    ...(boardWakeUnconfirmed
-      ? {
-          detail:
-            "board-wake-unconfirmed (" +
-            String(boardReport?.state) +
-            ": " +
-            String(boardReport?.reason) +
-            "); sent intercom",
-        }
-      : answer.detail === undefined
-        ? {}
-        : { detail: answer.detail }),
+    ...(answer.detail === undefined ? {} : { detail: answer.detail }),
     at: input.at,
   }
 }

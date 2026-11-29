@@ -22,8 +22,8 @@
  *
  * This file is not typechecked by the package: pi loads it and strips the types itself.
  */
-import { existsSync } from "node:fs"
-import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { existsSync, watch } from "node:fs"
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises"
 import { homedir, hostname } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
@@ -101,6 +101,9 @@ export default function (pi: ExtensionAPI): void {
   let sessionId: string | undefined
   let ctx: ExtensionContext | undefined
   let heartbeat: ReturnType<typeof setInterval> | undefined
+  let noticeWatcher: ReturnType<typeof watch> | undefined
+  /** Notices this process already delivered, so two watch events cannot wake twice. */
+  const deliveredNotices = new Set<string>()
   /** The workstreams this session speaks for, refreshed on each attention wake. */
   let heartbeatWorkstreams: ReadonlyArray<string> = []
   /** The Harness this session's chief runs on, opened once per session. */
@@ -157,6 +160,51 @@ export default function (pi: ExtensionAPI): void {
         stopped: input?.stopped === true,
       }) + "\n",
     )
+  }
+
+  /** Where this session's board notices and their acknowledgements live. */
+  const noticeDir = (): string =>
+    join(factoryHome(), "board", "notices", encodeURIComponent(sessionId ?? "session"))
+
+  /**
+   * Deliver every unacknowledged board notice once, then write the ack the factory waits on.
+   *
+   * A notice is the factory's push edge through the board; the ack is what lets the receipt say
+   * the channel woke this session rather than "posted and hoped". A malformed notice is skipped,
+   * never acknowledged, so a later fix can deliver it.
+   */
+  const deliverNotices = async (): Promise<void> => {
+    if (sessionId === undefined) return
+    const directory = noticeDir()
+    const names = await readdir(directory).catch(() => [] as string[])
+    for (const name of names) {
+      if (!name.endsWith(".json")) continue
+      const id = name.slice(0, -".json".length)
+      if (deliveredNotices.has(id)) continue
+      if (names.includes(id + ".ack")) continue
+      const text = await readFile(join(directory, name), "utf8").catch(() => undefined)
+      if (text === undefined) continue
+      let notice: any
+      try {
+        notice = JSON.parse(text)
+      } catch {
+        continue
+      }
+      if (notice?.session !== sessionId || typeof notice.text !== "string") continue
+      deliveredNotices.add(id)
+      pi.sendMessage(
+        {
+          customType: "factory",
+          content: notice.text,
+          display: true,
+          details: { boardNotice: id },
+        },
+        { triggerTurn: true, deliverAs: "followUp" },
+      )
+      await writeFile(join(directory, id + ".ack"), new Date().toISOString() + "\n").catch(
+        () => undefined,
+      )
+    }
   }
 
   /** The Pi session's transcript file, or undefined before the session has said anything. */
@@ -372,6 +420,15 @@ export default function (pi: ExtensionAPI): void {
     heartbeat = setInterval(() => {
       void writeHeartbeat().catch(() => undefined)
     }, 20_000)
+    // The notice watcher is the board's wake: notifyPass posts a file, this delivers it and
+    // answers with the ack file. A missing directory is created rather than treated as an error.
+    await mkdir(noticeDir(), { recursive: true }).catch(() => undefined)
+    await deliverNotices().catch((cause: unknown) => {
+      initial.ui.notify("factory notices: " + reason(cause), "error")
+    })
+    noticeWatcher = watch(noticeDir(), () => {
+      void deliverNotices().catch(() => undefined)
+    })
     // A chief that cannot open its journal is a chief that cannot be woken; it says so once and
     // leaves the rest of the extension (the handoff tool) usable.
     await openChief(initial).catch((cause: unknown) => {
@@ -388,6 +445,8 @@ export default function (pi: ExtensionAPI): void {
     armTimer = undefined
     if (heartbeat !== undefined) clearInterval(heartbeat)
     heartbeat = undefined
+    noticeWatcher?.close()
+    noticeWatcher = undefined
     const closing = harness
     harness = undefined
     rootConversation = undefined
