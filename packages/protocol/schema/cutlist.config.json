@@ -30,7 +30,11 @@
       "properties": {
         "from": { "type": "string" },
         "theme": { "type": "string" },
-        "vars": { "type": "string" }
+        "vars": { "type": "string" },
+        "palette": {
+          "type": "string",
+          "description": "The palette guardrail module; its BRAND_FAMILIES and FAMILY_SUGGESTION declarations generate the policy section of tokens.md."
+        }
       }
     },
     "hooks": {
@@ -67,6 +71,14 @@
               "type": "array",
               "items": { "type": "string" },
               "description": "The keys of the object a provider supplies. Defaults to state/actions/meta."
+            },
+            "exemplar": {
+              "type": "string",
+              "description": "The reference implementation a reader can compare a call site against."
+            },
+            "memoization": {
+              "enum": ["compiler", "manual"],
+              "description": "manual keeps useCallback/useMemo; compiler trusts the React Compiler."
             }
           }
         },

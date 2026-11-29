@@ -24,12 +24,15 @@ const TokenSourceSchema = Schema.Struct({
   from: Schema.String,
   theme: Schema.optionalKey(Schema.String),
   vars: Schema.optionalKey(Schema.String),
+  palette: Schema.optionalKey(Schema.String),
 })
 
 const CompositionPatternSchema = Schema.Struct({
   providerSuffix: Schema.String,
   hookPrefix: Schema.String,
   valueKeys: Schema.optionalKey(Schema.Array(Schema.String)),
+  exemplar: Schema.optionalKey(Schema.String),
+  memoization: Schema.optionalKey(Schema.Literals(["compiler", "manual"])),
 })
 
 const UrlStatePatternSchema = Schema.Struct({

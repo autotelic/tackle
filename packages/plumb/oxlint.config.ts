@@ -73,6 +73,8 @@ export default defineConfig({
     "plumb/no-nullable-value-field": "error",
     "plumb/no-row-coercion": "error",
     "plumb/no-string-instant": "error",
+    "plumb/route-nested-requires-outlet": "error",
+    "plumb/modal-route-renders-dialog": "error",
     "plumb-meta/no-manual-ancestor-walks": "error",
     "plumb-meta/prefer-before-file-scope": "error",
     "plumb-meta/require-create-once": "error",

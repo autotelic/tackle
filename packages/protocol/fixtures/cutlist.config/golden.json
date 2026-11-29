@@ -9,7 +9,8 @@
   },
   "tokens": {
     "from": "src/styles/app.css",
-    "vars": "src/styles/app.css"
+    "vars": "src/styles/app.css",
+    "palette": "tools/oxlint/guardrails/palette.cjs"
   },
   "hooks": { "barrel": "src/components" },
   "ownership": {
@@ -18,7 +19,12 @@
     "entries": ["entry.client.tsx"]
   },
   "patterns": {
-    "composition": { "providerSuffix": "Provider", "hookPrefix": "use" },
+    "composition": {
+      "providerSuffix": "Provider",
+      "hookPrefix": "use",
+      "exemplar": "repos/composition-pattern-starter",
+      "memoization": "manual"
+    },
     "urlState": { "router": "tanstack", "reader": "useSearch" }
   },
   "output": {

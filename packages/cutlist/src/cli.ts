@@ -18,6 +18,7 @@ import { parseModule } from "./crawl.ts"
 import { readIntent, validateIntent } from "./intent.ts"
 import { compareOutput, outputsOf, type Renderings } from "./outputs.ts"
 import { paletteToTheme } from "./palette.ts"
+import { readPalettePolicy } from "./palette-policy.ts"
 import { patternsOf } from "./patterns.ts"
 import { renderCatalog } from "./render/catalog.ts"
 import { renderDiagramIndex, renderDiagrams } from "./render/diagram.ts"
@@ -81,6 +82,13 @@ const buildCommand = Command.make(
       const settings = yield* loadConfig(
         path.resolve(cwd, Option.getOrUndefined(config.config) ?? "cutlist.config.json"),
       )
+      const palette = yield* readPalettePolicy({ root: cwd, source: settings.tokens })
+      if (palette.kind === "unreadable") {
+        yield* write(`cutlist: ${palette.reason}`)
+        yield* Effect.sync(() => {
+          process.exitCode = 1
+        })
+      }
       const startedAt = yield* Effect.sync(() => performance.now())
       const catalog = yield* buildCatalog(cwd, settings)
       const crawledAt = yield* Effect.sync(() => performance.now())
@@ -141,10 +149,10 @@ const buildCommand = Command.make(
         menu: renderMenu(menu),
         patterns: renderPatterns(patterns),
         patternsJson: renderPatternsJson(patterns),
-        recipes: renderRecipes(recipes),
+        recipes: renderRecipes(recipes, settings.patterns?.composition),
         recipesJson: renderRecipesJson(recipes),
         hooks: renderHooks(catalog),
-        tokens: renderTokens(catalog),
+        tokens: renderTokens(catalog, palette),
         diagrams: diagramFiles,
       }
       const outputs = outputsOf({ output, renderings, catalogHash: catalog.hash, menu })

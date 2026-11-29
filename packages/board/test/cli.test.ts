@@ -25,7 +25,10 @@ const run = (
   spawnSync(process.execPath, ["--conditions=development", cli, ...args], {
     cwd,
     encoding: "utf8",
-    env: { ...process.env, ...env },
+    // Every board CLI run gets a factory home under its own temp root unless the test
+    // supplies one. Inheriting ~/.factory let a live worker hold a terminal name and made
+    // this suite depend on what else was running on the machine.
+    env: { ...process.env, FACTORY_HOME: join(cwd, "factory"), ...env },
   })
 
 test("presence is readable without a shop", () => {

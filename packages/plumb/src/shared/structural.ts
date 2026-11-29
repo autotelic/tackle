@@ -37,12 +37,12 @@ export function readField<T = NodeFieldValue>(
 	return (node as Record<string, T>)[key];
 }
 
-/** Discriminate string-valued fields or expressions of an AST node.
+/** Discriminate a string value at the decode boundary.
  *
- * @param {NodeFieldValue | ESTree.Expression} value - The value to test.
+ * @param {unknown} value - A field read from an AST node or a rule option record.
  * @returns {boolean} True when the value is a string.
  */
-export function isString(value: NodeFieldValue | ESTree.Expression): value is string {
+export function isString(value: unknown): value is string {
 	return typeof value === "string";
 }
 

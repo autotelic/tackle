@@ -29,6 +29,12 @@ export interface TokenSource {
   readonly theme?: string
   /** The stylesheet whose `:root` custom properties are the second token layer. */
   readonly vars?: string
+  /**
+   * The palette guardrail module whose `BRAND_FAMILIES` and `FAMILY_SUGGESTION`
+   * declarations are the policy `tokens.md` renders beside the color list. Read as source,
+   * not executed: the guardrail keeps owning the rule, and the document is generated from it.
+   */
+  readonly palette?: string
 }
 
 /**
@@ -59,6 +65,13 @@ export interface CompositionPattern {
    * a repo whose context is `state/dispatch` record that instead of being called broken.
    */
   readonly valueKeys?: ReadonlyArray<string>
+  /** The reference implementation a reader can compare a call site against. */
+  readonly exemplar?: string
+  /**
+   * How the repo gets referential stability. `manual` keeps `useCallback` and
+   * `useMemo`; `compiler` trusts the React Compiler. Absent leaves the choice unstated.
+   */
+  readonly memoization?: "compiler" | "manual"
 }
 
 /** How URL state is read in this repo's router. */
@@ -247,10 +260,12 @@ const decodeTokenSource = (value: unknown): TokenSource | undefined => {
   if (from === undefined) return undefined
   const theme = str(value.theme)
   const vars = str(value.vars)
+  const palette = str(value.palette)
   return {
     from,
     ...(theme === undefined ? {} : { theme }),
     ...(vars === undefined ? {} : { vars }),
+    ...(palette === undefined ? {} : { palette }),
   }
 }
 
@@ -276,11 +291,15 @@ const decodePatterns = (value: unknown): Patterns | undefined => {
     const providerSuffix = str(value.composition.providerSuffix)
     const hookPrefix = str(value.composition.hookPrefix)
     const valueKeys = strings(value.composition.valueKeys)
+    const exemplar = str(value.composition.exemplar)
+    const memoization = oneOf(value.composition.memoization, ["compiler", "manual"] as const)
     if (providerSuffix === undefined || hookPrefix === undefined) return undefined
     composition = {
       providerSuffix,
       hookPrefix,
       ...(valueKeys === undefined ? {} : { valueKeys }),
+      ...(exemplar === undefined ? {} : { exemplar }),
+      ...(memoization === undefined ? {} : { memoization }),
     }
   }
   let urlState: UrlStatePattern | undefined

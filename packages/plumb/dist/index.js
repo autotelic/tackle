@@ -57,6 +57,8 @@ import { noAdapterInValuesRule } from "./rules/no-adapter-in-values.js";
 import { noNullableValueFieldRule } from "./rules/no-nullable-value-field.js";
 import { noRowCoercionRule } from "./rules/no-row-coercion.js";
 import { noStringInstantRule } from "./rules/no-string-instant.js";
+import { routeNestedRequiresOutletRule } from "./rules/route-nested-requires-outlet.js";
+import { modalRouteRendersDialogRule } from "./rules/modal-route-renders-dialog.js";
 /** Generic Oxlint rules that reject low-evidence and low-signal implementation patterns. */
 const plumbPlugin = eslintCompatPlugin({
     meta: { name: "plumb" },
@@ -119,6 +121,8 @@ const plumbPlugin = eslintCompatPlugin({
         "no-nullable-value-field": noNullableValueFieldRule,
         "no-row-coercion": noRowCoercionRule,
         "no-string-instant": noStringInstantRule,
+        "route-nested-requires-outlet": routeNestedRequiresOutletRule,
+        "modal-route-renders-dialog": modalRouteRendersDialogRule,
     },
 });
 export default plumbPlugin;

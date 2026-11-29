@@ -14,7 +14,10 @@ Only what `cutlist.config.json` declares — never shakti's paths hardcoded:
 
 - the source tree under `roots` (parsed with the same `oxc-parser` pass joggle uses);
 - the import graph (who imports whom, resolved through the configured `alias`);
-- the token source (`tokens.from` + optional `tokens.vars`);
+- the token source (`tokens.from` + optional `tokens.vars`) and, when
+  `tokens.palette` names it, the palette guardrail whose `BRAND_FAMILIES` and
+  `FAMILY_SUGGESTION` declarations generate the policy section of `tokens.md` (read as
+  source, not executed);
 - the hook barrel (`hooks.barrel`) — declared in the config schema, but the hook list is
   discovered from the tree; the barrel is not read yet.
 
@@ -118,6 +121,13 @@ or a person.
 line, a minimal shape with the declared props, the feature's blocks and hook, and a note on
 where the call site may spell the binding differently. They are skeletons, not generated
 applications.
+
+When `patterns.composition` is declared, `RECIPES.md` opens with the shared shape: the
+composed-component file tree, the `valueKeys` object, the hook and dot-notation export, and
+`exemplar` / `memoization` from the config (`manual` keeps `useCallback`/`useMemo`;
+`compiler` trusts the React Compiler). Atom requirements belong to the doctrine's layer
+record (`requires`, `htmlAllowed`) so the guide can render a consumer's own policy instead
+of hardcoding one.
 
 Both are agents' first stop. `jig menu` reads the same artifact without importing cutlist:
 `jig menu` shows the stable shape and the files; `jig menu dialog` finds the import and

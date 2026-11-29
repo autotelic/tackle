@@ -91,6 +91,9 @@ const BOUNDARY_FILES = [
   "packages/protocol/src/recipes.ts",
   "packages/protocol/src/baseline.ts",
   "packages/cutlist/src/crawl.ts",
+  // The palette policy reader parses the guardrail's own source: raw AST in, a typed
+  // policy out. A missing declaration is a named problem, not a value.
+  "packages/cutlist/src/palette-policy.ts",
   "packages/jig-cli/src/engines.ts",
   "packages/jig-cli/src/init.ts",
   "packages/jig-cli/src/menu.ts",
@@ -447,6 +450,7 @@ export default {
         "packages/protocol/src/decode.ts",
         "packages/cutlist/src/tokens.ts",
         "packages/cutlist/src/render/tokens.ts",
+        "packages/cutlist/src/render/tokens.test.ts",
       ],
       rules: { "plumb/no-shape-in-symbol-names": "off" },
     },

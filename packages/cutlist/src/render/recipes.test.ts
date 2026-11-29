@@ -54,6 +54,13 @@ const catalog: Catalog = {
   duplicates: [],
 }
 
+const composition = {
+  providerSuffix: "Provider",
+  hookPrefix: "use",
+  exemplar: "repos/composition-pattern-starter",
+  memoization: "manual" as const,
+}
+
 describe("recipesOf", () => {
   const view = patternsOf({ catalog, intent: undefined })
   const recipes = recipesOf({ catalog, view })
@@ -88,6 +95,39 @@ describe("recipesOf", () => {
     expect(markdown).toContain('import Badge from "src/components/badge"')
     expect(markdown).toContain("```text")
     expect(JSON.parse(renderRecipesJson(recipes)).hash).toBe("abc123")
+  })
+
+  it("heads the recipes with the composed-component guide", () => {
+    const markdown = renderRecipes(recipes, composition)
+    expect(markdown).toContain("## build a composed component")
+    expect(markdown).toContain("components/<name>/")
+    expect(markdown).toMatch(/React without the compiler/u)
+    expect(markdown).toContain("repos/composition-pattern-starter")
+  })
+
+  it("states the compiler policy instead of the manual one when configured", () => {
+    const markdown = renderRecipes(recipes, { ...composition, memoization: "compiler" })
+    expect(markdown).toContain("trusts the React Compiler")
+    expect(markdown).not.toMatch(/React without the compiler/u)
+  })
+
+  it("renders every declared value key", () => {
+    fc.assert(
+      fc.property(
+        fc.uniqueArray(fc.stringMatching(/^[a-z][a-zA-Z0-9]*$/u), {
+          minLength: 1,
+          maxLength: 4,
+        }),
+        (valueKeys) => {
+          const markdown = renderRecipes(recipes, {
+            providerSuffix: "Provider",
+            hookPrefix: "use",
+            valueKeys,
+          })
+          return valueKeys.every((key) => markdown.includes(key + ": { ... },"))
+        },
+      ),
+    )
   })
 
   it("serializes any adoption count", () => {

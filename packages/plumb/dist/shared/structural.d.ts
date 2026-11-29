@@ -19,12 +19,12 @@ export type NodeFieldValue = ESTree.Node | readonly ESTree.Node[] | string | num
  * @returns {T | undefined} The field value, or undefined when absent.
  */
 export declare function readField<T = NodeFieldValue>(node: object | null | undefined, key: string): T | undefined;
-/** Discriminate string-valued fields or expressions of an AST node.
+/** Discriminate a string value at the decode boundary.
  *
- * @param {NodeFieldValue | ESTree.Expression} value - The value to test.
+ * @param {unknown} value - A field read from an AST node or a rule option record.
  * @returns {boolean} True when the value is a string.
  */
-export declare function isString(value: NodeFieldValue | ESTree.Expression): value is string;
+export declare function isString(value: unknown): value is string;
 /** Engine comment shape, normalized for rule consumption. */
 export interface CommentLike {
     type: string;

@@ -2,6 +2,7 @@ import {
   lexiconRef,
   type Catalog,
   type CatalogComponent,
+  type CompositionPattern,
   type Pattern,
   type PatternView,
   type Recipe,
@@ -10,6 +11,7 @@ import {
   type RecipeView,
 } from "@autotelic/protocol"
 import { stripSourceExtension } from "../paths.ts"
+import { renderCompositionGuide } from "./guide.ts"
 
 /*
  * `RECIPES.md` and `recipes.json`.
@@ -328,7 +330,7 @@ const renderCode = ({
 }): ReadonlyArray<string> => [`\`\`\`${language}`, code, "```"]
 
 /** The human reading: imports and shapes a person can paste into a scratch file. */
-export const renderRecipes = (view: RecipeView): string => {
+export const renderRecipes = (view: RecipeView, composition?: CompositionPattern): string => {
   const lines: Array<string> = [
     "# Recipes",
     "",
@@ -336,6 +338,7 @@ export const renderRecipes = (view: RecipeView): string => {
     "",
     "A recipe is a starting point, not a generated application. Copy the import, adapt the props and children to the call site, and use the pattern view for the forces behind the choice.",
     "",
+    ...(composition === undefined ? [] : renderCompositionGuide(composition)),
     `## compositions (${view.features.length})`,
     "",
   ]

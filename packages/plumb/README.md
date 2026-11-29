@@ -4,12 +4,27 @@ Opinionated [Oxlint](https://oxc.rs) rules that keep TypeScript *true*: a plumb 
 
 ## Plugins
 
-- **`plumb`**: generic rules that reject low-evidence and low-signal implementation patterns (49 rules).
+- **`plumb`**: generic rules that reject low-evidence and low-signal implementation patterns (60 rules).
 - **`plumb-effect`**: opt-in rules for Effect service and Layer architecture (27 rules). Enable only in repos that depend on `effect`.
 - **`plumb-react`**: opt-in React composition rules (4 rules). Enable only in React repos.
 - **`plumb-ui`**: opt-in catalog rules (2 rules). Reads cutlist's generated manifest; `no-deprecated-parts` reports an import of a part whose authored intent marks it `deprecated`, naming the recorded replacement, and `no-off-token-color` reports a color that is not one of the manifest's declared token colors — an off-palette class (`text-red-500`), a hard-coded value (`bg-[#334e68]`), an undeclared variable, an SVG paint literal, or an inline style color. Both fail open when the manifest is missing or malformed; `cutlist build --check` is the gate that keeps it current.
 - **`plumb/configs`**: shared rule sets (`plumbRecommendedRules`, `plumbEffectRecommendedRules`, `plumbReactRecommendedRules`) that enable every rule in a plugin at `error`, for either linter.
 - **`plumb/testing`**: RuleTester lifecycle adapter (`testableRule`, `wireRuleTester`, `createTester`) so `createOnce` rules with `before`/`after` hooks test correctly under the ESLint-compatible `create` path.
+
+### Flat-route nesting (`plumb/route-nested-requires-outlet`)
+
+Remix flat routes derive a route id from a module's path under `routes/`; a child mounts only when its nearest parent route module renders `<Outlet/>`. The rule resolves the parent the way `@remix-run/dev` does — longest route-id prefix on a `.` boundary, with pathless layouts and trailing underscores carried in the id — reads the parent's source from disk, and reports the child when no `Outlet` identifier appears in that source. The routes directory defaults to the `app/routes` path inside the linted filename; set the rule's `routes` option when the tree lives elsewhere or is named differently.
+
+The root route and a parent that delegates its layout to an imported component are out of scope, and an unreadable parent is silence rather than a finding. The rule is inert in repositories without an `app/routes` tree.
+
+`plumb/modal-route-renders-dialog` judges one file's own render: a route whose id ends in `.modal` must render a configured dialog component. It is inert until `dialogs` is set, follows named-import aliases, and reads `createElement(dialog)` beside JSX; a dialog reached through a wrapper component is invisible and stays silent. The parent Outlet condition stays in `route-nested-requires-outlet`:
+
+```ts
+"plumb/modal-route-renders-dialog": [
+  "error",
+  { "dialogs": ["ShaktiDialog", "ModalForm.Dialog", "Dialog"] },
+]
+```
 
 ## Consuming
 
