@@ -17,6 +17,7 @@ import { appendEvent, consumeEvents, readEvents, type Event } from "./events.ts"
 import { selectShipPaths, subjectFor } from "./commit.ts"
 import { baseWorkerEnv, prepareWorkstreamCredentials, resolveCredentialEnv } from "./executor.ts"
 import { snapshotJournal } from "./journal.ts"
+import { observeUsage, recordObservation } from "./ledger.ts"
 import {
   acquireFleetSlot,
   fleetLimit,
@@ -1078,6 +1079,17 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     }
   const usage = await (input.readUsage ?? (() => readUsage()))()
   const limited = rateLimitFrom({ result: usage, now })
+  // Every read lands in the central ledger, limited or not: the next dispatch reuses these
+  // meters instead of spending another request, and the view can show the last observation.
+  await recordObservation({
+    home: input.home,
+    observation: observeUsage({
+      at: input.at,
+      workstream: record.id,
+      result: usage,
+      source: usage.error?.includes("429") === true ? "429" : "usage",
+    }),
+  })
   if (limited !== null) {
     const rateLimited: Receipt = {
       workstream: record.id,

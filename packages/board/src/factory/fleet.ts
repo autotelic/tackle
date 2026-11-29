@@ -1,6 +1,14 @@
 import { join } from "node:path"
 import { readdir, readFile } from "node:fs/promises"
 import { readEvents } from "./events.ts"
+import {
+  humanLaneHold,
+  ledgerHolds,
+  readLedger,
+  type HumanLaneHold,
+  type LedgerHold,
+  type RateLimitObservation,
+} from "./ledger.ts"
 import { receiptsDir } from "./kernel.ts"
 import { fleetUsage, type FleetUsage, type RateLimit } from "./limit.ts"
 import { factoryHome, listWorkstreams } from "./store.ts"
@@ -33,6 +41,11 @@ export interface FleetView {
   readonly meters: Usage
   readonly metersError: string | null
   readonly lastRateLimit: Readonly<Record<string, RateLimit>>
+  /** The central observation window, newest last. */
+  readonly observations: ReadonlyArray<RateLimitObservation>
+  readonly holds: ReadonlyArray<LedgerHold>
+  /** Non-null when the factory is holding to keep a human's chat lane. */
+  readonly humanLane: HumanLaneHold | null
 }
 
 const RUNNING = "running"
@@ -152,6 +165,7 @@ export const fleetView = async (options: FleetViewOptions = {}): Promise<FleetVi
     usage: { rolling: null, weekly: null, monthly: null } as Usage,
     error: "usage read failed",
   }))
+  const ledger = await readLedger({ home })
   return {
     active,
     slots: await fleetUsage({ home: home ?? factoryHome() }),
@@ -159,6 +173,9 @@ export const fleetView = async (options: FleetViewOptions = {}): Promise<FleetVi
     meters: usage.usage,
     metersError: usage.error,
     lastRateLimit,
+    observations: ledger.observations,
+    holds: ledgerHolds({ ledger, now: Date.now() }),
+    humanLane: humanLaneHold(usage.usage),
   }
 }
 
@@ -210,6 +227,31 @@ export const renderFleet = (view: FleetView): string => {
         limit.status,
     )
   }
+  if (view.holds.length > 0) {
+    lines.push("holds")
+    for (const hold of view.holds)
+      lines.push(
+        "  " +
+          (hold.workstream ?? "fleet").padEnd(26) +
+          " " +
+          hold.window.padEnd(8) +
+          " until " +
+          hold.until +
+          "  " +
+          hold.source,
+      )
+  }
+  if (view.humanLane !== null)
+    lines.push(
+      "human lane held: " +
+        view.humanLane.window +
+        " at " +
+        String(view.humanLane.percent) +
+        "% (reserve " +
+        String(view.humanLane.ceiling) +
+        "%)",
+    )
+  lines.push("rate-limit ledger " + String(view.observations.length) + " observations")
   return lines.join("\n")
 }
 
@@ -223,6 +265,9 @@ export const fleetJson = (view: FleetView): string =>
       meters: view.meters,
       metersError: view.metersError,
       lastRateLimit: view.lastRateLimit,
+      observations: view.observations,
+      holds: view.holds,
+      humanLane: view.humanLane,
     },
     null,
     2,

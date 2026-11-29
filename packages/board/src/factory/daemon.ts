@@ -7,6 +7,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { factoryHome, listWorkstreams, schedulingPriorityOf, workstreamDir } from "./store.ts"
 import { readEvents, type Event } from "./events.ts"
+import { latestUsage, ledgerHolds, readLedger } from "./ledger.ts"
 import { fleetUsage } from "./limit.ts"
 import {
   choosePass,
@@ -218,12 +219,19 @@ export const runDaemon = async (input: {
         })
       }
       const state = await readScheduleState({ home })
+      const now = Date.now()
+      // Dispatch reads the central ledger, not the endpoint: the fleet-wide Go meter is one
+      // fact, and fourteen workstreams must not each spend a request to learn it every tick.
+      const ledger = await readLedger({ home })
+      const usage = latestUsage(ledger)
       const choice = choosePass({
         workstreams,
-        now: Date.now(),
+        now,
         lastStarted: state.lastStarted,
         cooldownMs: cooldownMs(),
         slots: await fleetUsage({ home: home ?? factoryHome() }),
+        holds: ledgerHolds({ ledger, now }),
+        ...(usage === null ? {} : { usage }),
       })
       if (choice === null) return
       const event = events.get(choice.workstream + "\u0000" + choice.event.id)

@@ -114,6 +114,9 @@ test("the text view and the JSON document agree on the same reading", () => {
         percent: 100,
       },
     },
+    observations: [],
+    holds: [],
+    humanLane: null,
   }
   const text = renderFleet(view)
   expect(text).toContain("active 1 of 2 slots")
