@@ -1,0 +1,6 @@
+{
+  "$type": "sh.mschf.ratking.attention.status",
+  "host": "bench.local",
+  "actor": "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+  "ttl": 60
+}

@@ -1,0 +1,5 @@
+{
+  "$type": "sh.mschf.ratking.desk.ingest#output",
+  "seq": 3,
+  "stored": false
+}
