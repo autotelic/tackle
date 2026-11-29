@@ -108,8 +108,11 @@ export const parseServiceSpec = (spec: string): ServiceDeclaration => {
 }
 
 export class ServiceCollision extends Error {
-  constructor(readonly port: number) {
+  readonly port: number
+
+  constructor(port: number) {
     super(`port ${port} is already in use by another workstream`)
+    this.port = port
     this.name = "ServiceCollision"
   }
 }
@@ -313,7 +316,11 @@ export const upHostServices = async (
       }
       const health: ServiceHealth = result.ok
         ? { state: "healthy", checkedAt: new Date().toISOString() }
-        : { state: "unhealthy", checkedAt: new Date().toISOString(), detail: result.detail }
+        : {
+            state: "unhealthy",
+            checkedAt: new Date().toISOString(),
+            ...(result.detail === undefined ? {} : { detail: result.detail }),
+          }
       const index = started.indexOf(service)
       started[index] = { ...service, health }
       if (!result.ok) throw new Error(`service ${service.name} did not become healthy`)

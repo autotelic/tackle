@@ -31,15 +31,21 @@ export const PORT_BLOCK_BASE = 21000
 export const PORT_BLOCK_STRIDE = 4
 
 export class PortExhausted extends Error {
-  constructor(readonly limit: number) {
+  readonly limit: number
+
+  constructor(limit: number) {
     super(`no free port block below ${limit}`)
+    this.limit = limit
     this.name = "PortExhausted"
   }
 }
 
 export class PortCollision extends Error {
-  constructor(readonly port: number) {
+  readonly port: number
+
+  constructor(port: number) {
     super(`port ${port} is already reserved by another workstream`)
+    this.port = port
     this.name = "PortCollision"
   }
 }

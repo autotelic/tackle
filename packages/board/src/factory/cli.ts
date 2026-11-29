@@ -307,23 +307,30 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     }
 
     if (sub === "list" || sub === "sweep") {
-      const result = sub === "list" ? await listPreviews() : await sweepIdlePreviews()
-      console.log(
-        parsed.values.json
-          ? JSON.stringify(result, null, 2)
-          : sub === "list"
-            ? result.length === 0
+      if (sub === "list") {
+        const previews = await listPreviews()
+        console.log(
+          parsed.values.json
+            ? JSON.stringify(previews, null, 2)
+            : previews.length === 0
               ? "factory: no previews"
-              : result
+              : previews
                   .map(
                     (preview) =>
                       preview.workstream + "  " + preview.url + (preview.pinned ? "  pinned" : ""),
                   )
-                  .join("\n")
-            : result.length === 0
+                  .join("\n"),
+        )
+      } else {
+        const stopped = await sweepIdlePreviews()
+        console.log(
+          parsed.values.json
+            ? JSON.stringify(stopped, null, 2)
+            : stopped.length === 0
               ? "factory: no idle previews"
-              : "factory: stopped " + result.join(" "),
-      )
+              : "factory: stopped " + stopped.join(" "),
+        )
+      }
       return
     }
 
