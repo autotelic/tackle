@@ -105,3 +105,21 @@ after a reboot. `/presence` reports each room's process.
 
 The supervisor library in `src/Supervisor.ts` is a separate, tested tree for
 future multi-child specs.
+
+## Peer mail
+
+A session is a board peer with a stable DID tied to its executor lease: one
+did:key written under `FACTORY_HOME/board/identity/<workstream>.json`, so a
+restart answers the same DID. `board peer add --did <did> --url <document>`
+resolves that DID document and remembers the endpoint its `service` entry (or,
+failing a service, its `alsoKnownAs`) advertised. There is no `peers.json`: the
+DID document is the record, and `board peer list` shows what was resolved.
+
+The Pi extension (`extensions/board.ts`) exposes the same surface to an agent as
+`board_who`, `board_post` and `board_read`. `board_read` pages the mailbox,
+wakes the session once per message and acknowledges the delivery under the
+session's mailbox lease (`recipientDid`, `leaseId`, `generation`). A duplicate
+delivery is acknowledged but does not start a second turn, and an already acked
+message is skipped — the wake ledger, not the page, decides. The procedures and
+those decisions live in `src/mailbox/peer.ts` and are tested against a fake
+transport; the extension is only the delivery edge.
