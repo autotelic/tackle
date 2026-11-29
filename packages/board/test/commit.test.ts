@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync } from "node:fs"
+import { execFileSync } from "node:child_process"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, test } from "vitest"
@@ -95,5 +96,43 @@ test("a test in the package test directory ships for a named source file", async
     ])
   } finally {
     rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test("a test ships when its tracked source exists even if the contract did not name it", async () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-ship-tracked-test-"))
+  const home = join(root, "home")
+  const repo = join(root, "repo")
+  try {
+    mkdirSync(join(repo, "packages/board/src/factory"), { recursive: true })
+    mkdirSync(join(repo, "packages/board/test"), { recursive: true })
+    writeFileSync(join(repo, "packages/board/src/factory/limit.ts"), "export {}\n")
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo })
+    execFileSync("git", ["-C", repo, "add", "."], { encoding: "utf8" })
+    execFileSync(
+      "git",
+      ["-C", repo, "-c", "user.email=a@b.c", "-c", "user.name=a", "commit", "-qm", "init"],
+      { encoding: "utf8" },
+    )
+    await appendEvent({
+      id: "ws",
+      home,
+      event: {
+        id: "task-4",
+        kind: "task",
+        at: "2026-11-29T00:00:00.000Z",
+        payload: { task: "implement the limiter" },
+        status: "pending",
+      },
+    })
+    const selected = await selectShipPaths({
+      id: "ws",
+      home,
+      repository: repo,
+      status: "?? packages/board/test/limit.test.ts\n",
+    })
+    expect(selected.paths).toEqual(["packages/board/test/limit.test.ts"])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
   }
 })
