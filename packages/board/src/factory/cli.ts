@@ -1074,6 +1074,28 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     return
   }
 
+  if (command === "priority") {
+    const parsed = parseArgs({
+      args: argv.slice(1),
+      options: { id: { type: "string" }, priority: { type: "string" } },
+      allowPositionals: false,
+    })
+    const { id } = parsed.values
+    const priority = parsed.values.priority
+    if (id === undefined || priority === undefined)
+      return fail("priority needs --id and --priority")
+    if (priority !== "normal" && priority !== "high")
+      return fail("--priority must be normal or high")
+    const record = await readWorkstream({ id })
+    if (record === undefined) return fail("WorkstreamNotFound")
+    await writeWorkstream({
+      record: { ...record, schedulingPriority: priority, updatedAt: new Date().toISOString() },
+      control: true,
+    })
+    console.log("factory: " + record.id + " scheduling priority set to " + priority)
+    return
+  }
+
   if (command === "daemon") {
     const sub = argv[1]
     if (sub === "stop") {

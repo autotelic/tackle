@@ -5,7 +5,16 @@ import { spawn } from "node:child_process"
 import { closeSync, openSync } from "node:fs"
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
-import { factoryHome, listWorkstreams, workstreamDir } from "./store.ts"
+import { factoryHome, listWorkstreams, schedulingPriorityOf, workstreamDir } from "./store.ts"
+import { readEvents, type Event } from "./events.ts"
+import { fleetUsage } from "./limit.ts"
+import {
+  choosePass,
+  cooldownMs,
+  readScheduleState,
+  recordPassStart,
+  type SchedulerWorkstream,
+} from "./scheduler.ts"
 import { alive } from "@autotelic/room/run"
 import { runningPass } from "./kernel.ts"
 import { sweepDirty } from "./sweep.ts"
@@ -96,6 +105,8 @@ export const runDaemon = async (input: {
           worker: input.worker,
           at: new Date().toISOString(),
           home: input.home,
+          // The dispatcher, not this loop, decides which workstream starts a pass.
+          startPass: false,
         })
         if (outcome.appended.length > 0)
           console.log(
@@ -196,6 +207,75 @@ export const runDaemon = async (input: {
     Math.min(input.intervalMs, 15_000),
   )
   driveTimer.unref()
+
+  // One dispatcher: every workstream's pending events are read and ranked together, so the
+  // fleet limit and the per-workstream cooldown apply to the shop rather than to whichever
+  // loop happened to poll first. A pass is started through the same `watchOnce` the CLI uses,
+  // with the chosen event supplied, so the cursor/head bookkeeping after a pass is shared.
+  let dispatching = false
+  const dispatch = async (): Promise<void> => {
+    if (dispatching) return
+    dispatching = true
+    try {
+      const home = input.home
+      const records = await listWorkstreams({ home })
+      const workstreams: Array<SchedulerWorkstream> = []
+      const events = new Map<string, Event>()
+      for (const record of records) {
+        const log = await readEvents({ id: record.id, home }).catch(() => [] as Array<Event>)
+        for (const event of log) events.set(record.id + "\u0000" + event.id, event)
+        workstreams.push({
+          id: record.id,
+          priority: schedulingPriorityOf(record),
+          phase: record.phase,
+          pending: log.filter((event) => event.status === "pending"),
+        })
+      }
+      const state = await readScheduleState({ home })
+      const choice = choosePass({
+        workstreams,
+        now: Date.now(),
+        lastStarted: state.lastStarted,
+        cooldownMs: cooldownMs(),
+        slots: await fleetUsage({ home: home ?? factoryHome() }),
+      })
+      if (choice === null) return
+      const event = events.get(choice.workstream + "\u0000" + choice.event.id)
+      if (event === undefined) return
+      const at = new Date().toISOString()
+      const outcome = await watchOnce({
+        id: choice.workstream,
+        worker: input.worker,
+        at,
+        home,
+        events: [event],
+        poll: false,
+      })
+      if (outcome.passes.length > 0) {
+        await recordPassStart({ id: choice.workstream, at, home })
+        console.log(
+          "factory daemon: dispatched " +
+            choice.workstream +
+            " " +
+            choice.event.id +
+            " (" +
+            choice.priority +
+            ")",
+        )
+      }
+    } catch (cause: unknown) {
+      console.error("factory daemon: dispatch " + String(cause))
+    } finally {
+      dispatching = false
+    }
+  }
+  const dispatchTimer = setInterval(
+    () => {
+      void dispatch()
+    },
+    Math.min(input.intervalMs, 15_000),
+  )
+  dispatchTimer.unref()
 
   // One loop per workstream: a 30-minute pass in one repo must not stop another
   // repo from polling, appending events, or starting its own pass.

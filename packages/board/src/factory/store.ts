@@ -73,6 +73,7 @@ export const defaultNotifyOutcomes: ReadonlyArray<NotifyOutcome> = [
 ]
 
 /**
+<<<<<<< HEAD
  * The four reserved ports a workstream's stack will bind.
  *
  * Optional because every record written before the ledger has none, and reading one must not
@@ -86,6 +87,21 @@ export const PortBlock = Schema.Struct({
   proxy: Schema.Finite,
 })
 export type PortBlock = typeof PortBlock.Type
+=======
+ * How the fleet dispatcher ranks this workstream against the others.
+ *
+ * `high` is for the parent workstream that carries the base branch: its passes unblock the
+ * children whose branches rebase onto it, so one of its passes is worth more than an ordinary
+ * repo's turn. Absent is `normal` — every record written before this field.
+ */
+export const SchedulingPriority = Schema.Literals(["normal", "high"])
+export type SchedulingPriority = typeof SchedulingPriority.Type
+
+/** The record's priority, with an unwritten field read as `normal`. */
+export const schedulingPriorityOf = (record: {
+  readonly schedulingPriority?: SchedulingPriority | undefined
+}): SchedulingPriority => record.schedulingPriority ?? "normal"
+>>>>>>> factory/fleet
 
 export const Workstream = Schema.Struct({
   version: Schema.Literal(1),
@@ -160,6 +176,7 @@ export const Workstream = Schema.Struct({
     }),
   ),
   autonomy: Schema.Array(Schema.String),
+  schedulingPriority: Schema.optional(SchedulingPriority),
   desk: Schema.Array(Schema.Unknown),
   sources: Schema.optional(
     Schema.Array(Schema.Struct({ kind: Schema.Literal("reports"), dir: Schema.String })),
@@ -326,6 +343,7 @@ export const writeWorkstream = async (input: {
         conventions: current.conventions,
         readiness: current.readiness,
         autonomy: current.autonomy,
+        schedulingPriority: current.schedulingPriority,
         protectedPaths: current.protectedPaths,
         updatedAt: current.updatedAt,
       }
