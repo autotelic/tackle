@@ -1,3 +1,4 @@
+import { dirname, basename } from "node:path"
 import { readEvents, type Event } from "./events.ts"
 
 /** The paths a `git status --porcelain` line list changed. */
@@ -25,6 +26,64 @@ const textOf = (payload: unknown): string => {
       .filter((part): part is string => typeof part === "string")
       .join("\n"),
   )
+}
+
+const PATH_PREFIXES = [
+  "packages",
+  "services",
+  "scripts",
+  "docs",
+  "tools",
+  "apps",
+  "examples",
+  "infra",
+  ".github",
+]
+const SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".css", ".json", ".md"])
+
+/** Expand a human contract's `{a,b}` shorthand into concrete paths. */
+const expandBraces = (path: string): ReadonlyArray<string> => {
+  const match = /^(.*?)\{([^{}]+)\}(.*)$/u.exec(path)
+  if (match === null) return [path]
+  const [, prefix, choices, suffix] = match
+  return (choices ?? "")
+    .split(",")
+    .flatMap((choice) => expandBraces((prefix ?? "") + choice.trim() + (suffix ?? "")))
+}
+
+/** Extract the repo paths a pending contract names, including brace shorthand. */
+const contractPaths = (text: string): ReadonlyArray<string> => {
+  const found: Array<string> = []
+  for (const prefix of PATH_PREFIXES) {
+    const pattern = new RegExp(
+      "(?:^|[\\s`\"'(])(" + prefix.replace(".", "\\.") + "\\/[^\\s`\"'()]+)",
+      "gu",
+    )
+    for (const match of text.matchAll(pattern)) {
+      const raw = (match[1] ?? "").replace(/[.,;:]+$/u, "")
+      if (raw !== "") found.push(...expandBraces(raw))
+    }
+  }
+  return [...new Set(found)]
+}
+
+const isSourcePath = (path: string): boolean =>
+  SOURCE_EXTENSIONS.has(path.slice(path.lastIndexOf("."))) &&
+  !basename(path).startsWith("__") &&
+  !basename(path).startsWith(".")
+
+const isTestSibling = (path: string, named: ReadonlySet<string>): boolean => {
+  for (const candidate of named) {
+    if (dirname(candidate) !== dirname(path)) continue
+    const stem = basename(candidate).replace(/\.[^.]+$/u, "")
+    const name = basename(path)
+    if (name === stem + ".test.ts" || name === stem + ".test.tsx" || name === stem + ".test.js")
+      return true
+    if (name === stem + ".spec.ts" || name === stem + ".spec.tsx" || name === stem + ".spec.js")
+      return true
+    if (path.startsWith(dirname(candidate) + "/__tests__/")) return true
+  }
+  return false
 }
 
 const labelOf = (event: Event): string | undefined => {
@@ -90,12 +149,18 @@ export const selectShipPaths = async (input: {
   const pending = (await readEvents({ id: input.id, home: input.home })).filter(
     (event) => event.status === "pending",
   )
-  const contracts = pending.map((event) => textOf(event.payload))
+  const named = new Set(pending.flatMap((event) => contractPaths(textOf(event.payload))))
+  const namedDirectories = new Set([...named].map((path) => dirname(path)))
   const paths: Array<string> = []
   const scratch: Array<string> = []
   for (const entry of entries) {
     for (const path of entry.paths) {
-      if (!entry.untracked || contracts.some((text) => text.includes(path))) paths.push(path)
+      const allowed =
+        !entry.untracked ||
+        named.has(path) ||
+        isTestSibling(path, named) ||
+        (namedDirectories.has(dirname(path)) && isSourcePath(path))
+      if (allowed) paths.push(path)
       else scratch.push(path)
     }
   }
