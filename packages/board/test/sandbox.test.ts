@@ -207,7 +207,7 @@ test("two factories get disjoint names and ports; stopping A leaves B running", 
 
     await sandbox.stop("ws-a")
     const stops = calls
-      .filter((args) => args[0] === "rm" || args[0] === "network")
+      .filter((args) => args[0] === "rm" || (args[0] === "network" && args[1] === "rm"))
       .map((args) => args.join(" "))
     expect(stops.some((line) => line.includes("tackle-ws-a-app"))).toBe(true)
     expect(stops.every((line) => !line.includes("tackle-ws-b"))).toBe(true)
