@@ -57,8 +57,26 @@ import {
 import { runDaemon, startDaemon, stopDaemon } from "./daemon.ts"
 import { runReady } from "./ready.ts"
 import { readTelemetry } from "./telemetry.ts"
+<<<<<<< HEAD
 import { readUsage, renderUsage, usageJson } from "./usage.ts"
 import { fleetJson, fleetView, renderFleet } from "./fleet.ts"
+=======
+import {
+  downHostServices,
+  environmentDir,
+  environmentLine,
+  parseServiceSpec,
+  upHostServices,
+} from "./services.ts"
+import {
+  createPreview,
+  listPreviews,
+  PreviewRefused,
+  setPreviewPinned,
+  sweepIdlePreviews,
+  touchPreview,
+} from "./preview.ts"
+>>>>>>> factory/environment
 import { watchOnce } from "./watch.ts"
 
 const usage = [
@@ -117,6 +135,11 @@ const usage = [
   "  factory candidate list [--workstream <id>] [--json]",
   "  factory candidate promote --id <id>",
   "  factory candidate drop --id <id>",
+  "  factory up --id <id> --service ui|rest|db|proxy=<command> [--service ...] [--health <path>] [--json]",
+  "  factory down --id <id> [--json]",
+  "  factory preview --id <id> [--ttl <seconds>] [--token-command <cmd>] [--pin | --unpin] [--touch] [--json]",
+  "  factory preview list [--json]",
+  "  factory preview sweep [--json]",
   "",
   "FACTORY_HOME defaults to ~/.factory; records live outside the governed repository.",
 ].join("\n")
@@ -226,6 +249,129 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
   const command = argv[0]
   if (command === undefined || command === "--help" || command === "-h") {
     console.log(usage)
+    return
+  }
+
+  if (command === "up" || command === "down") {
+    const parsed = parseArgs({
+      args: argv.slice(1),
+      options: {
+        id: { type: "string" },
+        service: { type: "string", multiple: true, default: [] },
+        health: { type: "string" },
+        json: { type: "boolean", default: false },
+      },
+      allowPositionals: false,
+    })
+    if (parsed.values.id === undefined) return fail(command + " needs --id (see factory --help)")
+    const id = parsed.values.id
+    if (command === "down") {
+      const stopped = await downHostServices({ id })
+      if (stopped === undefined) return fail("no host services recorded for " + id)
+      console.log(
+        parsed.values.json
+          ? JSON.stringify(stopped, null, 2)
+          : "factory: " + environmentLine(stopped),
+      )
+      return
+    }
+    // Declarations are keyed by port field: the number always comes from the block the
+    // workstream reserved, so `up` cannot be talked into a port the workstream does not own.
+    const services = parsed.values.service.map(parseServiceSpec)
+    if (services.length === 0)
+      return fail("up needs at least one --service <field>=<command> (see factory --help)")
+    const record = await upHostServices({ id, services, healthPath: parsed.values.health })
+    console.log(
+      parsed.values.json
+        ? JSON.stringify(record, null, 2)
+        : "factory: " + environmentLine(record) + "  logs " + environmentDir(),
+    )
+    return
+  }
+
+  if (command === "preview") {
+    const parsed = parseArgs({
+      args: argv.slice(1),
+      options: {
+        id: { type: "string" },
+        ttl: { type: "string" },
+        "token-command": { type: "string" },
+        pin: { type: "boolean", default: false },
+        unpin: { type: "boolean", default: false },
+        touch: { type: "boolean", default: false },
+        json: { type: "boolean", default: false },
+      },
+      allowPositionals: true,
+    })
+    const sub = parsed.positionals[0]
+    const refuse = (error: unknown): never => {
+      // A refusal is the contract here, not a crash: name the missing fact and exit non-zero.
+      if (error instanceof PreviewRefused) {
+        console.error("factory: preview refused: " + error.reason)
+        process.exitCode = 1
+      }
+      throw error
+    }
+
+    if (sub === "list" || sub === "sweep") {
+      if (sub === "list") {
+        const previews = await listPreviews()
+        console.log(
+          parsed.values.json
+            ? JSON.stringify(previews, null, 2)
+            : previews.length === 0
+              ? "factory: no previews"
+              : previews
+                  .map(
+                    (preview) =>
+                      preview.workstream + "  " + preview.url + (preview.pinned ? "  pinned" : ""),
+                  )
+                  .join("\n"),
+        )
+      } else {
+        const stopped = await sweepIdlePreviews()
+        console.log(
+          parsed.values.json
+            ? JSON.stringify(stopped, null, 2)
+            : stopped.length === 0
+              ? "factory: no idle previews"
+              : "factory: stopped " + stopped.join(" "),
+        )
+      }
+      return
+    }
+
+    if (parsed.values.id === undefined)
+      return fail("preview needs --id <id>, or a list/sweep subcommand (see factory --help)")
+    const id = parsed.values.id
+    const ttl = parsed.values.ttl === undefined ? undefined : Number(parsed.values.ttl)
+    if (ttl !== undefined && (!Number.isFinite(ttl) || ttl <= 0))
+      return fail("--ttl must be a positive number of seconds")
+
+    try {
+      const preview = parsed.values.touch
+        ? await touchPreview({ id })
+        : parsed.values.pin || parsed.values.unpin
+          ? await setPreviewPinned({ id, pinned: parsed.values.pin })
+          : await createPreview({
+              id,
+              idleTtlSeconds: ttl,
+              tokenCommand: parsed.values["token-command"],
+              pin: parsed.values.pin,
+            })
+      console.log(
+        parsed.values.json
+          ? JSON.stringify(preview, null, 2)
+          : "factory: " +
+              preview.url +
+              "\n  " +
+              (preview.pinned ? "pinned" : "idle TTL " + String(preview.idleTtlSeconds) + "s") +
+              "  expires " +
+              (preview.expiresAt ?? "never"),
+      )
+    } catch (error) {
+      return refuse(error)
+    }
     return
   }
 
