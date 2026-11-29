@@ -158,8 +158,10 @@ export const subjectFor = async (input: {
     return input.changed.some((path) => text.includes(path)) ? [label] : []
   })
   const labels = [...new Set(matched)]
-  if (labels.length === 1) return labels[0]!
-  if (labels.length > 1) return labels.length + " tickets — " + labels.join(", ")
+  // The subject names the diff, not the queue. Several queued contracts can mention the same
+  // file; concatenating them claims work the commit does not contain. The oldest matched ticket
+  // owns the change; the others remain queued and are visible in `factory status`.
+  if (labels.length > 0) return labels[0]!
   return input.id + " worktree (pass " + input.pass + ")"
 }
 
