@@ -114,8 +114,10 @@ export const importBoundaryRule = defineRule({
 		defaultOptions: [{}],
 	},
 	createOnce(context) {
-		const { modules, allowed, bindings } = boundaryOptions(context.options);
-		const inert = modules.length === 0 && bindings.length === 0;
+		let modules: ReadonlyArray<string> = [];
+		let allowed: ReadonlyArray<string> = [];
+		let bindings: ReadonlyArray<string> = [];
+		let inert = true;
 		const seen = new Set<string>();
 
 		function report(node: ESTree.Node, module: string, name: string): void {
@@ -158,6 +160,12 @@ export const importBoundaryRule = defineRule({
 
 		return {
 			before() {
+				const boundary = boundaryOptions(context.options);
+				modules = boundary.modules;
+				allowed = boundary.allowed;
+				bindings = boundary.bindings;
+				inert = modules.length === 0 && bindings.length === 0;
+				seen.clear();
 				if (inert) return false;
 				if (isAllowedFile(context.filename, allowed)) return false;
 			},
