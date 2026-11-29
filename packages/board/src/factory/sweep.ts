@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process"
-import { readFile } from "node:fs/promises"
+import { readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { alive } from "@autotelic/room/run"
 import { selectShipPaths, subjectFor } from "./commit.ts"
@@ -46,8 +46,22 @@ export const sweepDirty = async (input: {
     status: status.stdout ?? "",
     home: input.home,
   })
-  for (const path of selection.scratch)
-    console.log("factory daemon: " + input.id + " left untracked and unnamed: " + path)
+  const scratchFile = join(workstreamDir(input.home), input.id + ".scratch.json")
+  const previousScratch = await readFile(scratchFile, "utf8").catch(() => undefined)
+  const currentScratch = JSON.stringify([...selection.scratch].sort())
+  if (currentScratch !== previousScratch) {
+    await writeFile(scratchFile, currentScratch + "\n").catch(() => undefined)
+    if (selection.scratch.length > 0)
+      console.log(
+        "factory daemon: " +
+          input.id +
+          " left " +
+          selection.scratch.length +
+          " untracked and unnamed: " +
+          selection.scratch.slice(0, 8).join(", ") +
+          (selection.scratch.length > 8 ? "…" : ""),
+      )
+  }
   if (selection.paths.length === 0) return { ok: true }
   const used = await passesUsed({ id: input.id, home: input.home })
   const subject = await subjectFor({
