@@ -80,7 +80,7 @@ const usage = [
   "factory — adopt in-flight work as durable workstreams",
   "",
   "Usage:",
-  "  factory adopt --path <worktree> --project <linear> --label <label> [--pr <n> | --delivery trunk] [--reports <dir>] [--repo <owner/name>] [--room <id> --room-root <path>] [--notify <session> [--notify-outcomes done,blocked,gate,failed] [--notify-transport intercom|board]] [--phase reconcile|build|compress|land] [--id <id>]",
+  "  factory adopt --path <worktree> --project <linear> --label <label> [--pr <n> | --delivery trunk] [--reports <dir>] [--repo <owner/name>] [--room <id> --room-root <path>] [--notify <session> [--notify-outcomes done,blocked,gate,failed] [--notify-transport intercom|board]] [--phase reconcile|build|compress|land] [--id <id>] [--worker <command>]",
   "  factory status [--json] [--wait <seconds>]",
   "  factory credentials list [--json]",
   "  factory credentials set --id <id> --kind github|opencode|mcp|service|generic --env NAME[=HOST] [--env ...] [--description <text>]",

@@ -72,6 +72,7 @@ export interface CompressReport {
   readonly effectBefore?: EffectCounts | undefined
   readonly effectAfter?: EffectCounts | undefined
   readonly ruleGaps?: ReadonlyArray<string> | undefined
+  readonly churnReason?: string | undefined
   readonly note?: string | undefined
 }
 
@@ -259,6 +260,7 @@ const compressionOf = async (input: {
     ...(ruleGapsOf(reported.ruleGaps) === undefined
       ? {}
       : { ruleGaps: ruleGapsOf(reported.ruleGaps) }),
+    ...(typeof reported.churnReason === "string" ? { churnReason: reported.churnReason } : {}),
     ...(note === undefined ? {} : { note }),
   }
 }
@@ -1054,16 +1056,25 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     return { ok: false, reason: "PassRunning: pass " + alreadyRunning }
 
   const only = input.eventIds === undefined ? undefined : new Set(input.eventIds)
-  const events = (await readEvents({ id: input.id, home: input.home })).filter(
+  const pending = await readEvents({ id: input.id, home: input.home })
+  const events = pending.filter(
     (event) =>
       event.status === "pending" &&
+      // A desk answer is administrative: it is applied by the watcher, not run as a worker task.
+      event.kind !== "desk" &&
       (only === undefined || only.has(event.id)) &&
       // A reconcile pass is read-only. A task event that arrived while the workstream was
       // reconciling is work for the following build pass; consuming it here would mark it done
       // while the worker was forbidden to edit code.
       (record.phase !== "reconcile" || event.kind !== "task"),
   )
-  if (events.length === 0) return { ok: false, reason: "NoPendingEvents" }
+  if (events.length === 0)
+    return {
+      ok: false,
+      reason: pending.some((event) => event.status === "pending" && event.kind === "desk")
+        ? "PendingDeskOnly"
+        : "NoPendingEvents",
+    }
 
   // The Go meter is fleet-wide, so a refusal is not this workstream's failure. Until the
   // recorded reset passes, do not even read the meters again: every daemon tick would spend a
