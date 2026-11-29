@@ -3,7 +3,7 @@ import { readdir, readFile } from "node:fs/promises"
 import { readEvents } from "./events.ts"
 import { receiptsDir } from "./kernel.ts"
 import { fleetUsage, type FleetUsage } from "./limit.ts"
-import { listWorkstreams } from "./store.ts"
+import { factoryHome, listWorkstreams } from "./store.ts"
 import type { RateLimit } from "./limit.ts"
 import { readUsage, type Usage } from "./usage.ts"
 
@@ -155,7 +155,7 @@ export const fleetView = async (options: FleetViewOptions = {}): Promise<FleetVi
   }))
   return {
     active,
-    slots: await fleetUsage({ home: home ?? "" }),
+    slots: await fleetUsage({ home: home ?? factoryHome() }),
     queued,
     meters: usage.usage,
     metersError: usage.error,

@@ -1,184 +1,127 @@
-import { describe, expect, it } from "vitest"
-import { fleet } from "../src/fleet.ts"
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { expect, test } from "vitest"
+import { fleetJson, fleetView, lastRateLimitOf, renderFleet } from "../src/factory/fleet.ts"
+import { receiptsDir } from "../src/factory/kernel.ts"
+import { workstreamDir } from "../src/factory/store.ts"
+import type { Usage } from "../src/factory/usage.ts"
 
-/* oxlint-disable plumb/prefer-property-tests -- one fixed tailnet and three fixed hosts. */
+/* oxlint-disable plumb/prefer-property-tests -- fixed scratch receipt fixtures. */
 
-const selfPresence = {
-  shop: ".room",
-  observedAt: "2026-11-21T00:00:00.000Z",
-  rooms: [{ id: "local", state: "Ready", process: null }],
-  sessions: {
-    herdr: { available: true, sessions: [{ source: "herdr", address: "t1", roomId: "local" }] },
-    rex: { available: true, sessions: [] },
-  },
+const scratch = (): string => mkdtempSync(join(tmpdir(), "factory-fleet-"))
+
+const writeReceipt = (input: {
+  readonly home: string
+  readonly id: string
+  readonly pass: number
+  readonly body: unknown
+}): void => {
+  const dir = receiptsDir({ id: input.id, home: input.home })
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(
+    join(dir, String(input.pass).padStart(4, "0") + ".json"),
+    JSON.stringify(input.body) + "\n",
+  )
 }
 
-const remotePresence = {
-  shop: "remote",
-  network: { tailscale: { self: { dnsName: "remote.tail.ts.net." } } },
-  observedAt: "2026-11-21T00:00:01.000Z",
-  rooms: [{ id: "remote-room", state: "Paused", process: null }],
-  factory: {
-    environments: [
-      {
-        workstream: "remote-ws",
-        machine: { host: "remote" },
-        runtime: { kind: "agentos", path: "/remote/ws" },
-        vmPort: 4819,
-        services: [{ name: "web", port: 4819, status: "healthy" }],
-        preview: "/preview/remote-ws/",
-      },
-    ],
-  },
-  sessions: {
-    herdr: {
-      available: true,
-      sessions: [{ source: "herdr", address: "t2", roomId: "remote-room" }],
-    },
-    rex: { available: false, sessions: [] },
-  },
-}
+const emptyMeters: Usage = { rolling: null, weekly: null, monthly: null }
 
-const tailnet = {
-  available: true,
-  state: "Running",
-  self: {
-    host: "self",
-    dnsName: "self.tail.ts.net.",
-    online: true,
-    os: "macOS",
-    ips: ["100.0.0.1"],
-  },
-  peers: [
-    {
-      host: "remote",
-      dnsName: "remote.tail.ts.net.",
-      online: true,
-      os: "macOS",
-      ips: ["100.0.0.2"],
+test("the last 429 is the newest rate-limited receipt, expired or not", async () => {
+  const home = scratch()
+  await mkdir(workstreamDir(home), { recursive: true })
+  writeReceipt({
+    home,
+    id: "fleet-a",
+    pass: 1,
+    body: {
+      workstream: "fleet-a",
+      pass: 1,
+      at: "2026-03-02T01:00:00.000Z",
+      status: "rate-limited",
+      rateLimited: {
+        until: "2026-03-02T02:00:00.000Z",
+        window: "rolling",
+        status: "exhausted",
+        percent: 100,
+      },
     },
-    {
-      host: "offline",
-      dnsName: "offline.tail.ts.net.",
-      online: false,
-      os: "macOS",
-      ips: ["100.0.0.3"],
-    },
-    {
-      host: "broken",
-      dnsName: "broken.tail.ts.net.",
-      online: true,
-      os: "macOS",
-      ips: ["100.0.0.4"],
-    },
-  ],
-}
-
-describe("fleet pulls presence from the tailnet", () => {
-  it("merges reachable hosts and records the rest", async () => {
-    const result = await fleet({
-      tailnet,
-      self: selfPresence,
-      port: 4780,
-      fetcher: async (url) => {
-        if (url.startsWith("http://remote.tail.ts.net")) return remotePresence
-        throw new Error("unreachable")
-      },
-    })
-    expect(result.hosts).toEqual([
-      {
-        host: "self",
-        dnsName: "self.tail.ts.net.",
-        online: true,
-        self: true,
-        url: undefined,
-        ok: true,
-        rooms: 1,
-        sessions: 1,
-        environments: undefined,
-        error: undefined,
-      },
-      {
-        host: "remote",
-        dnsName: "remote.tail.ts.net.",
-        online: true,
-        self: false,
-        url: "http://remote.tail.ts.net:4780",
-        ok: true,
-        rooms: 1,
-        sessions: 1,
-        environments: 1,
-        error: undefined,
-      },
-      {
-        host: "offline",
-        dnsName: "offline.tail.ts.net.",
-        online: false,
-        self: false,
-        url: "http://offline.tail.ts.net:4780",
-        ok: false,
-        rooms: undefined,
-        sessions: undefined,
-        environments: undefined,
-        error: "offline",
-      },
-      {
-        host: "broken",
-        dnsName: "broken.tail.ts.net.",
-        online: true,
-        self: false,
-        url: "http://broken.tail.ts.net:4780",
-        ok: false,
-        rooms: undefined,
-        sessions: undefined,
-        environments: undefined,
-        error: "unreachable",
-      },
-    ])
-    expect(result.rooms).toEqual([
-      { host: "self", id: "local", state: "Ready", process: null },
-      { host: "remote", id: "remote-room", state: "Paused", process: null },
-    ])
-    expect(result.environments).toEqual([
-      {
-        host: "remote",
-        workstream: "remote-ws",
-        machine: { host: "remote" },
-        runtime: { kind: "agentos", path: "/remote/ws" },
-        vmPort: 4819,
-        services: [{ name: "web", port: 4819, status: "healthy" }],
-        preview: "/preview/remote-ws/",
-      },
-    ])
-    expect(result.sessions).toEqual([
-      { host: "self", source: "herdr", address: "t1", roomId: "local", joinedBy: undefined },
-      {
-        host: "remote",
-        source: "herdr",
-        address: "t2",
-        roomId: "remote-room",
-        joinedBy: undefined,
-      },
-    ])
   })
-
-  it("does not let two hosts with one label win silently", async () => {
-    const firstPeer = tailnet.peers[0]!
-    const result = await fleet({
-      tailnet: {
-        ...tailnet,
-        peers: [firstPeer, { ...firstPeer, dnsName: "other.tail.ts.net.", ips: ["100.0.0.9"] }],
+  writeReceipt({
+    home,
+    id: "fleet-a",
+    pass: 2,
+    body: {
+      workstream: "fleet-a",
+      pass: 2,
+      at: "2026-03-02T03:00:00.000Z",
+      status: "rate-limited",
+      rateLimited: {
+        until: "2026-03-02T04:00:00.000Z",
+        window: "weekly",
+        status: "exhausted",
+        percent: 100,
       },
-      self: selfPresence,
-      port: 4780,
-      fetcher: async () => remotePresence,
-    })
-    expect(result.hosts.filter((host) => host.host === "remote")).toEqual([
-      expect.objectContaining({ ok: false, error: "duplicate host", rooms: undefined }),
-      expect.objectContaining({ ok: false, error: "duplicate host", rooms: undefined }),
-    ])
-    expect(result.rooms).toEqual([{ host: "self", id: "local", state: "Ready", process: null }])
-    expect(result.environments).toEqual([])
-    expect(result.sessions.map((session) => session.host)).toEqual(["self"])
+    },
   })
+  writeReceipt({
+    home,
+    id: "fleet-a",
+    pass: 3,
+    body: { workstream: "fleet-a", pass: 3, at: "2026-03-02T05:00:00.000Z", status: "done" },
+  })
+  const limit = await lastRateLimitOf({ id: "fleet-a", home })
+  expect(limit?.window).toBe("weekly")
+  expect(limit?.until).toBe("2026-03-02T04:00:00.000Z")
+})
+
+test("a workstream never throttled has no 429 entry", async () => {
+  const home = scratch()
+  await mkdir(workstreamDir(home), { recursive: true })
+  expect(await lastRateLimitOf({ id: "fleet-b", home })).toBeNull()
+})
+
+test("the view of an empty home is empty, not an error", async () => {
+  const home = scratch()
+  const view = await fleetView({
+    home,
+    readUsageImpl: async () => ({ usage: emptyMeters, error: "no key" }),
+  })
+  expect(view.active).toEqual([])
+  expect(view.queued).toEqual([])
+  expect(view.lastRateLimit).toEqual({})
+  expect(view.slots).toEqual({ held: 0, limit: view.slots.limit })
+  expect(view.metersError).toBe("no key")
+})
+
+test("the text view and the JSON document agree on the same reading", () => {
+  const view = {
+    active: [{ workstream: "fleet-a", pass: 4, since: "2026-03-02T01:00:00.000Z" }],
+    slots: { held: 1, limit: 2 },
+    queued: [{ workstream: "fleet-b", pending: 3, oldest: "2026-03-02T00:00:00.000Z" }],
+    meters: {
+      rolling: { status: "ok", percent: 42, resetsAt: "2026-03-02T06:00:00.000Z" },
+      weekly: null,
+      monthly: null,
+    },
+    metersError: null,
+    lastRateLimit: {
+      "fleet-b": {
+        until: "2026-03-02T04:00:00.000Z",
+        window: "weekly" as const,
+        status: "exhausted",
+        percent: 100,
+      },
+    },
+  }
+  const text = renderFleet(view)
+  expect(text).toContain("active 1 of 2 slots")
+  expect(text).toContain("fleet-b")
+  expect(text).toContain("42%")
+  expect(text).toContain("weekly")
+  const json = JSON.parse(fleetJson(view)) as Record<string, unknown>
+  expect(json.active).toEqual(view.active)
+  expect(json.queued).toEqual(view.queued)
+  expect(json.lastRateLimit).toEqual(view.lastRateLimit)
+  expect(json.meters).toEqual(view.meters)
 })
