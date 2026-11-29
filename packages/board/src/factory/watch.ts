@@ -451,6 +451,37 @@ export const deskEvents = async (input: {
 }
 
 /**
+ * The project's open Linear issues, or `undefined` when there is no project or no readable list.
+ *
+ * `undefined` is not the same as `[]`: an unreadable list is not evidence that the project is
+ * finished, so only a successful empty read lets the boundary retire the workstream.
+ */
+const openProjectIssues = (input: {
+  readonly record: Workstream
+  readonly runLinear?: ((args: ReadonlyArray<string>) => Result.Result<string, string>) | undefined
+}): ReadonlyArray<typeof LinearIssue.Type> | undefined => {
+  if (input.record.linearProjectId === undefined) return undefined
+  const linear = input.runLinear ?? ((args) => run({ command: "linearis", args }))
+  const result = linear(["issues", "list", "--limit", "250"])
+  if (Result.isFailure(result)) return undefined
+  const json = Schema.decodeResult(Schema.fromJsonString(Schema.Unknown))(result.success)
+  if (Result.isFailure(json)) return undefined
+  const decoded = Schema.decodeUnknownResult(Schema.Array(LinearIssue))(json.success)
+  if (Result.isFailure(decoded)) return undefined
+  return decoded.success.filter(
+    (issue) =>
+      issue.project?.id === input.record.linearProjectId && !linearIssueClosed(issue.state),
+  )
+}
+
+const issueEvent = (issue: typeof LinearIssue.Type): WatchEvent => ({
+  id: "linear:issue:" + issue.id,
+  kind: "issue",
+  at: issue.updatedAt,
+  payload: { identifier: issue.identifier, title: issue.title },
+})
+
+/**
  * Read the project's open Linear issues, after the cursor or the whole open set.
  *
  * A poll reads only issues updated after the workstream's Linear cursor, so a pass that already
@@ -463,30 +494,24 @@ export const linearEvents = (input: {
   readonly allOpen?: boolean | undefined
   readonly runLinear?: ((args: ReadonlyArray<string>) => Result.Result<string, string>) | undefined
 }): ReadonlyArray<WatchEvent> => {
-  if (input.record.linearProjectId === undefined) return []
-  const linear = input.runLinear ?? ((args) => run({ command: "linearis", args }))
-  const result = linear(["issues", "list", "--limit", "250"])
-  if (Result.isFailure(result)) return []
-  const json = Schema.decodeResult(Schema.fromJsonString(Schema.Unknown))(result.success)
-  if (Result.isFailure(json)) return []
-  const decoded = Schema.decodeUnknownResult(Schema.Array(LinearIssue))(json.success)
-  if (Result.isFailure(decoded)) return []
+  const open = openProjectIssues(input)
+  if (open === undefined) return []
   const since = Date.parse(input.record.cursors.linear || "1970-01-01T00:00:00.000Z")
-  return decoded.success
-    .filter(
-      (issue) =>
-        issue.project?.id === input.record.linearProjectId &&
-        linearIssueInScope(issue) &&
-        (input.allOpen === true || Date.parse(issue.updatedAt) > since) &&
-        !linearIssueClosed(issue.state),
-    )
-    .map((issue) => ({
-      id: "linear:issue:" + issue.id,
-      kind: "issue",
-      at: issue.updatedAt,
-      payload: { identifier: issue.identifier, title: issue.title },
-    }))
+  return open
+    .filter((issue) => input.allOpen === true || Date.parse(issue.updatedAt) > since)
+    .map(issueEvent)
 }
+
+/** A pending event that spends a pass. A passed check, a merged PR, and a desk answer do not. */
+const isWork = (event: WatchEvent): boolean =>
+  event.kind === "task" ||
+  event.kind === "issue" ||
+  event.kind === "review" ||
+  event.kind === "comment" ||
+  event.kind === "report" ||
+  event.kind === "check-failed" ||
+  event.kind === "merge-conflict" ||
+  event.kind === "parent"
 
 /**
  * A done workstream that receives new PR work is not done: a conflict or a moved parent base is
@@ -599,10 +624,13 @@ export const watchOnce = async (input: {
   const pendingTask = readExisting.some(
     (event) => event.status === "pending" && event.kind === "task",
   )
+  // Read the project once: the open set is both the work to queue and the evidence that the
+  // project is finished. `undefined` means the list could not be read, which is not "done".
+  const open = openProjectIssues({ record, runLinear: input.runLinear })
   const polled = [
     ...githubEvents({ record, runGh: input.runGh, at: input.at }),
     ...baseEvents({ record, runGit: input.runGit }),
-    ...(pendingTask ? [] : linearEvents({ record, runLinear: input.runLinear, allOpen: true })),
+    ...(pendingTask || open === undefined ? [] : open.map(issueEvent)),
     ...(await reportEvents({ record })),
     ...(await deskEvents({ record, home: input.home })),
   ]
@@ -641,6 +669,23 @@ export const watchOnce = async (input: {
     queued.set(event.id, { id: event.id, kind: event.kind, at: event.at, payload: event.payload })
   }
   const consumed = existing.filter((event) => event.status === "consumed").map((event) => event.id)
+  // A project that has run to Done is finished: the open set is empty and nothing in the queue
+  // would spend a pass. Without this the boundary would poll an empty open set forever and the
+  // pass ceiling would be the only stop. Only a successful empty read counts, and a pending task
+  // in the queue is work, so a running pass is never retired out from under itself. A blocked or
+  // landing workstream is not retired: a desk answer and an unlanded PR are still owed.
+  if (
+    open !== undefined &&
+    record.phase !== "done" &&
+    record.phase !== "blocked" &&
+    record.phase !== "land"
+  ) {
+    const work = [...queued.values()].some(isWork)
+    if (open.length === 0 && !work) {
+      record = { ...record, phase: "done", updatedAt: input.at }
+      await writeWorkstream({ record, home: input.home })
+    }
+  }
   const used = await passesUsed({ id: input.id, home: input.home })
   // A blocked workstream with no open desk is held by a decision nobody can answer. New review
   // work must not sit behind that stale hold; a real open desk still blocks the event.
@@ -649,7 +694,7 @@ export const watchOnce = async (input: {
   )
   const progress = (await activityOf({ record, home: input.home, now: Date.parse(input.at) }))
     .progress
-  if (progress.stalled && progress.signature !== null) {
+  if (record.phase !== "done" && progress.stalled && progress.signature !== null) {
     // A stall is a question worth recording, but not a gate on the queue. The card says what
     // changed and what did not; silence keeps the event moving.
     const key = progress.signature.replace(/[^a-zA-Z0-9]/gu, "").slice(0, 16)

@@ -568,6 +568,7 @@ const linearProjectRecord = (): Workstream => ({
   ...base(),
   linearProjectId: "proj-tackle",
   cursors: { ...base().cursors, linear: "2026-11-21T07:00:00.000Z" },
+  updatedAt: "2026-11-21T08:00:00.000Z",
 })
 
 const openIssue = (id: string, identifier: string, updatedAt: string) => ({
@@ -632,6 +633,96 @@ test("a pending task keeps the pass boundary from queueing the open issues", asy
         Result.succeed(JSON.stringify([openIssue("i1", "AUT-1", "2026-11-21T08:00:00.000Z")])),
     })
     expect(outcome.appended.filter((id) => id.startsWith("linear:"))).toEqual([])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+/**
+ * All project issues Done is the one automatic stop. Nothing else notices it, so without this the
+ * boundary would poll an empty open set forever and the pass ceiling would be the only stop. A
+ * canceled issue is closed too, and an unreadable list is not proof of an empty one.
+ */
+test("a project whose issues are all Done retires the workstream without a pass", async () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-linear-done-"))
+  try {
+    const record = { ...linearProjectRecord(), phase: "build" as const }
+    await writeWorkstream({ record, home: root })
+    const outcome = await watchOnce({
+      id: record.id,
+      home: root,
+      at: "2026-11-21T09:00:00.000Z",
+      runGh: githubChecks([]),
+      runLinear: () =>
+        Result.succeed(
+          JSON.stringify([
+            {
+              ...openIssue("i1", "AUT-1", "2026-11-21T08:00:00.000Z"),
+              state: { name: "Done", type: "completed" },
+            },
+            { ...openIssue("i2", "AUT-2", "2026-11-21T08:00:00.000Z"), state: "Canceled" },
+          ]),
+        ),
+    })
+    expect(outcome.appended.filter((id) => id.startsWith("linear:"))).toEqual([])
+    expect(outcome.passes).toEqual([])
+    expect((await readWorkstream({ id: record.id, home: root }))?.phase).toBe("done")
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("an unreadable issue list is not evidence that the project is Done", async () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-linear-unreadable-"))
+  try {
+    const record = { ...linearProjectRecord(), phase: "build" as const }
+    await writeWorkstream({ record, home: root })
+    const outcome = await watchOnce({
+      id: record.id,
+      home: root,
+      at: "2026-11-21T09:00:00.000Z",
+      runGh: githubChecks([]),
+      runLinear: () => Result.fail("linearis is unavailable"),
+    })
+    expect(outcome.appended.filter((id) => id.startsWith("linear:"))).toEqual([])
+    expect((await readWorkstream({ id: record.id, home: root }))?.phase).toBe("build")
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("a pending task keeps an all-Done project from retiring the workstream", async () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-linear-done-task-"))
+  try {
+    const record = { ...linearProjectRecord(), phase: "build" as const }
+    await writeWorkstream({ record, home: root })
+    await appendEvent({
+      id: record.id,
+      home: root,
+      event: {
+        id: "task-pending",
+        kind: "task",
+        at: "2026-11-21T07:30:00.000Z",
+        payload: { task: "work" },
+        status: "pending",
+      },
+    })
+    await watchOnce({
+      id: record.id,
+      home: root,
+      at: "2026-11-21T09:00:00.000Z",
+      runGh: githubChecks([]),
+      runLinear: () =>
+        Result.succeed(
+          JSON.stringify([
+            {
+              ...openIssue("i1", "AUT-1", "2026-11-21T08:00:00.000Z"),
+              state: { name: "Done", type: "completed" },
+            },
+          ]),
+        ),
+    })
+    expect((await readWorkstream({ id: record.id, home: root }))?.phase).toBe("build")
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
