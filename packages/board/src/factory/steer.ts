@@ -105,3 +105,71 @@ export const readSteer = async (input: {
   readonly home?: string | undefined
 }): Promise<string | undefined> =>
   readFile(steerFile({ id: input.id, home: input.home }), "utf8").catch(() => undefined)
+
+/** The separator between a section's instant and its actor, as `noteText` writes it. */
+const dash = " — "
+
+/**
+ * Parse a steering note file back into the notes it holds.
+ *
+ * The file is a live surface a human may also edit by hand, so a section that does not open
+ * with `<at> — <by>` is skipped rather than thrown: one malformed note is not a reason to
+ * lose the attribution of the others.
+ *
+ * @param text - the note file's contents.
+ * @returns the notes in the order they were written.
+ */
+export const steerNotes = (text: string): ReadonlyArray<SteerNote> => {
+  const notes: Array<SteerNote> = []
+  let head: { readonly at: string; readonly by: string; readonly lines: Array<string> } | undefined
+  const flush = (): void => {
+    if (head === undefined) return
+    const body = head.lines.join("\n").trim()
+    if (body !== "") notes.push({ at: head.at, by: head.by, text: body })
+    head = undefined
+  }
+  for (const line of text.split("\n")) {
+    if (line.startsWith("## ")) {
+      flush()
+      const heading = line.slice(3).trim()
+      const cut = heading.indexOf(dash)
+      if (cut > 0)
+        head = {
+          at: heading.slice(0, cut).trim(),
+          by: heading.slice(cut + dash.length).trim(),
+          lines: [],
+        }
+      continue
+    }
+    if (line.startsWith("# ")) continue
+    if (head !== undefined) head.lines.push(line)
+  }
+  flush()
+  return notes
+}
+
+/** How many notes a receipt quotes, and how much of each; a receipt stays small. */
+const attributedNotes = 5
+const attributedChars = 500
+
+/**
+ * The steering notes a pass was working under, bounded for the pass record.
+ *
+ * A steer is additive and unfenced (`docs/factory-loop.md` §3), so a later review cannot know
+ * why a change exists unless the pass quotes what it was told. The receipt is the pass record
+ * (ADR 0009), so the kernel writes the last few notes into it — truncated, because a receipt
+ * must not grow with the length of a human's prose.
+ *
+ * @param input - the workstream and optional factory home.
+ * @returns the notes in effect, oldest first; empty when no human has steered this workstream.
+ */
+export const steerAttribution = async (input: {
+  readonly id: string
+  readonly home?: string | undefined
+}): Promise<ReadonlyArray<SteerNote>> => {
+  const text = await readSteer(input)
+  if (text === undefined) return []
+  return steerNotes(text)
+    .slice(-attributedNotes)
+    .map((note) => ({ ...note, text: note.text.slice(0, attributedChars) }))
+}

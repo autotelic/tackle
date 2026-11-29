@@ -21,7 +21,7 @@ import { passHandoff, passJournalKey } from "./pass-journal.ts"
 import { listReports } from "./report.ts"
 import { resolveRoom } from "./room-binding.ts"
 import { guestEnv, supervisorGuest, type RoomGuest } from "./room-vm.ts"
-import { steerFile } from "./steer.ts"
+import { steerAttribution, steerFile, type SteerNote } from "./steer.ts"
 import {
   factoryHome,
   landingLock,
@@ -292,6 +292,12 @@ export interface Receipt {
         readonly started: boolean
       }
     | undefined
+  /**
+   * The steering notes this pass worked under, quoted so a later review can say why a change
+   * exists (`docs/factory-loop.md` §8). A steer is additive and unfenced, so it is never an
+   * answer and never a transition; this is attribution, bounded by `steerAttribution`.
+   */
+  readonly steer?: ReadonlyArray<SteerNote> | undefined
   /**
    * What this pass told the record's session, and whether it arrived.
    *
@@ -977,7 +983,7 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   })
   const startHead = startHeadResult.status === 0 ? startHeadResult.stdout.trim() : record.head
   const before = unmeasuredQuality()
-  const receipt: Receipt = {
+  let receipt: Receipt = {
     workstream: record.id,
     pass,
     at: input.at,
@@ -1103,6 +1109,12 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
         env: workerEnv,
       }))
   }
+
+  // Steer attribution (`docs/factory-loop.md` §8): read after the worker exits, so a note a human
+  // appended mid-pass is quoted too. Every receipt below is a spread of this one, and the running
+  // receipt already on disk is replaced by the branch that ends the pass.
+  const steer = await steerAttribution({ id: record.id, home: input.home })
+  if (steer.length > 0) receipt = { ...receipt, steer }
 
   if (result.status === 2) {
     const journal = await snapshotJournal({
