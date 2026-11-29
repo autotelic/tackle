@@ -434,6 +434,45 @@ test("a desk item or report raised during the pass counts as work", async () => 
   }
 }, 20_000)
 
+test("a card stamped with the poll's own instant is the harness's, not the pass's work", async () => {
+  const f = fixture()
+  try {
+    await adoptBuild(f)
+    // The kernel stamps its own cards (no-work, gate) with the poll's `at`, which is the `at`
+    // every pass in that poll begins at. One pass's card must not vouch for the next pass in
+    // the same poll: that would make a no-op pass `ok` and never reach the auto-park count.
+    await raiseDesk({
+      item: {
+        id: "desk-harness-card",
+        workstream: "permissions-1862",
+        kind: "decision",
+        title: "Pass #1 produced no work",
+        body: "Raised by the kernel at the poll's own instant.",
+        choices: ["resume", "defer"],
+        route: "live",
+        at: "2026-11-21T00:02:00.000Z",
+      },
+      home: f.home,
+    })
+    expect(
+      await producedDecision({
+        id: "permissions-1862",
+        since: "2026-11-21T00:02:00.000Z",
+        home: f.home,
+      }),
+    ).toBe(false)
+    expect(
+      await producedDecision({
+        id: "permissions-1862",
+        since: "2026-11-21T00:01:59.999Z",
+        home: f.home,
+      }),
+    ).toBe(true)
+  } finally {
+    rmSync(f.root, { recursive: true, force: true })
+  }
+}, 20_000)
+
 test("a pass seeds the continuity note from the event and the last commit", async () => {
   const f = fixture()
   try {

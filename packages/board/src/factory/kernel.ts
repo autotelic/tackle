@@ -438,6 +438,13 @@ const priorNoWork = async (input: {
  * A read-only pass (reconcile) writes its evidence outside the repo, and a pass that stops for
  * a human raises a desk item or a blocked report. All are work even when `git status` is clean,
  * so they are the exception the no-work contract allows (`docs/workstream.md` invariant 4).
+ *
+ * `since` is the instant the pass began, and the comparison is strict. The kernel stamps its own
+ * bookkeeping cards (a no-work card, a gate card) with the poll's `at`, which is also the `at`
+ * every pass in that poll receives; a non-strict comparison let one pass's card vouch for the
+ * next pass in the same poll, so a no-op second pass was `ok` and the auto-park never counted.
+ * A decision the worker itself produces is stamped from the wall clock, strictly after the pass
+ * began, which is why strictness keeps real decisions and drops only the harness's own cards.
  */
 export const producedDecision = async (input: {
   readonly id: string
@@ -445,10 +452,11 @@ export const producedDecision = async (input: {
   readonly home?: string | undefined
 }): Promise<boolean> => {
   const since = Date.parse(input.since)
+  const after = (at: string): boolean => Date.parse(at) > since
   const desk = await listDesk({ home: input.home })
-  if (desk.some((item) => item.workstream === input.id && Date.parse(item.at) >= since)) return true
+  if (desk.some((item) => item.workstream === input.id && after(item.at))) return true
   const reports = await listReports({ home: input.home })
-  return reports.some((report) => report.workstream === input.id && Date.parse(report.at) >= since)
+  return reports.some((report) => report.workstream === input.id && after(report.at))
 }
 
 const writeReceipt = async (input: {
