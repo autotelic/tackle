@@ -215,6 +215,9 @@ test("each pass names its own journal and is handed the previous receipt", async
         status: "pending",
       },
     })
+    // A no-op worker is no-work under the no-work contract. Give the second pass a real edit
+    // so the journal assertions are not testing the no-work branch.
+    writeFileSync(join(f.worktree, "second-pass.txt"), "work\n")
     const second = await runPass({
       id: f.roomId,
       worker: "true",

@@ -40,7 +40,12 @@ const fixture = () => {
   writeFileSync(join(repo, "README.md"), "base\n")
   git(repo, "add", "README.md")
   git(repo, "commit", "-q", "-m", "init")
+  // Shipping pushes at every pass end. Keep the GitHub URL that adopt derives the repo from,
+  // but rewrite it to a local bare origin so the push is real and offline.
+  const origin = join(root, "origin.git")
+  git(root, "init", "--bare", "-q", origin)
   git(repo, "remote", "add", "origin", "https://github.com/acme/app.git")
+  git(repo, "config", "url." + origin + ".pushInsteadOf", "https://github.com/acme/app.git")
 
   const gh = join(root, "gh")
   writeFileSync(
@@ -681,7 +686,7 @@ test("a pass seeds the continuity note from the event and the last commit", asyn
   }
 }, 20_000)
 
-test("a continuity note the worker wrote is not reseeded", async () => {
+test("a continuity note names this pass's event and keeps what the worker learned", async () => {
   const f = fixture()
   try {
     await adoptBuild(f)
@@ -698,9 +703,11 @@ test("a continuity note the worker wrote is not reseeded", async () => {
       home: f.home,
     })
     expect(result.ok).toBe(true)
-    expect(readFileSync(join(f.home, "continuity", "permissions-1862.md"), "utf8")).toBe(
-      "# what I learned\n",
-    )
+    const note = readFileSync(join(f.home, "continuity", "permissions-1862.md"), "utf8")
+    expect(note).toContain("## THIS PASS")
+    expect(note).toContain("ticket-1")
+    expect(note).toContain("do the thing")
+    expect(note).toContain("# what I learned")
   } finally {
     rmSync(f.root, { recursive: true, force: true })
   }

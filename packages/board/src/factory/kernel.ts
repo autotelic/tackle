@@ -1076,7 +1076,10 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     FACTORY_EVENTS: JSON.stringify(events),
     FACTORY_REPORT_DIR: join(factoryHome(), "reports"),
     FACTORY_CONTINUITY: continuity,
-    FACTORY_STEER: steerFile({ id: record.id, home: input.home }),
+    FACTORY_STEER:
+      room === undefined
+        ? steerFile({ id: record.id, home: input.home })
+        : "/room/steer/" + record.id + ".md",
     FACTORY_COMPRESS_REPORT: compressReport,
     FACTORY_PROMPT: promptOf({ record, events }),
   }
@@ -1266,17 +1269,25 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
         }
       }
     }
-    const shipPush = spawnSync(
-      "git",
-      ["-C", record.path, "push", "origin", "HEAD:" + record.branch],
-      { encoding: "utf8" },
-    )
-    if (shipPush.status !== 0)
-      return {
-        ok: false,
-        reason: "ShipPushFailed: " + (shipPush.stderr ?? "").trim().slice(0, 300),
-        receipt,
-      }
+    // A repo with no origin has nowhere to ship; commit locally and let the receipt say so.
+    // A configured origin is a contract: a failed push fails the pass rather than claiming a
+    // done whose work is only in the bench checkpoint.
+    const origin = spawnSync("git", ["-C", record.path, "remote", "get-url", "origin"], {
+      encoding: "utf8",
+    })
+    if (origin.status === 0) {
+      const shipPush = spawnSync(
+        "git",
+        ["-C", record.path, "push", "origin", "HEAD:" + record.branch],
+        { encoding: "utf8" },
+      )
+      if (shipPush.status !== 0)
+        return {
+          ok: false,
+          reason: "ShipPushFailed: " + (shipPush.stderr ?? "").trim().slice(0, 300),
+          receipt,
+        }
+    }
   }
 
   const head = spawnSync("git", ["-C", record.path, "rev-parse", "HEAD"], { encoding: "utf8" })

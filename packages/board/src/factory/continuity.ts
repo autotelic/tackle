@@ -7,8 +7,10 @@
  * and it lives beside the worktree rather than in a transcript. The worker may update it with
  * what it learned; a pass that only reads leaves it behind for the next one.
  *
- * Seeding happens only when the file is absent. A note a worker wrote is the worker's, and a
- * later pass must not overwrite it with the same facts it already read.
+ * The note is reseeded at every pass, because its first section is the pass's contract: the
+ * event this pass is about to work. Leaving a previous pass's ticket in place let a worker redo
+ * the last event while a new one waited (pass 121's README replacement was committed again as
+ * pass 124). Only the worker's "What I learned" section is carried forward.
  */
 import { spawnSync } from "node:child_process"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
@@ -50,7 +52,6 @@ export const seedContinuity = async (input: {
 }): Promise<string> => {
   const file = continuityFile({ id: input.record.id, room: input.record.room, home: input.home })
   const existing = await readFile(file, "utf8").catch(() => undefined)
-  if (existing !== undefined) return file
   await mkdir(dirname(file), { recursive: true, mode: 0o700 })
   const commit = lastCommit(input.path)
   const tickets =
@@ -59,13 +60,21 @@ export const seedContinuity = async (input: {
       : input.events.map(
           (event) => "- " + event.kind + " " + event.id + ": " + JSON.stringify(event.payload),
         )
+  const marker = "## What I learned\n"
+  const learnedAt = existing === undefined ? -1 : existing.indexOf(marker)
+  const learned =
+    existing === undefined
+      ? ""
+      : learnedAt === -1
+        ? existing.trim()
+        : existing.slice(learnedAt + marker.length).trim()
   const text = [
     "# Continuity — " + input.record.id + " (pass " + String(input.pass) + ")",
     "",
     "Read this note and the worktree. Do not read /tmp pass dumps or /room/durable transcripts;",
     "they are the transcript this note replaces.",
     "",
-    "## Ticket / event",
+    "## THIS PASS",
     ...tickets,
     "",
     "## Last commit",
@@ -75,7 +84,9 @@ export const seedContinuity = async (input: {
     input.handoff === undefined ? "(first pass: no previous receipt)" : input.handoff,
     "",
     "## What I learned",
-    "(the worker may add what it learned and the exact next edit before it stops)",
+    learned === ""
+      ? "(the worker may add what it learned and the exact next edit before it stops)"
+      : learned,
     "",
   ].join("\n")
   await writeFile(file, text)
