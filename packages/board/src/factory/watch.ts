@@ -1041,6 +1041,9 @@ export const watchOnce = async (input: {
       eventIds: [event.id],
     })
     passes.push(pass)
+    // One pass per poll. A poll that keeps looping starts every queued pass with the same
+    // `input.at`, drains the whole queue without letting the queue be re-read, and makes the
+    // receipts indistinguishable. The next poll owns the next event.
     if (pass.ok) {
       const current = await readWorkstream({ id: input.id, home: input.home })
       if (current !== undefined) {
@@ -1066,6 +1069,7 @@ export const watchOnce = async (input: {
           await writeWorkstream({ record: next, home: input.home })
       }
     }
+    break
   }
   return { appended, passes }
 }
