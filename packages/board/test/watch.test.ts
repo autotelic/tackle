@@ -11,6 +11,7 @@ import {
   baseEvents,
   deskEvents,
   githubEvents,
+  linearEvents,
   reopenFor,
   shouldWake,
   watchOnce,
@@ -509,6 +510,53 @@ test("Linear offsets normalize to instants, so the same cursor returns the same 
       .map((e) => e.id)
     expect(after, item.cursor).toEqual(item.mustReturn)
   }
+})
+
+/**
+ * Closing a Linear issue touches its `updatedAt`, so the cursor alone would wake a pass for a
+ * ticket a human already finished. The poller queues open issues in the workstream's project and
+ * nothing else; an issue whose state was not serialized stays open rather than being dropped.
+ */
+test("Linear polling queues the project's open issues, never a closed one", () => {
+  const record: Workstream = {
+    ...base(),
+    linearProjectId: "proj-tackle",
+    cursors: { ...base().cursors, linear: "2026-11-21T07:00:00.000Z" },
+  }
+  const issue = (id: string, identifier: string, extra: Record<string, unknown>) => ({
+    id,
+    identifier,
+    title: "Issue " + identifier,
+    updatedAt: "2026-11-21T08:00:00.000Z",
+    project: { id: "proj-tackle", name: "Tackle" },
+    ...extra,
+  })
+  const issues = [
+    issue("i1", "AUT-1", { state: { name: "In Progress", type: "started" } }),
+    issue("i2", "AUT-2", { state: { name: "Done", type: "completed" } }),
+    issue("i3", "AUT-3", { state: { name: "Shipped", type: "completed" } }),
+    issue("i4", "AUT-4", { state: "Canceled" }),
+    issue("i5", "AUT-5", { state: { name: "Todo", type: "unstarted" } }),
+    issue("i6", "AUT-6", { state: undefined }),
+    issue("i7", "AUT-7", {
+      project: { id: "proj-other", name: "Other" },
+      state: { name: "Todo", type: "unstarted" },
+    }),
+    {
+      ...issue("i8", "AUT-8", { state: { name: "Todo", type: "unstarted" } }),
+      updatedAt: "2026-11-21T06:00:00.000Z",
+    },
+  ]
+  const events = linearEvents({
+    record,
+    runLinear: () => Result.succeed(JSON.stringify(issues)),
+  })
+  expect(events.map((event) => event.id)).toEqual([
+    "linear:issue:i1",
+    "linear:issue:i5",
+    "linear:issue:i6",
+  ])
+  expect(events[0]?.payload).toEqual({ identifier: "AUT-1", title: "Issue AUT-1" })
 })
 
 /**

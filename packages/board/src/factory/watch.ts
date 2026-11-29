@@ -68,6 +68,12 @@ const Github = Schema.Struct({
   ),
 })
 
+/** A Linear state, as itself or as the `{ name, type }` the API serializes. */
+const LinearState = Schema.Union([
+  Schema.String,
+  Schema.Struct({ name: Schema.String, type: Schema.optional(Schema.String) }),
+])
+
 const LinearIssue = Schema.Struct({
   id: Schema.String,
   identifier: Schema.String,
@@ -77,6 +83,7 @@ const LinearIssue = Schema.Struct({
     Schema.Array(Schema.Struct({ id: Schema.optional(Schema.String), name: Schema.String })),
   ),
   updatedAt: Schema.String,
+  state: Schema.optional(LinearState),
   project: Schema.optional(Schema.Struct({ id: Schema.String, name: Schema.String })),
 })
 
@@ -96,6 +103,27 @@ export const linearIssueInScope = (issue: {
   const labels = issue.labels ?? []
   if (labels.some((label) => label.name.toLowerCase() === "external")) return false
   return !/\(external\)/iu.test(issue.title) && !/\(external\)/iu.test(issue.description ?? "")
+}
+
+/**
+ * Whether a Linear issue is closed, and therefore not work.
+ *
+ * Closing an issue touches `updatedAt`, so a poll that reads only the cursor wakes a pass for a
+ * ticket a human already finished. The state name is the human-visible truth; the type is what
+ * survives a team renaming "Done", so both are read. An issue whose state was not serialized is
+ * treated as open, because dropping work is worse than one wasted pass.
+ */
+const linearIssueClosed = (state: typeof LinearState.Type | undefined): boolean => {
+  if (state === undefined) return false
+  const name = (typeof state === "string" ? state : state.name).trim().toLowerCase()
+  const type = typeof state === "string" ? undefined : state.type?.trim().toLowerCase()
+  return (
+    name === "done" ||
+    name === "canceled" ||
+    name === "cancelled" ||
+    type === "completed" ||
+    type === "canceled"
+  )
 }
 
 const run = (input: { readonly command: string; readonly args: ReadonlyArray<string> }) => {
@@ -422,7 +450,7 @@ export const deskEvents = async (input: {
   return events
 }
 
-/** Read Linear issue changes for this workstream's project after the cursor. */
+/** Read the project's open Linear issues after the workstream's Linear cursor. */
 export const linearEvents = (input: {
   readonly record: Workstream
   readonly runLinear?: ((args: ReadonlyArray<string>) => Result.Result<string, string>) | undefined
@@ -441,7 +469,8 @@ export const linearEvents = (input: {
       (issue) =>
         issue.project?.id === input.record.linearProjectId &&
         linearIssueInScope(issue) &&
-        Date.parse(issue.updatedAt) > since,
+        Date.parse(issue.updatedAt) > since &&
+        !linearIssueClosed(issue.state),
     )
     .map((issue) => ({
       id: "linear:issue:" + issue.id,
