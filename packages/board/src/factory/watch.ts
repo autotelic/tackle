@@ -72,9 +72,31 @@ const LinearIssue = Schema.Struct({
   id: Schema.String,
   identifier: Schema.String,
   title: Schema.String,
+  description: Schema.optional(Schema.String),
+  labels: Schema.optional(
+    Schema.Array(Schema.Struct({ id: Schema.optional(Schema.String), name: Schema.String })),
+  ),
   updatedAt: Schema.String,
   project: Schema.optional(Schema.Struct({ id: Schema.String, name: Schema.String })),
 })
+
+/**
+ * Whether an issue belongs to this workstream's scope.
+ *
+ * A Linear project is not a workstream. P-AUT-128 contains N1-N11 tickets explicitly marked
+ * `(external)` and handed to other workstreams; ingesting them spends this workstream's passes
+ * on someone else's ticket. The excluded label is the durable form; the title/body marker is
+ * the current reality of those tickets.
+ */
+export const linearIssueInScope = (issue: {
+  readonly title: string
+  readonly description?: string | undefined
+  readonly labels?: ReadonlyArray<{ readonly name: string }> | undefined
+}): boolean => {
+  const labels = issue.labels ?? []
+  if (labels.some((label) => label.name.toLowerCase() === "external")) return false
+  return !/\(external\)/iu.test(issue.title) && !/\(external\)/iu.test(issue.description ?? "")
+}
 
 const run = (input: { readonly command: string; readonly args: ReadonlyArray<string> }) => {
   const result = spawnSync(input.command, [...input.args], { encoding: "utf8" })
@@ -417,7 +439,9 @@ export const linearEvents = (input: {
   return decoded.success
     .filter(
       (issue) =>
-        issue.project?.id === input.record.linearProjectId && Date.parse(issue.updatedAt) > since,
+        issue.project?.id === input.record.linearProjectId &&
+        linearIssueInScope(issue) &&
+        Date.parse(issue.updatedAt) > since,
     )
     .map((issue) => ({
       id: "linear:issue:" + issue.id,
