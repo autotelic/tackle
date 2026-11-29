@@ -50,3 +50,15 @@ What exists:
   although its A–C landed in `a7211f21`, `03e60a59`, `e738dbcf` and `7ff7c6d7`. A gate answer of
   `resume` keeps the change, so it should retire the events that change satisfied; that is the next
   event.
+- It was the next event. `e8934235` adds `retireGatedEvents` (`kernel.ts:451`): at the pass boundary,
+  before the pending-event filter, the receipt of the pass that raised `desk-<id>-gate-<pass>` is
+  read, and if the card is answered `resume` the events that receipt recorded are consumed. A
+  missing card, a missing answer, or `defer` retires nothing. `packages/board/test/kernel.test.ts`
+  pins both answers (lines 406 and 476).
+- Retirement is live only in the process that runs it. Pass 11 was still handed
+  `task-1795911044308` although its work is `a7211f21`..`ce332910` and pass 10's card
+  (`desk-tackle-steering-gate-10`) was answered `resume`: the daemon (pid 49048) started at 17:32,
+  before the retirement commit was merged (`0d7ea4ec`, 17:45), and a running Node process keeps the
+  kernel it loaded. So a gated event that comes back to a pass is resolved explicitly with
+  `factory event retire --id <id> --event <event>` — the committed change is reported, not replayed —
+  and the automatic path applies from the first pass boundary after the daemon restarts.
