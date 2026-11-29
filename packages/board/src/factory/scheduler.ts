@@ -20,6 +20,9 @@ import type { Usage } from "./usage.ts"
 /** How long one workstream must wait between two pass starts it wins. */
 export const DEFAULT_COOLDOWN_MS = 60_000
 
+/** After this long queued, age outranks priority: a normal child must not starve forever. */
+export const STARVATION_MS = 15 * 60_000
+
 /** The cooldown from `FACTORY_COOLDOWN_MS`. A malformed value is the default, not zero. */
 export const cooldownMs = (
   env: Readonly<Record<string, string | undefined>> = process.env,
@@ -131,6 +134,7 @@ export const choosePass = (input: ScheduleInput): ScheduleChoice | null => {
     readonly event: PendingWork
     readonly rank: number
     readonly at: number
+    readonly starved: boolean
   }> = []
   for (const workstream of input.workstreams) {
     if (!eligibleWorkstream(workstream)) continue
@@ -143,15 +147,21 @@ export const choosePass = (input: ScheduleInput): ScheduleChoice | null => {
     // An unreadable stamp is "never started", never an infinite cool-down.
     if (Number.isFinite(started) && input.now - started < cooldown) continue
     const at = Date.parse(event.at)
+    const when = Number.isFinite(at) ? at : Number.MAX_SAFE_INTEGER
     candidates.push({
       workstream,
       event,
       rank: priorityRank(workstream.priority),
-      at: Number.isFinite(at) ? at : Number.MAX_SAFE_INTEGER,
+      at: when,
+      // A long wait is itself a reason to run. Without this, a steady high-priority feed can
+      // keep every normal workstream queued forever; a starved event joins the top rank and
+      // is then served oldest-first.
+      starved: input.now - when >= STARVATION_MS,
     })
   }
   candidates.sort(
     (left, right) =>
+      Number(right.starved) - Number(left.starved) ||
       left.rank - right.rank ||
       left.at - right.at ||
       left.workstream.id.localeCompare(right.workstream.id),

@@ -100,6 +100,26 @@ test("a running workstream does not keep an idle slot from a queued one", () => 
   expect(choice?.workstream).toBe("queued")
 })
 
+test("a long-waiting normal event outranks a steady high-priority feed", () => {
+  const high = stream({
+    id: "high",
+    priority: "high",
+    events: [{ id: "high-0", seconds: 601 }],
+  })
+  const normal = stream({
+    id: "normal",
+    priority: "normal",
+    events: [{ id: "normal-0", seconds: 0 }],
+  })
+  const choice = choosePass({
+    workstreams: [high, normal],
+    now: 1200 * 1000,
+    lastStarted: {},
+    slots: { held: 0, limit: 2 },
+  })
+  expect(choice?.workstream).toBe("normal")
+})
+
 test("a high-priority parent is scheduled before an older normal child", () => {
   const parent = stream({
     id: "parent",
