@@ -218,14 +218,12 @@ export const notifyPass = async (input: {
   const record = await readWorkstream({ id: receipt.workstream, home: input.home })
   const notify = record?.notify
   if (notify === undefined) return undefined
-  // The board extension reads the truth itself. If it is alive, sending through intercom as
-  // well would make one pass two messages with different transports. If it is not alive, the
-  // board record is still the truth but nobody is watching it, so intercom is the fallback.
-  if (
+  // A board heartbeat is not a delivery acknowledgement. Until the board extension can prove
+  // that a peer woke from a pass notice, suppressing intercom creates a receipt that says
+  // sent:true for a channel nobody received. Intercom is the fallback until then.
+  const boardWakeUnconfirmed =
     (notify.transport ?? "intercom") === "board" &&
     (await boardClientAlive({ session: notify.session, home: input.home }))
-  )
-    return undefined
   if (!(notify.outcomes ?? defaultNotifyOutcomes).includes(outcome)) return undefined
   const desk = newestDesk(
     (await listDesk({ home: input.home })).filter((item) => item.workstream === receipt.workstream),
@@ -247,7 +245,11 @@ export const notifyPass = async (input: {
     session: notify.session,
     outcome,
     sent: answer.sent,
-    ...(answer.detail === undefined ? {} : { detail: answer.detail }),
+    ...(boardWakeUnconfirmed
+      ? { detail: "board-wake-unconfirmed; sent intercom" }
+      : answer.detail === undefined
+        ? {}
+        : { detail: answer.detail }),
     at: input.at,
   }
 }

@@ -124,7 +124,7 @@ test("a board-transport workstream falls back to intercom without a live extensi
   }
 }, 20_000)
 
-test("a live board extension suppresses the intercom fallback", async () => {
+test("a live board heartbeat does not suppress intercom until a wake is acknowledged", async () => {
   const f = fixture()
   try {
     const intercom = fakeIntercom(f)
@@ -142,8 +142,11 @@ test("a live board extension suppresses the intercom fallback", async () => {
       home: f.home,
     })
     expect(result.ok).toBe(true)
-    expect(intercom.sent()).toHaveLength(0)
-    expect(result.receipt?.notify).toBeUndefined()
+    expect(intercom.sent()).toHaveLength(1)
+    expect(result.receipt?.notify).toMatchObject({
+      sent: true,
+      detail: "board-wake-unconfirmed; sent intercom",
+    })
   } finally {
     delete process.env.PI_INTERCOM_CLI
     rmSync(f.root, { recursive: true, force: true })
