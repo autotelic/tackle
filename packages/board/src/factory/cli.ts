@@ -45,7 +45,15 @@ import {
 } from "./store.ts"
 import { attentionText, sendSession } from "./notify.ts"
 import { deliverReport, fingerprintOf, ReportKind, writeReport, type Report } from "./report.ts"
-import { answerDesk, listDesk, raiseDesk, readAnswer, withdrawDesk, type DeskItem } from "./desk.ts"
+import {
+  answerDesk,
+  listDesk,
+  raiseDesk,
+  readAnswer,
+  readDesk,
+  withdrawDesk,
+  type DeskItem,
+} from "./desk.ts"
 import { appendSteer, readSteer, steerDir } from "./steer.ts"
 import {
   CandidateEnvironmentRefused,
@@ -847,14 +855,22 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       })
       if (parsed.values.item === undefined || parsed.values.choice === undefined)
         return fail("desk answer needs --item and --choice")
+      const at = new Date().toISOString()
       await answerDesk({
         answer: {
           item: parsed.values.item,
           choice: parsed.values.choice,
           by: parsed.values.by,
-          at: new Date().toISOString(),
+          at,
         },
       })
+      // The answer is a transition in time. Without moving updatedAt, deskEvents reissues the
+      // same answered card on the next poll and the workstream loops on a decision already made.
+      const item = await readDesk({ id: parsed.values.item })
+      if (item !== undefined) {
+        const record = await readWorkstream({ id: item.workstream })
+        if (record !== undefined) await writeWorkstream({ record: { ...record, updatedAt: at } })
+      }
       console.log("factory: answered " + parsed.values.item + " = " + parsed.values.choice)
       return
     }
