@@ -1177,6 +1177,71 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     }
   }
 
+  // The worker owns the edit; the factory owns shipping it. A pass that leaves a dirty tree
+  // and claims done is the canary failure: the bench checkpoint captures it, the branch never
+  // moves, and the next pass starts from the same head. Commit the dirty tree on the branch and
+  // push it, so refs/bench is a diagnostic rather than the only record of the work.
+  if (record.phase !== "reconcile") {
+    const dirty = spawnSync("git", ["-C", record.path, "status", "--porcelain"], {
+      encoding: "utf8",
+    })
+    if (dirty.status !== 0) {
+      const journal = await snapshotJournal({
+        id: record.id,
+        pass,
+        at: input.at,
+        status: "failed",
+        home: input.home,
+      })
+      const failed: Receipt = { ...receipt, status: "failed", exit: -1, journal }
+      await writeReceipt({ id: input.id, receipt: failed, home: input.home })
+      return { ok: false, reason: "ShipDirtyUnreadable", receipt: failed }
+    }
+    if ((dirty.stdout ?? "").trim() !== "") {
+      const issue = events.find((event) => event.kind === "issue" || event.kind === "task")
+      const ticket = issue?.payload as
+        | { readonly identifier?: unknown; readonly title?: unknown }
+        | undefined
+      const label =
+        typeof ticket?.identifier === "string" ? ticket.identifier : record.id + " pass " + pass
+      const title = typeof ticket?.title === "string" ? " " + ticket.title : ""
+      const added = spawnSync("git", ["-C", record.path, "add", "-A"], { encoding: "utf8" })
+      const committed =
+        added.status === 0
+          ? spawnSync("git", ["-C", record.path, "commit", "-m", "factory: " + label + title], {
+              encoding: "utf8",
+            })
+          : added
+      if (committed.status !== 0) {
+        const journal = await snapshotJournal({
+          id: record.id,
+          pass,
+          at: input.at,
+          status: "failed",
+          home: input.home,
+        })
+        const failed: Receipt = { ...receipt, status: "failed", exit: -1, journal }
+        await writeReceipt({ id: input.id, receipt: failed, home: input.home })
+        return {
+          ok: false,
+          reason: "ShipCommitFailed: " + (committed.stderr ?? "").trim().slice(0, 300),
+          receipt: failed,
+        }
+      }
+    }
+    const shipPush = spawnSync(
+      "git",
+      ["-C", record.path, "push", "origin", "HEAD:" + record.branch],
+      { encoding: "utf8" },
+    )
+    if (shipPush.status !== 0)
+      return {
+        ok: false,
+        reason: "ShipPushFailed: " + (shipPush.stderr ?? "").trim().slice(0, 300),
+        receipt,
+      }
+  }
+
   const head = spawnSync("git", ["-C", record.path, "rev-parse", "HEAD"], { encoding: "utf8" })
   const currentHead = head.status === 0 ? head.stdout.trim() : record.head
   const after = before
