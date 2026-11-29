@@ -1,5 +1,6 @@
 import { join } from "node:path"
 import { readdir, readFile } from "node:fs/promises"
+import { alive } from "@autotelic/room/run"
 import { readEvents } from "./events.ts"
 import { receiptsDir } from "./kernel.ts"
 import { fleetUsage, type FleetUsage, type RateLimit } from "./limit.ts"
@@ -42,6 +43,7 @@ interface ReceiptPeek {
   readonly pass?: unknown
   readonly at?: unknown
   readonly status?: unknown
+  readonly pid?: unknown
   readonly rateLimited?: unknown
 }
 
@@ -110,6 +112,9 @@ const activeOf = async (input: {
   })
   for (const receipt of sorted.reverse()) {
     if (receipt.status !== RUNNING) continue
+    // A receipt that says running is a claim about a process. A dead writer is not active,
+    // and counting it here made the fleet view say "14 of 2 slots" while two passes ran.
+    if (typeof receipt.pid !== "number" || !alive(receipt.pid)) continue
     const pass = typeof receipt.pass === "number" ? receipt.pass : null
     if (pass === null) continue
     return {
