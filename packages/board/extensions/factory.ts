@@ -180,7 +180,16 @@ export default function (pi: ExtensionAPI): void {
     for (const name of names) {
       if (!name.endsWith(".json")) continue
       const id = name.slice(0, -".json".length)
-      if (deliveredNotices.has(id)) continue
+      if (deliveredNotices.has(id)) {
+        // Delivered once in this process. A retry that reuses the id is still a real notice on
+        // disk; acknowledge it without injecting again, or the sender waits out the window and
+        // falls back even though the session already saw it.
+        if (!names.includes(id + ".ack"))
+          await writeFile(join(directory, id + ".ack"), new Date().toISOString() + "\n").catch(
+            () => undefined,
+          )
+        continue
+      }
       if (names.includes(id + ".ack") || names.includes(id + ".claim")) continue
       const text = await readFile(join(directory, name), "utf8").catch(() => undefined)
       if (text === undefined) continue
