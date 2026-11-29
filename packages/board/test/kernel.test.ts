@@ -12,16 +12,17 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, test } from "vitest"
 import { adopt } from "../src/factory/adopt.ts"
-import { listDesk, raiseDesk } from "../src/factory/desk.ts"
+import { answerDesk, listDesk, raiseDesk } from "../src/factory/desk.ts"
 import { appendEvent, readEvents, type Event } from "../src/factory/events.ts"
 import {
   followUpEvent,
+  passesUsed,
   producedDecision,
   readyForHuman,
   runPass,
   type Receipt,
 } from "../src/factory/kernel.ts"
-import { readWorkstream } from "../src/factory/store.ts"
+import { readWorkstream, writeWorkstream } from "../src/factory/store.ts"
 import { appendSteer } from "../src/factory/steer.ts"
 
 /* oxlint-disable plumb/prefer-property-tests, plumb/no-known-value-widening -- fixed scratch repo and fixture builder. */
@@ -396,6 +397,137 @@ test("two consecutive no-work passes raise a stall card and keep the workstream 
     const stall = desk.find((item) => item.title === "Two passes produced no work")
     expect(stall?.choices).toContain("done")
     expect(stall?.id).toBe("desk-permissions-1862-no-work")
+    expect((await readEvents({ id: "permissions-1862", home: f.home }))[0]?.status).toBe("pending")
+  } finally {
+    rmSync(f.root, { recursive: true, force: true })
+  }
+}, 20_000)
+
+test("a resumed gate retires the events its pass recorded instead of replaying them", async () => {
+  const f = fixture()
+  try {
+    await adoptBuild(f)
+    await buildTask(f)
+    const adopted = await readWorkstream({ id: "permissions-1862", home: f.home })
+    expect(adopted).toBeDefined()
+    if (adopted === undefined) return
+    await writeWorkstream({
+      record: { ...adopted, protectedPaths: ["docs/**"] },
+      home: f.home,
+    })
+    const worker = join(f.root, "gated.sh")
+    writeFileSync(
+      worker,
+      [
+        "#!/bin/sh",
+        "mkdir -p docs",
+        'echo "note" > docs/note.md',
+        'git add -A && git commit -q -m "gated change"',
+        "",
+      ].join("\n"),
+    )
+    chmodSync(worker, 0o755)
+
+    const gated = await runPass({
+      id: "permissions-1862",
+      worker,
+      at: "2026-11-21T00:02:00.000Z",
+      home: f.home,
+    })
+    expect(gated.ok).toBe(false)
+    if (gated.ok) return
+    expect(gated.reason).toContain("gate-protected")
+    // The pass failed, so the ticket is still pending: only a success consumes it.
+    expect((await readEvents({ id: "permissions-1862", home: f.home }))[0]?.status).toBe("pending")
+
+    // The owner keeps the change.
+    await answerDesk({
+      answer: {
+        item: "desk-permissions-1862-gate-1",
+        choice: "resume",
+        by: "maintainer",
+        at: "2026-11-21T00:03:00.000Z",
+      },
+      home: f.home,
+    })
+    const blocked = await readWorkstream({ id: "permissions-1862", home: f.home })
+    expect(blocked?.phase).toBe("blocked")
+    if (blocked === undefined) return
+    await writeWorkstream({ record: { ...blocked, phase: "build" }, home: f.home })
+
+    const replay = await runPass({
+      id: "permissions-1862",
+      worker: "true",
+      at: "2026-11-21T00:04:00.000Z",
+      home: f.home,
+    })
+    expect(replay.ok).toBe(false)
+    if (replay.ok) return
+    // The gated pass did the work, so its ticket retires with the resumed gate: there is no
+    // second run to hand it to, and the worker that would have replayed the change never starts.
+    expect(replay.reason).toBe("NoPendingEvents")
+    expect((await readEvents({ id: "permissions-1862", home: f.home }))[0]?.status).toBe("consumed")
+    expect(await passesUsed({ id: "permissions-1862", home: f.home })).toBe(1)
+  } finally {
+    rmSync(f.root, { recursive: true, force: true })
+  }
+}, 20_000)
+
+test("a deferred gate keeps the event pending", async () => {
+  const f = fixture()
+  try {
+    await adoptBuild(f)
+    await buildTask(f)
+    const adopted = await readWorkstream({ id: "permissions-1862", home: f.home })
+    expect(adopted).toBeDefined()
+    if (adopted === undefined) return
+    await writeWorkstream({
+      record: { ...adopted, protectedPaths: ["docs/**"] },
+      home: f.home,
+    })
+    const worker = join(f.root, "gated.sh")
+    writeFileSync(
+      worker,
+      [
+        "#!/bin/sh",
+        "mkdir -p docs",
+        'echo "note" > docs/note.md',
+        'git add -A && git commit -q -m "gated change"',
+        "",
+      ].join("\n"),
+    )
+    chmodSync(worker, 0o755)
+    const gated = await runPass({
+      id: "permissions-1862",
+      worker,
+      at: "2026-11-21T00:02:00.000Z",
+      home: f.home,
+    })
+    expect(gated.ok).toBe(false)
+    await answerDesk({
+      answer: {
+        item: "desk-permissions-1862-gate-1",
+        choice: "defer",
+        by: "maintainer",
+        at: "2026-11-21T00:03:00.000Z",
+      },
+      home: f.home,
+    })
+    const blocked = await readWorkstream({ id: "permissions-1862", home: f.home })
+    expect(blocked?.phase).toBe("blocked")
+    if (blocked === undefined) return
+    await writeWorkstream({ record: { ...blocked, phase: "build" }, home: f.home })
+    // `defer` keeps the workstream blocked in intent, so nothing retires: the ticket is still
+    // pending work and the next pass is handed it.
+    const next = await runPass({
+      id: "permissions-1862",
+      worker: "true",
+      at: "2026-11-21T00:04:00.000Z",
+      home: f.home,
+    })
+    expect(next.ok).toBe(false)
+    if (next.ok) return
+    expect(next.reason).toBe("no-work")
     expect((await readEvents({ id: "permissions-1862", home: f.home }))[0]?.status).toBe("pending")
   } finally {
     rmSync(f.root, { recursive: true, force: true })
