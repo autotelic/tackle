@@ -6,7 +6,14 @@ import { Option } from "effect"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { activityOf } from "./activity.ts"
-import { appendEvent, consumeEvents, readEvents, type Event } from "./events.ts"
+import {
+  appendEvent,
+  consumeEvents,
+  readEvents,
+  provenanceOf,
+  Provenance,
+  type Event,
+} from "./events.ts"
 import { isProtectedPath, passesUsed, runPass, type PassOutcome } from "./kernel.ts"
 import { readWorkstream, writeWorkstream, type Workstream } from "./store.ts"
 import { answerDesk, listAnswers, listDesk, raiseDesk, readDesk } from "./desk.ts"
@@ -20,6 +27,7 @@ export const WatchEvent = Schema.Struct({
   payload: Schema.Unknown,
   headSha: Schema.optional(Schema.String),
   actor: Schema.optional(Schema.String),
+  provenance: Schema.optional(Provenance),
 })
 export type WatchEvent = typeof WatchEvent.Type
 
@@ -479,6 +487,13 @@ const issueEvent = (issue: typeof LinearIssue.Type): WatchEvent => ({
   kind: "issue",
   at: issue.updatedAt,
   payload: { identifier: issue.identifier, title: issue.title },
+  provenance: provenanceOf({
+    source: "linear",
+    ref: issue.identifier,
+    title: issue.title,
+    evidence: "Linear issue " + issue.identifier + " updated " + issue.updatedAt,
+    key: "linear:issue:" + issue.id,
+  }),
 })
 
 /**
