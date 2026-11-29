@@ -54,7 +54,7 @@ export const subjectFor = async (input: {
     return input.changed.some((path) => text.includes(path)) ? [label] : []
   })
   const labels = [...new Set(matched)]
-  if (labels.length === 1) return "factory: " + labels[0]
-  if (labels.length > 1) return "factory: " + labels.length + " tickets — " + labels.join(", ")
-  return "factory: " + input.id + " worktree (pass " + input.pass + ")"
+  if (labels.length === 1) return labels[0]!
+  if (labels.length > 1) return labels.length + " tickets — " + labels.join(", ")
+  return input.id + " worktree (pass " + input.pass + ")"
 }
