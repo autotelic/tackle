@@ -218,10 +218,11 @@ export const runDaemon = async (input: {
   // fleet limit and the per-workstream cooldown apply to the shop rather than to whichever
   // loop happened to poll first. A pass is started through the same `watchOnce` the CLI uses,
   // with the chosen event supplied, so the cursor/head bookkeeping after a pass is shared.
-  let dispatching = false
+  const dispatching = new Set<string>()
+  let scanning = false
   const dispatch = async (): Promise<void> => {
-    if (dispatching) return
-    dispatching = true
+    if (scanning) return
+    scanning = true
     try {
       const home = input.home
       const records = await listWorkstreams({ home })
@@ -236,7 +237,9 @@ export const runDaemon = async (input: {
           phase: record.phase,
           // A running pass must not be chosen again: its lock refuses the pass, and choosing it
           // on every tick starves the other workstreams while a fleet slot sits idle.
-          running: (await runningPass({ id: record.id, home })) !== undefined,
+          running:
+            dispatching.has(record.id) ||
+            (await runningPass({ id: record.id, home })) !== undefined,
           pending: log.filter((event) => event.status === "pending"),
         })
       }
@@ -255,11 +258,13 @@ export const runDaemon = async (input: {
         holds: ledgerHolds({ ledger, now }),
         ...(usage === null ? {} : { usage }),
       })
-      if (choice === null) return
+      if (choice === null || dispatching.has(choice.workstream)) return
       const event = events.get(choice.workstream + "\u0000" + choice.event.id)
       if (event === undefined) return
       const at = new Date().toISOString()
-      const outcome = await watchOnce({
+      dispatching.add(choice.workstream)
+      // Do not await the pass: one running pass must not keep the second fleet slot idle.
+      void watchOnce({
         id: choice.workstream,
         worker: input.worker,
         at,
@@ -267,22 +272,28 @@ export const runDaemon = async (input: {
         events: [event],
         poll: false,
       })
-      if (outcome.passes.length > 0) {
-        await recordPassStart({ id: choice.workstream, at, home })
-        console.log(
-          "factory daemon: dispatched " +
-            choice.workstream +
-            " " +
-            choice.event.id +
-            " (" +
-            choice.priority +
-            ")",
-        )
-      }
+        .then(async (outcome) => {
+          if (outcome.passes.length > 0) {
+            await recordPassStart({ id: choice.workstream, at, home })
+            console.log(
+              "factory daemon: dispatched " +
+                choice.workstream +
+                " " +
+                choice.event.id +
+                " (" +
+                choice.priority +
+                ")",
+            )
+          }
+        })
+        .catch((cause: unknown) => {
+          console.error("factory daemon: dispatch " + String(cause))
+        })
+        .finally(() => dispatching.delete(choice.workstream))
     } catch (cause: unknown) {
       console.error("factory daemon: dispatch " + String(cause))
     } finally {
-      dispatching = false
+      scanning = false
     }
   }
   const dispatchTimer = setInterval(
