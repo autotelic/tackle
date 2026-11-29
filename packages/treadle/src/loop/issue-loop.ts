@@ -979,16 +979,30 @@ async function checkpoint(
   if (status.length > 0) await git(worktreeDir, 'commit', '-m', message, '--no-verify')
   const sha = await git(worktreeDir, 'rev-parse', 'HEAD')
   // The remote branch can move under a live worktree — maintenance or a
-  // human rebases the branch while a Session runs (the feature-branch shift
-  // makes hand-rebases routine). A plain non-fast-forward rejection must
-  // not kill the issue loop: fetch, rebase the branch's own commits onto
-  // the remote tip, and retry once. Rebasing (never force-pushing) keeps
-  // any human version of the branch intact. A rebase CONFLICT (the branch
-  // carries pre-rewrite lineage, say) parks the issue instead — the loop
-  // must not die on a state a person has to resolve.
+  // session rebases the branch while a Session runs (the feature-branch shift
+  // makes base-moves routine). Two non-fast-forward cases, handled differently:
+  //
+  // 1. The branch is already based on the CURRENT integration tip (the Session
+  //    resolved a base-move's conflicts last pass, per its briefing). The
+  //    lineage rewrite vs origin/<branch> is intentional → force-with-lease.
+  //
+  // 2. Otherwise the remote tip moved under a live session: fetch, rebase the
+  //    branch's own commits onto the remote tip, retry. Rebasing (never
+  //    force-pushing) keeps the remote's version intact. A rebase CONFLICT
+  //    (the branch carries pre-rewrite lineage, say) parks the issue — the
+  //    maintenance re-queues it with a conflict-resolution briefing.
   let conflicted = false
   await git(worktreeDir, 'push', '-u', 'origin', branch).catch(async () => {
     await git(worktreeDir, 'fetch', 'origin', branch)
+    const integration = config.integrationBranch
+    const tipBased =
+      integration !== undefined &&
+      await git(worktreeDir, 'merge-base', '--is-ancestor', `origin/${integration}`, 'HEAD')
+        .then(() => true, () => false)
+    if (tipBased) {
+      await git(worktreeDir, 'push', '-u', 'origin', branch, '--force-with-lease')
+      return
+    }
     // The engine's own scratch note is not a reason to park: a conflict on it
     // is resolved by dropping the file, the same rule maintenance applies.
     const rebased = await rebaseResolvingScratch(worktreeDir, `origin/${branch}`).then(

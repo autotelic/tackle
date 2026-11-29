@@ -302,14 +302,27 @@ export async function maintenance(options: {
         await git(repoDir, 'worktree', 'add', tmpWorktree, branch)
         await git(tmpWorktree, 'rebase', '--onto', newBase, upstream)
       } catch {
+        // Capture the conflict list BEFORE the abort: the worktree's unmerged
+        // paths are the session's to-do list.
+        const conflictFiles = await git(tmpWorktree, 'diff', '--name-only', '--diff-filter=U')
+          .catch(() => '')
         await git(tmpWorktree, 'rebase', '--abort').catch(() => undefined)
         conflicted.add(issue)
         report.conflicts.push(branch)
+        // Conflicts are session work, not person work: arm the ticket ready
+        // with a conflict briefing — the next pass resolves the rebase in the
+        // issue's own worktree (the session may run local git; the loop pushes).
+        // The checkpoint then recognizes the tip-based lineage and leases.
         await noteConflict(
           branch,
           `Stack maintenance: rebase conflict on ${branch} (after ${parentBranch} merged). ` +
-            'The branch is untouched — a person needs to rebase it by hand.',
+            `Conflicts: ${conflictFiles.split('\n').filter(Boolean).join(', ') || 'see the rebase'}. ` +
+            'Re-queued for a session: rebase onto origin/' +
+            `${config.integrationBranch ?? 'the integration branch'}, resolve the conflicts in ` +
+            "this ticket's files (keep both sides where the merged wave added parallel work), " +
+            'then finish the pass normally — the checkpoint recognizes the tip-based lineage.',
         )
+        await relabel(repoDir, config, issue, '', config.issues.ready).catch(() => undefined)
         return
       } finally {
         await git(repoDir, 'worktree', 'remove', tmpWorktree, '--force').catch(() => undefined)
