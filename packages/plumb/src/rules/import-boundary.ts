@@ -143,23 +143,42 @@ export const importBoundaryRule = defineRule({
 			});
 		}
 
-		function check(node: ESTree.Node, source: string | null | undefined): void {
-			if (inert || source === null || source === undefined) return;
+		function checkImport(node: ESTree.ImportDeclaration): void {
+			if (inert) return;
+			const source = node.source.value;
 			const moduleMatches = matchesModule(source, modules);
-			const specifiers =
-				node.type === "ImportDeclaration" || node.type === "ExportNamedDeclaration"
-					? node.specifiers
-					: [];
+			if (node.specifiers.length === 0) {
+				if (moduleMatches) report(node, source, "*");
+				return;
+			}
+			for (const specifier of node.specifiers) {
+				const name =
+					specifier.type === "ImportSpecifier"
+						? importedName(specifier)
+						: specifier.type === "ImportDefaultSpecifier"
+							? "default"
+							: "*";
+				if (moduleMatches || bindings.includes(name)) report(specifier, source, name);
+			}
+		}
+
+		function checkExport(
+			node: ESTree.ExportAllDeclaration | ESTree.ExportNamedDeclaration,
+		): void {
+			if (inert) return;
+			const source = node.source?.value;
+			if (source === null || source === undefined) return;
+			const moduleMatches = matchesModule(source, modules);
+			const specifiers = node.type === "ExportNamedDeclaration" ? node.specifiers : [];
 			if (specifiers.length === 0) {
 				if (moduleMatches) report(node, source, "*");
 				return;
 			}
 			for (const specifier of specifiers) {
 				const name =
-					specifier.type === "ImportSpecifier" || specifier.type === "ExportSpecifier"
+					specifier.type === "ExportSpecifier"
 						? importedName(specifier)
-						: specifier.type === "ImportDefaultSpecifier" ||
-							  specifier.type === "ExportDefaultSpecifier"
+						: specifier.type === "ExportDefaultSpecifier"
 							? "default"
 							: "*";
 				if (moduleMatches || bindings.includes(name)) report(specifier, source, name);
@@ -178,15 +197,9 @@ export const importBoundaryRule = defineRule({
 				if (inert) return false;
 				if (isAllowedFile(context.filename, allowed)) return false;
 			},
-			ImportDeclaration(node) {
-				check(node, node.source.value);
-			},
-			ExportAllDeclaration(node) {
-				check(node, node.source.value);
-			},
-			ExportNamedDeclaration(node) {
-				check(node, node.source?.value);
-			},
+			ImportDeclaration: checkImport,
+			ExportAllDeclaration: checkExport,
+			ExportNamedDeclaration: checkExport,
 		};
 	},
 });
