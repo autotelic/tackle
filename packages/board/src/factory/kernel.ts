@@ -650,7 +650,7 @@ const promptOf = (input: {
     "Read and write Linear through the Linear MCP (linear_getProjectDocuments, linear_getDocuments, linear_searchDocuments, linear_getIssueById) or the linearis CLI. A project document is a document, not an issue body. Never open linear.app in a browser; browse is only for the running application. If the Linear tool is unavailable, report the missing tool instead of browsing.",
     "If a ticket's done-when requires a resource or credential this workstream does not have (bucket access, an external environment, a human decision), raise one desk card naming the exact resource when you claim it. Do not leave the ticket silently open.",
     "Before raising a desk item, decide from the written record: the Linear project and issue body/done-when first, then repository convention and existing code. If those resolve it, write a short ADR with the passages and code paths, withdraw any stale desk item with `factory desk withdraw --item <id> --by factory --reason <derivation>`, and continue. Escalate only if both are silent or genuinely contradictory; the card must name what was checked, the options left open, and the missing fact.",
-    "Commit and push each coherent change as you make it. Do not hold commits until the pass ends; the PR should show the work while the pass is still running.",
+    "Do not run git commit or git push. The factory ships the dirty tree at pass end; a worker commit only runs the repo's pre-commit typecheck and can lose an in-progress pass. Leave the files changed.",
     "Format every touched file with `pnpm exec oxfmt <files>` before committing. A green build with unformatted changes becomes a red lint gate.",
     ...(input.record.phase === "compress"
       ? [
@@ -1277,12 +1277,15 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
         typeof ticket?.identifier === "string" ? ticket.identifier : record.id + " pass " + pass
       const title = typeof ticket?.title === "string" ? " " + ticket.title : ""
       const added = spawnSync("git", ["-C", record.path, "add", "-A"], { encoding: "utf8" })
+      // Build may commit code that does not compile. The repo's pre-commit hook runs the whole
+      // typecheck, so letting it fire here turns a correct in-progress edit into a lost pass.
+      // Landing runs the gates; the build-phase ship is a checkpoint, not the gate.
+      const commitArgs =
+        record.phase === "build"
+          ? ["-C", record.path, "commit", "--no-verify", "-m", "factory: " + label + title]
+          : ["-C", record.path, "commit", "-m", "factory: " + label + title]
       const committed =
-        added.status === 0
-          ? spawnSync("git", ["-C", record.path, "commit", "-m", "factory: " + label + title], {
-              encoding: "utf8",
-            })
-          : added
+        added.status === 0 ? spawnSync("git", commitArgs, { encoding: "utf8" }) : added
       if (committed.status !== 0) {
         const journal = await snapshotJournal({
           id: record.id,
