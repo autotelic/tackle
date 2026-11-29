@@ -352,9 +352,7 @@ export const leaseRoomPort = async (input: {
       server.once("error", (cause: NodeJS.ErrnoException) =>
         resolve(cause.code === "EADDRNOTAVAIL" || cause.code === "EAFNOSUPPORT"),
       )
-      server.listen({ port, host: "::", exclusive: true }, () =>
-        server.close(() => resolve(true)),
-      )
+      server.listen({ port, host: "::", exclusive: true }, () => server.close(() => resolve(true)))
     })
   for (let port = portRange.first; port <= portRange.last; port++) {
     if (claimedElsewhere.has(port) || !(await hostFree(port))) continue

@@ -891,11 +891,16 @@ const servePreview = async ({
       method: "GET",
       // One connection per preview request, closed with the answer: no pool outlives the page.
       agent: false,
-      headers: Object.fromEntries(
-        Object.entries(request.headers).filter(
-          ([name, value]) => value !== undefined && !hopByHopHeaders.has(name.toLowerCase()),
+      headers: {
+        ...Object.fromEntries(
+          Object.entries(request.headers).filter(
+            ([name, value]) => value !== undefined && !hopByHopHeaders.has(name.toLowerCase()),
+          ),
         ),
-      ),
+        // The app resolves a tenant from Host. A preview host is not a tenant; allow the shop
+        // to name the upstream Host explicitly instead of forwarding the board's own host.
+        host: process.env.FACTORY_PREVIEW_HOST ?? "127.0.0.1",
+      },
     },
     (answer) => {
       response.writeHead(answer.statusCode ?? 502, answer.headers)
