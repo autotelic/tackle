@@ -275,6 +275,8 @@ export interface Receipt {
   readonly pushed?: boolean | undefined
   readonly pushedAt?: string | undefined
   readonly exit: number | undefined
+  /** Wall time from the pass start to its final receipt, in milliseconds. */
+  readonly durationMs?: number | undefined
   /** The pass produced no commit, diff, desk item or report; the event stays pending. */
   readonly noWork?: boolean | undefined
   readonly pid?: number | undefined
@@ -511,10 +513,17 @@ const writeReceipt = async (input: {
   readonly receipt: Receipt
   readonly home?: string | undefined
 }): Promise<void> => {
+  const receipt =
+    input.receipt.status === "running" || input.receipt.durationMs !== undefined
+      ? input.receipt
+      : {
+          ...input.receipt,
+          durationMs: Math.max(0, Date.now() - Date.parse(input.receipt.at)),
+        }
   await mkdir(receiptsDir(input), { recursive: true })
   await writeFile(
-    receiptFile({ id: input.id, pass: input.receipt.pass, home: input.home }),
-    JSON.stringify(input.receipt, null, 2) + "\n",
+    receiptFile({ id: input.id, pass: receipt.pass, home: input.home }),
+    JSON.stringify(receipt, null, 2) + "\n",
   )
 }
 

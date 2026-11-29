@@ -191,7 +191,10 @@ const statusLine = (record: Workstream, truth: WorkstreamTruth): string =>
               // before it finished. Printing the word again is how a finished pass read as busy.
               (truth.lastReceipt.status === "running" ? "interrupted" : truth.lastReceipt.status) +
               " " +
-              truth.lastReceipt.at.slice(11, 19),
+              truth.lastReceipt.at.slice(11, 19) +
+              (truth.lastReceipt.durationMs === undefined
+                ? ""
+                : " " + Math.round(truth.lastReceipt.durationMs / 1000) + "s"),
           ]
       : [
           "running pass " +

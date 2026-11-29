@@ -138,6 +138,7 @@ export const truthOf = (input: {
             status: pass.status,
             at: pass.at,
             checkpoint: pass.checkpoint ?? null,
+            ...(pass.durationMs === undefined ? {} : { durationMs: pass.durationMs }),
           },
   }
 }
