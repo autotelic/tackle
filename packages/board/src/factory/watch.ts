@@ -969,11 +969,6 @@ export const watchOnce = async (input: {
       const head = Result.isSuccess(check) ? (check.success.headRefOid ?? event.headSha) : undefined
       if (failed && head === record.head) {
         const taskId = "check-failed:" + head
-        const logs = failedLogLines({
-          checks: check.success.failedChecks ?? [],
-          repo: record.repo,
-          runGh: input.runGh,
-        })
         const task: Event = {
           id: taskId,
           kind: "check-failed",
@@ -981,13 +976,12 @@ export const watchOnce = async (input: {
           payload: {
             headSha: head,
             failed: check.success.failed ?? [],
-            ...(logs === "" ? {} : { logs }),
             task:
               "CI is red at " +
               head +
               " for: " +
               (check.success.failed ?? []).join(", ") +
-              ". Fix these jobs, commit, push, and stop. Do not wait for CI. The failing lines are in this note; do not run gh for them.",
+              ". Fix these jobs from the local gates, commit, push, and stop. Do not wait for CI and do not run gh.",
           },
           status: "pending",
           actor: "github",
