@@ -7,6 +7,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { factoryHome, listWorkstreams, workstreamDir } from "./store.ts"
 import { alive } from "@autotelic/room/run"
+import { runningPass } from "./kernel.ts"
 import { sweepDirty } from "./sweep.ts"
 import { queueOpenSet, watchOnce } from "./watch.ts"
 
@@ -152,9 +153,22 @@ export const runDaemon = async (input: {
       driving.add(record.id)
       const lock = join(workstreamDir(input.home), record.id + ".pass.lock")
       const lockPid = Number(await readFile(lock, "utf8").catch(() => ""))
-      if (lockPid > 0 && !alive(lockPid)) {
-        await rm(lock, { force: true })
-        console.log("factory daemon: " + record.id + " cleared stale pass lock from pid " + lockPid)
+      if (lockPid > 0) {
+        const running = await runningPass({ id: record.id, home: input.home })
+        // The daemon is long-lived and is never a pass. A lock naming its own pid with no
+        // running receipt is an interrupted pass, not a live holder.
+        const orphaned = lockPid === process.pid && running === undefined
+        if (!alive(lockPid) || orphaned) {
+          await rm(lock, { force: true })
+          console.log(
+            "factory daemon: " +
+              record.id +
+              (orphaned
+                ? " cleared orphaned pass lock from its own pid "
+                : " cleared stale pass lock from pid ") +
+              lockPid,
+          )
+        }
       }
       const at = new Date().toISOString()
       void sweepDirty({ id: record.id, at, home: input.home })
