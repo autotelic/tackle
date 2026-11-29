@@ -291,9 +291,7 @@ export async function markdownReadLatestNotes(
     if (notes.length >= limit) break
     try {
       const raw = await readFile(join(logDir, name), 'utf8')
-      const body = raw
-        .replace(/[\n]<><!-- treadle:receipt[\s\S]*?-->/, '')
-        .trim()
+      const body = raw.replace(/[\n]<><!-- treadle:receipt[\s\S]*?-->/, '').trim()
       if (body.length === 0) continue
       notes.push({ at: name, body })
     } catch {

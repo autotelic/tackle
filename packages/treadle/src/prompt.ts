@@ -77,9 +77,7 @@ export function buildSessionPrompt(input: SessionPromptInput): string {
   )
 
   if (input.notes !== undefined && input.notes.length > 0) {
-    const rendered = input.notes
-      .map((n) => `## ${n.at}\n\n${n.body.trim()}`)
-      .join('\n\n')
+    const rendered = input.notes.map((n) => `## ${n.at}\n\n${n.body.trim()}`).join('\n\n')
     sections.push(
       '# Notes from the operator, the PR doctor and earlier passes\n\n' +
         `${rendered}\n\nThese notes carry CI evidence and operator instructions that the local ` +

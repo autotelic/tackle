@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
+import { stateDir } from './state-dir.ts'
 
 /**
  * The terminal human channel: answer ask_human questions.
@@ -19,8 +20,8 @@ import { createInterface } from 'node:readline'
  *   watcher session can all answer by writing the answer file.
  */
 
-const QUESTIONS_DIR = join(homedir(), '.treadle', 'questions')
-const ANSWERS_DIR = join(homedir(), '.treadle', 'answers')
+const QUESTIONS_DIR = join(stateDir(), 'questions')
+const ANSWERS_DIR = join(stateDir(), 'answers')
 const POLL_MS = 2000
 
 const newId = (): string =>
