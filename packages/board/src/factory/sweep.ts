@@ -46,11 +46,9 @@ export const sweepDirty = async (input: {
     status: status.stdout ?? "",
     home: input.home,
   })
-  if (selection.paths.length === 0) {
-    for (const path of selection.scratch)
-      console.log("factory daemon: " + input.id + " left untracked and unnamed: " + path)
-    return { ok: true }
-  }
+  for (const path of selection.scratch)
+    console.log("factory daemon: " + input.id + " left untracked and unnamed: " + path)
+  if (selection.paths.length === 0) return { ok: true }
   const used = await passesUsed({ id: input.id, home: input.home })
   const subject = await subjectFor({
     id: input.id,
