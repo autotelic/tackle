@@ -12,7 +12,7 @@ import * as Schema from "effect/Schema"
 import { captureCheckpoint, ensurePullRequestLabel } from "./adopt.ts"
 import { branchGuard } from "./branch.ts"
 import { seedContinuity } from "./continuity.ts"
-import { listDesk, raiseDesk } from "./desk.ts"
+import { listDesk, raiseDesk, readAnswer, readDesk } from "./desk.ts"
 import { appendEvent, consumeEvents, readEvents, type Event } from "./events.ts"
 import { baseWorkerEnv, prepareWorkstreamCredentials, resolveCredentialEnv } from "./executor.ts"
 import { snapshotJournal } from "./journal.ts"
@@ -436,6 +436,39 @@ const priorNoWork = async (input: {
     decoded.success.status === "failed" &&
     decoded.success.noWork === true
   )
+}
+
+/**
+ * The events a gated pass kept, once its card is answered `resume`.
+ *
+ * A pass that ends at the protected-path gate has done its work and committed it, but it ends
+ * `failed`, and only the success path consumes events. Its ticket therefore stayed pending and
+ * the next pass was handed it again: `task-1795910699869` came back to five passes after its
+ * change had landed (ADR 0019). `resume` is the owner saying "keep the change", so the events
+ * that change satisfied retire with it. A missing card, a missing answer, or `defer` keeps them
+ * pending -- defer is the owner asking the workstream to stay blocked, not to forget the work.
+ */
+const retireGatedEvents = async (input: {
+  readonly id: string
+  readonly pass: number
+  readonly home?: string | undefined
+}): Promise<ReadonlyArray<string>> => {
+  if (input.pass < 1) return []
+  const gated = "desk-" + input.id + "-gate-" + input.pass
+  if ((await readDesk({ id: gated, home: input.home })) === undefined) return []
+  const answer = await readAnswer({ id: gated, home: input.home })
+  if (answer === undefined || answer.choice !== "resume") return []
+  const text = await readFile(
+    receiptFile({ id: input.id, pass: input.pass, home: input.home }),
+    "utf8",
+  ).catch(() => undefined)
+  if (text === undefined) return []
+  const decoded = Schema.decodeResult(Schema.fromJsonString(PriorReceipt))(text)
+  if (Result.isFailure(decoded)) return []
+  const events = decoded.success.events ?? []
+  if (events.length === 0) return []
+  await consumeEvents({ id: input.id, ids: events, home: input.home })
+  return events
 }
 
 /**
@@ -910,6 +943,10 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   }
 
   const used = await passesUsed({ id: input.id, home: input.home })
+  // A resumed gate keeps the change its pass committed, so the events that pass recorded retire
+  // here rather than being handed to the next pass. The retirement is idempotent: the events are
+  // already consumed once the answer exists, and a new pass writes a new receipt.
+  await retireGatedEvents({ id: input.id, pass: used, home: input.home })
   const alreadyRunning = await runningPass({ id: input.id, home: input.home })
   if (alreadyRunning !== undefined)
     return { ok: false, reason: "PassRunning: pass " + alreadyRunning }
