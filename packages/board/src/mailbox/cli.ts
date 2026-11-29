@@ -12,10 +12,12 @@ const usage = [
   "",
   "Usage:",
   "  mailbox-server serve [--host 127.0.0.1] [--port 4781] [--state .mailbox/state.json]",
-  "  mailbox-server list --url <url> --recipient <did> [--after 0]",
+  "  mailbox-server list --url <url> --recipient <did> [--after 0] [--topic <name>]",
   "  mailbox-server send --url <url> --actor <did> --envelope <file.json>",
+  "  mailbox-server send --url <url> --record <file.json>",
   "",
   "Routes: /health, /xrpc/dev.autotelic.mailbox.{send,deliver,ack,acquire,release,list}",
+  "Mail is a dev.autotelic.board.mail record; list --topic pages it after the sequence cursor.",
 ].join("\n")
 
 const fail = (message: string): never => {
@@ -32,6 +34,13 @@ const show = async (response: Response): Promise<void> => {
   if (!response.ok) process.exitCode = 1
 }
 
+const readJsonFile = async (path: string, label: string): Promise<unknown> => {
+  const text = await readFile(path, "utf8")
+  const value = Schema.decodeResult(Schema.fromJsonString(Schema.Unknown))(text)
+  if (Result.isFailure(value)) return fail("the " + label + " file is not JSON")
+  return value.success
+}
+
 const list = async (args: ReadonlyArray<string>): Promise<void> => {
   const parsed = parseArgs({
     args,
@@ -39,15 +48,18 @@ const list = async (args: ReadonlyArray<string>): Promise<void> => {
       url: { type: "string", default: "http://127.0.0.1:4781" },
       recipient: { type: "string" },
       after: { type: "string", default: "0" },
+      topic: { type: "string" },
     },
     allowPositionals: false,
   })
-  if (parsed.values.recipient === undefined) return fail("list needs --recipient")
+  if (parsed.values.recipient === undefined && parsed.values.topic === undefined)
+    return fail("list needs --recipient or --topic")
   const query =
     "?recipientDid=" +
-    encodeURIComponent(parsed.values.recipient) +
+    encodeURIComponent(parsed.values.recipient ?? "") +
     "&afterSeq=" +
-    encodeURIComponent(parsed.values.after)
+    encodeURIComponent(parsed.values.after) +
+    (parsed.values.topic === undefined ? "" : "&topic=" + encodeURIComponent(parsed.values.topic))
   await show(await fetch(parsed.values.url + "/xrpc/dev.autotelic.mailbox.list" + query))
 }
 
@@ -58,9 +70,21 @@ const send = async (args: ReadonlyArray<string>): Promise<void> => {
       url: { type: "string", default: "http://127.0.0.1:4781" },
       actor: { type: "string" },
       envelope: { type: "string" },
+      record: { type: "string" },
     },
     allowPositionals: false,
   })
+  if (parsed.values.record !== undefined) {
+    const record = await readJsonFile(parsed.values.record, "record")
+    await show(
+      await fetch(parsed.values.url + "/xrpc/dev.autotelic.mailbox.send", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ record }),
+      }),
+    )
+    return
+  }
   if (parsed.values.actor === undefined) return fail("send needs --actor")
   if (parsed.values.envelope === undefined) return fail("send needs --envelope <file.json>")
   const text = await readFile(parsed.values.envelope, "utf8")

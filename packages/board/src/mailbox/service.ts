@@ -19,6 +19,15 @@ import { Data, Option } from "effect"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { json } from "../http.ts"
+import {
+  admitMail,
+  decodeMailSnapshot,
+  emptyMail,
+  fromMailSnapshot,
+  listByTopic,
+  mailSnapshot,
+  type MailState,
+} from "./mail.ts"
 
 /*
  * The mailbox as a process: the Rat King procedures over HTTP, one in-memory log.
@@ -38,8 +47,9 @@ const HarnessBody = Schema.Struct({
 })
 
 const SendBody = Schema.Struct({
-  actorDid: Schema.String,
-  envelope: Schema.Unknown,
+  actorDid: Schema.optional(Schema.String),
+  envelope: Schema.optional(Schema.Unknown),
+  record: Schema.optional(Schema.Unknown),
   leaseId: Schema.optional(Schema.String),
   generation: Schema.optional(Schema.Finite),
   woke: Schema.optional(Schema.Boolean),
@@ -127,6 +137,23 @@ const saveMailboxState = async (path: string, state: MailboxState): Promise<void
   await rename(temporary, path)
 }
 
+/** Mail has its own file so the Rat King snapshot keeps its exact wire shape. */
+const loadMailState = async (path: string): Promise<MailState> => {
+  const text = await readFile(path, "utf8").catch(() => undefined)
+  if (text === undefined) return emptyMail()
+  const json = Schema.decodeResult(Schema.fromJsonString(Schema.Unknown))(text)
+  if (Result.isFailure(json)) return emptyMail()
+  const decoded = decodeMailSnapshot(json.success)
+  return decoded === undefined ? emptyMail() : fromMailSnapshot(decoded)
+}
+
+const saveMailState = async (path: string, state: MailState): Promise<void> => {
+  await mkdir(dirname(path), { recursive: true })
+  const temporary = path + ".tmp"
+  await writeFile(temporary, JSON.stringify(mailSnapshot(state)) + "\n")
+  await rename(temporary, path)
+}
+
 const failureStatus = (failure: Failure): number => {
   switch (failure._tag) {
     case "Conflict":
@@ -169,6 +196,7 @@ const decodeMailboxJson = (text: string): Option.Option<unknown> => {
 
 const handleMailboxRequest = async (
   state: MailboxState,
+  mail: MailState,
   request: IncomingMessage,
   now: number,
 ): Promise<Reply> => {
@@ -177,11 +205,13 @@ const handleMailboxRequest = async (
   if (route === "/health" && request.method === "GET")
     return { status: 200, body: { ok: true, seq: state.seq } }
   if (route === "/xrpc/dev.autotelic.mailbox.list" && request.method === "GET") {
-    const recipientDid = url.searchParams.get("recipientDid")
-    if (recipientDid === null) return { status: 400, body: { error: "recipientDid is required" } }
     const afterSeq = Number(url.searchParams.get("afterSeq") ?? "0")
     if (!Number.isFinite(afterSeq))
       return { status: 400, body: { error: "afterSeq must be a number" } }
+    const topic = url.searchParams.get("topic")
+    if (topic !== null) return { status: 200, body: listByTopic(mail, { topic, afterSeq }) }
+    const recipientDid = url.searchParams.get("recipientDid")
+    if (recipientDid === null) return { status: 400, body: { error: "recipientDid is required" } }
     return { status: 200, body: list(state, { recipientDid, afterSeq }) }
   }
   if (request.method !== "POST") return { status: 405, body: { error: "method not allowed" } }
@@ -193,6 +223,13 @@ const handleMailboxRequest = async (
   if (route === "/xrpc/dev.autotelic.mailbox.send") {
     const body = Schema.decodeUnknownResult(SendBody)(value)
     if (Result.isFailure(body)) return { status: 400, body: { error: "invalid send body" } }
+    if (body.success.record !== undefined) {
+      const admitted = admitMail(mail, body.success.record)
+      if (admitted === undefined) return { status: 422, body: { error: "invalid mail record" } }
+      return { status: 200, body: { ok: true, value: admitted } }
+    }
+    if (body.success.actorDid === undefined || body.success.envelope === undefined)
+      return { status: 400, body: { error: "actorDid and envelope are required" } }
     const input: MailboxSendInput = { envelope: body.success.envelope }
     if (body.success.leaseId !== undefined) input.leaseId = body.success.leaseId
     if (body.success.generation !== undefined) input.generation = body.success.generation
@@ -252,11 +289,14 @@ export const startMailboxService = async ({
   readonly statePath?: string | undefined
 }): Promise<MailboxService> => {
   const state = statePath === undefined ? empty() : await loadMailboxState(statePath)
+  const mailStatePath = statePath === undefined ? undefined : statePath + ".mail.json"
+  const mail = mailStatePath === undefined ? emptyMail() : await loadMailState(mailStatePath)
   const save = async (): Promise<void> => {
     if (statePath !== undefined) await saveMailboxState(statePath, state)
+    if (mailStatePath !== undefined) await saveMailState(mailStatePath, mail)
   }
   const server = createServer((request, response) => {
-    void handleMailboxRequest(state, request, Date.now())
+    void handleMailboxRequest(state, mail, request, Date.now())
       .then(async (reply) => {
         if (reply.status === 200 && request.method === "POST") await save()
         json({ response, status: reply.status, body: reply.body })
