@@ -911,7 +911,11 @@ export const watchOnce = async (input: {
     }
     // A conflict event is tied to the parent head it was computed at. Once it has been
     // attempted and that parent has not moved, another pass would only re-prove ancestry.
-    if (record.phase === "build" && event.kind === "merge-conflict" && previous?.status === "pending") {
+    if (
+      record.phase === "build" &&
+      event.kind === "merge-conflict" &&
+      previous?.status === "pending"
+    ) {
       const payload = event.payload as { readonly baseRefOid?: unknown } | undefined
       if (typeof payload?.baseRefOid === "string" && payload.baseRefOid === record.baseSha) {
         await consumeEvents({ id: input.id, ids: [event.id], home: input.home })
