@@ -210,7 +210,10 @@ export default function (pi: ExtensionAPI): void {
             display: true,
             details: { boardNotice: id },
           },
-          { triggerTurn: true, deliverAs: "followUp" },
+          // Steer, not followUp: a followUp that Pi does not consume can be re-injected on a
+          // later turn, which is indistinguishable from a fresh notice. A steer is consumed by
+          // the current run and cannot outlive it as a duplicate.
+          { triggerTurn: true, deliverAs: "steer" },
         )
         await writeFile(join(directory, id + ".ack"), new Date().toISOString() + "\n").catch(
           () => undefined,
@@ -316,7 +319,8 @@ export default function (pi: ExtensionAPI): void {
                 display: true,
                 details: { workstreams: wake.announce.split("\n").length },
               },
-              { triggerTurn: true, deliverAs: "followUp" },
+              // The same rule as a notice: one attention line, consumed by this wake.
+              { triggerTurn: true, deliverAs: "steer" },
             )
           }
           // The checkpoint and the next sleep are one commit: a process that dies between them
