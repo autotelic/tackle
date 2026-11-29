@@ -141,6 +141,7 @@ export const createAgentOsRoom = (
       if (input.stateDir !== undefined) {
         await mkdir(join(input.stateDir, "durable"), { recursive: true })
         await mkdir(join(input.stateDir, "continuity"), { recursive: true })
+        await mkdir(join(input.stateDir, "steer"), { recursive: true })
         mounts.push(hostDirMount("/room", input.stateDir, { readOnly: false }))
       }
       if (mounts.length > 0) options.mounts = mounts

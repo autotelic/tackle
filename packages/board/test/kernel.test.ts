@@ -12,8 +12,15 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, test } from "vitest"
 import { adopt } from "../src/factory/adopt.ts"
+import { listDesk, raiseDesk } from "../src/factory/desk.ts"
 import { appendEvent, readEvents, type Event } from "../src/factory/events.ts"
-import { followUpEvent, readyForHuman, runPass, type Receipt } from "../src/factory/kernel.ts"
+import {
+  followUpEvent,
+  producedDecision,
+  readyForHuman,
+  runPass,
+  type Receipt,
+} from "../src/factory/kernel.ts"
 import { readWorkstream } from "../src/factory/store.ts"
 
 /* oxlint-disable plumb/prefer-property-tests, plumb/no-known-value-widening -- fixed scratch repo and fixture builder. */
@@ -64,6 +71,35 @@ const adoptIt = async (f: ReturnType<typeof fixture>) => {
   })
   expect(result.ok).toBe(true)
 }
+
+/** A build workstream: a task event is work here, unlike the reconcile fixture above. */
+const adoptBuild = async (f: ReturnType<typeof fixture>) => {
+  const result = await adopt({
+    path: f.repo,
+    project: "P-AUT-128",
+    delivery: "pr",
+    label: "permissions-overhaul",
+    pr: 1862,
+    id: "permissions-1862",
+    phase: "build",
+    at: "2026-11-21T00:00:00.000Z",
+    home: f.home,
+  })
+  expect(result.ok).toBe(true)
+}
+
+const buildTask = (f: ReturnType<typeof fixture>) =>
+  appendEvent({
+    id: "permissions-1862",
+    home: f.home,
+    event: {
+      id: "ticket-1",
+      kind: "task",
+      at: "2026-11-21T00:01:00.000Z",
+      payload: { task: "do the thing" },
+      status: "pending",
+    },
+  })
 
 test("a pass consumes its events, checkpoints the worktree, and survives worker exit", async () => {
   const f = fixture()
@@ -303,6 +339,151 @@ test("a failed worker is charged, leaves events pending, and writes a failed rec
     if (result.ok) return
     expect(result.receipt?.status).toBe("failed")
     expect((await readEvents({ id: "permissions-1862", home: f.home }))[0]?.status).toBe("pending")
+  } finally {
+    rmSync(f.root, { recursive: true, force: true })
+  }
+}, 20_000)
+
+test("a pass that touches nothing fails as no-work, keeps its event, and raises a desk item", async () => {
+  const f = fixture()
+  try {
+    await adoptBuild(f)
+    await buildTask(f)
+    const result = await runPass({
+      id: "permissions-1862",
+      worker: "true",
+      at: "2026-11-21T00:02:00.000Z",
+      home: f.home,
+    })
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.reason).toBe("no-work")
+    expect(result.receipt?.status).toBe("failed")
+    expect(result.receipt?.noWork).toBe(true)
+    expect((await readEvents({ id: "permissions-1862", home: f.home }))[0]?.status).toBe("pending")
+    const desk = await listDesk({ home: f.home })
+    expect(desk.some((item) => item.id.includes("no-work"))).toBe(true)
+  } finally {
+    rmSync(f.root, { recursive: true, force: true })
+  }
+}, 20_000)
+
+test("two consecutive no-work passes park the workstream", async () => {
+  const f = fixture()
+  try {
+    await adoptBuild(f)
+    await buildTask(f)
+    const first = await runPass({
+      id: "permissions-1862",
+      worker: "true",
+      at: "2026-11-21T00:02:00.000Z",
+      home: f.home,
+    })
+    expect(first.ok).toBe(false)
+    const second = await runPass({
+      id: "permissions-1862",
+      worker: "true",
+      at: "2026-11-21T00:03:00.000Z",
+      home: f.home,
+    })
+    expect(second.ok).toBe(false)
+    if (second.ok) return
+    expect(second.reason).toContain("parked")
+    expect((await readWorkstream({ id: "permissions-1862", home: f.home }))?.phase).toBe("blocked")
+    const desk = await listDesk({ home: f.home })
+    expect(desk.some((item) => item.title === "Two passes produced no work")).toBe(true)
+    expect((await readEvents({ id: "permissions-1862", home: f.home }))[0]?.status).toBe("pending")
+  } finally {
+    rmSync(f.root, { recursive: true, force: true })
+  }
+}, 20_000)
+
+test("a desk item or report raised during the pass counts as work", async () => {
+  const f = fixture()
+  try {
+    await adoptBuild(f)
+    expect(
+      await producedDecision({
+        id: "permissions-1862",
+        since: "2026-11-21T00:01:00.000Z",
+        home: f.home,
+      }),
+    ).toBe(false)
+    await raiseDesk({
+      item: {
+        id: "desk-decision",
+        workstream: "permissions-1862",
+        kind: "decision",
+        title: "Which refusal?",
+        body: "The pass stopped for a human.",
+        choices: ["accept", "decline"],
+        route: "live",
+        at: "2026-11-21T00:02:00.000Z",
+      },
+      home: f.home,
+    })
+    expect(
+      await producedDecision({
+        id: "permissions-1862",
+        since: "2026-11-21T00:01:00.000Z",
+        home: f.home,
+      }),
+    ).toBe(true)
+  } finally {
+    rmSync(f.root, { recursive: true, force: true })
+  }
+}, 20_000)
+
+test("a pass seeds the continuity note from the event and the last commit", async () => {
+  const f = fixture()
+  try {
+    await adoptBuild(f)
+    await buildTask(f)
+    const worker = join(f.root, "worker.sh")
+    writeFileSync(
+      worker,
+      '#!/bin/sh\ncp "$FACTORY_CONTINUITY" "$FACTORY_WITNESS"\necho handled > handled.txt\n',
+    )
+    chmodSync(worker, 0o755)
+    process.env.FACTORY_WITNESS = join(f.root, "continuity.txt")
+    const result = await runPass({
+      id: "permissions-1862",
+      worker,
+      at: "2026-11-21T00:02:00.000Z",
+      home: f.home,
+    })
+    expect(result.ok).toBe(true)
+    const note = readFileSync(join(f.root, "continuity.txt"), "utf8")
+    expect(note).toContain("ticket-1")
+    expect(note).toContain("do the thing")
+    expect(note).toContain("## Last commit")
+    expect(note).toContain("## Previous receipt")
+  } finally {
+    delete process.env.FACTORY_WITNESS
+    rmSync(f.root, { recursive: true, force: true })
+  }
+}, 20_000)
+
+test("a continuity note the worker wrote is not reseeded", async () => {
+  const f = fixture()
+  try {
+    await adoptBuild(f)
+    await buildTask(f)
+    mkdirSync(join(f.home, "continuity"), { recursive: true })
+    writeFileSync(join(f.home, "continuity", "permissions-1862.md"), "# what I learned\n")
+    const worker = join(f.root, "worker.sh")
+    writeFileSync(worker, "#!/bin/sh\necho handled > handled.txt\n")
+    chmodSync(worker, 0o755)
+    const result = await runPass({
+      id: "permissions-1862",
+      worker,
+      at: "2026-11-21T00:02:00.000Z",
+      home: f.home,
+    })
+    expect(result.ok).toBe(true)
+    expect(readFileSync(join(f.home, "continuity", "permissions-1862.md"), "utf8")).toBe(
+      "# what I learned\n",
+    )
   } finally {
     rmSync(f.root, { recursive: true, force: true })
   }
