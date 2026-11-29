@@ -1,11 +1,13 @@
-import type { webcrypto } from "node:crypto"
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
+import type * as NodeCrypto from "node:crypto"
 import { didKeyFromEd25519 } from "./did.ts"
 
-// The board's tsconfig loads no DOM lib, so these are the only WebCrypto types in scope.
-type CryptoKey = webcrypto.CryptoKey
-type JsonWebKey = webcrypto.JsonWebKey
+// The board's tsconfig loads no DOM lib, so these are the only WebCrypto types in scope. A
+// namespace import reaches the nested `webcrypto` namespace; the named value import binds the
+// merged const's type (`webcrypto.Crypto`) and loses `CryptoKey` / `JsonWebKey`.
+type CryptoKey = NodeCrypto.webcrypto.CryptoKey
+type JsonWebKey = NodeCrypto.webcrypto.JsonWebKey
 
 /*
  * Peers are resolved, not configured.
