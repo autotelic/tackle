@@ -73,7 +73,6 @@ export const defaultNotifyOutcomes: ReadonlyArray<NotifyOutcome> = [
 ]
 
 /**
-<<<<<<< HEAD
  * The four reserved ports a workstream's stack will bind.
  *
  * Optional because every record written before the ledger has none, and reading one must not
@@ -87,7 +86,8 @@ export const PortBlock = Schema.Struct({
   proxy: Schema.Finite,
 })
 export type PortBlock = typeof PortBlock.Type
-=======
+
+/**
  * How the fleet dispatcher ranks this workstream against the others.
  *
  * `high` is for the parent workstream that carries the base branch: its passes unblock the
@@ -101,7 +101,6 @@ export type SchedulingPriority = typeof SchedulingPriority.Type
 export const schedulingPriorityOf = (record: {
   readonly schedulingPriority?: SchedulingPriority | undefined
 }): SchedulingPriority => record.schedulingPriority ?? "normal"
->>>>>>> factory/fleet
 
 export const Workstream = Schema.Struct({
   version: Schema.Literal(1),
