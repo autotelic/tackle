@@ -192,6 +192,8 @@ export const environmentsOf = (input: {
   readonly leases?: ReadonlyArray<RoomPortLease> | undefined
   readonly services?: ReadonlyArray<RoomServiceObservation> | undefined
   readonly vmPreviews?: ReadonlyArray<RoomVmPreview> | undefined
+  /** Room worktrees, so a bound workstream reports agentos even before it declares a service. */
+  readonly rooms?: ReadonlyArray<{ readonly worktree: string }> | undefined
   /**
    * How two names for the same directory are compared; a plain resolve by default.
    *
@@ -205,11 +207,14 @@ export const environmentsOf = (input: {
   const leases = input.leases ?? []
   const services = input.services ?? []
   const vmPreviews = input.vmPreviews ?? []
+  const rooms = input.rooms ?? []
   const pathKey = input.pathKey ?? resolve
   return input.workstreams.map((record) => ({
     workstream: record.id,
     machine,
-    runtime: { kind: "worktree" as const, path: record.path },
+    runtime: rooms.some((room) => pathKey(room.worktree) === pathKey(record.path))
+      ? { kind: "agentos" as const, path: record.path }
+      : { kind: "worktree" as const, path: record.path },
     ...placementOf({
       path: record.path,
       route: record.id,
