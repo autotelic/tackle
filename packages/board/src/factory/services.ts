@@ -16,7 +16,7 @@ import { openSync, closeSync } from "node:fs"
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { blockPorts, type PortBlock, type PortField } from "./ports.ts"
-import { factoryHome, readWorkstream } from "./store.ts"
+import { factoryHome, readWorkstream, reservePortBlock } from "./store.ts"
 
 export type ServiceField = PortField
 
@@ -248,10 +248,12 @@ const claimedPorts = async (input: {
 export const upHostServices = async (
   options: UpHostServicesOptions,
 ): Promise<EnvironmentRecord> => {
-  const workstream = await readWorkstream({ id: options.id, home: options.home })
+  let workstream = await readWorkstream({ id: options.id, home: options.home })
   if (workstream === undefined) throw new Error(`no workstream record for ${options.id}`)
+  // Old records predate the port ledger. Allocate once here, rather than making every chief
+  // discover the module export and edit the record by hand.
   if (workstream.ports === undefined)
-    throw new Error(`workstream ${options.id} has no reserved port block`)
+    workstream = await reservePortBlock({ record: workstream, home: options.home })
 
   const existing = await readEnvironment({ id: options.id, home: options.home })
   if (existing?.state === "up")
@@ -269,6 +271,7 @@ export const upHostServices = async (
   const log = logFile({ id: options.id, home: options.home })
   const startedAt = new Date().toISOString()
   const started: Array<ServiceStatus> = []
+  const exits = new Map<number, number | null>()
 
   const stopStarted = async (): Promise<void> => {
     for (const service of started) if (service.pid !== null) signal(service.pid, "SIGTERM")
@@ -294,7 +297,11 @@ export const upHostServices = async (
         },
       })
       closeSync(fd)
-      if (child.pid === undefined) throw new Error(`service ${declaration.field} did not start`)
+      if (child.pid === undefined)
+        throw new Error(`service ${declaration.field} did not start (spawn returned no pid)`)
+      const childPid = child.pid
+      exits.set(childPid, null)
+      child.on("exit", (code) => exits.set(childPid, code ?? -1))
       started.push({
         name: declaration.field,
         field: declaration.field,
@@ -324,7 +331,16 @@ export const upHostServices = async (
           }
       const index = started.indexOf(service)
       started[index] = { ...service, health }
-      if (!result.ok) throw new Error(`service ${service.name} did not become healthy`)
+      if (!result.ok) {
+        const text = await readFile(log, "utf8").catch(() => "")
+        const last = text.trim().split("\n").at(-1) ?? ""
+        const exited = exits.get(service.pid ?? -1) ?? null
+        throw new Error(
+          exited !== null
+            ? `service ${service.name} exited (${String(exited)}); log ${log}; last: ${last}`
+            : `service ${service.name} did not become healthy at ${url}; log ${log}; last: ${last}`,
+        )
+      }
     }
   } catch (error) {
     await stopStarted()
