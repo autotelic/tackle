@@ -132,8 +132,15 @@ volumes and a private network. It is the local form of an Amp Orb — start, exe
 status, stop, url — and the interface is E2B-shaped so a hosted provider can
 replace Docker without the factory learning its name.
 
-- `packages/board/src/factory/sandbox.ts` — `SandboxProvider` plus the Docker
-  provider. Names are deterministic (`tackle-<id>-app`, `-postgres`, `-redis`,
+- `packages/board/src/factory/provider.ts` — the seam: the five-method
+  `SandboxProvider` and the provider-neutral types, plus
+  `FACTORY_SANDBOX_PROVIDER` (`docker` | `apple` | `orb`). An unknown value is a
+  refusal, not a Docker fallback. `createSandboxProvider` is the one entry point
+  the factory calls. [ADR 0021](./adr/0021-the-sandbox-provider-is-a-seam-not-docker.md)
+  evaluates Apple containerization, Colima/Docker and a microVM/orb against the
+  same five methods and records which fields differ.
+- `packages/board/src/factory/sandbox.ts` — the Docker adapter behind that
+  interface. Names are deterministic (`tackle-<id>-app`, `-postgres`, `-redis`,
   `-net`), the database is `factory_<id>`, and the database/Redis URLs point at
   the sandbox's own containers by name. `stop` removes containers and the
   network but keeps volumes, so an archived sandbox keeps its data.
