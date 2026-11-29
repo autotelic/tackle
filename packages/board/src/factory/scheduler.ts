@@ -72,6 +72,10 @@ export const eligibleWorkstream = (workstream: SchedulerWorkstream): boolean => 
   if (workstream.running === true) return false
   if (workstream.phase === "done") return false
   if (workstream.pending.length === 0) return false
+  // A report is evidence, not a ticket. A workstream whose only pending mail is a report has
+  // nothing to build; dispatching it only produces the no-work desk. Keep the report visible in
+  // status and wait for an actual task.
+  if (workstream.pending.every((event) => event.kind === "report")) return false
   if (workstream.phase === "blocked") return workstream.pending.some(resumable)
   return true
 }

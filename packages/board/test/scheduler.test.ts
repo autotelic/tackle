@@ -21,7 +21,11 @@ const at = (seconds: number): string => new Date(seconds * 1000).toISOString()
 const stream = (input: {
   readonly id: string
   readonly priority: "normal" | "high"
-  readonly events: ReadonlyArray<{ readonly id: string; readonly seconds: number }>
+  readonly events: ReadonlyArray<{
+    readonly id: string
+    readonly seconds: number
+    readonly kind?: string
+  }>
   readonly phase?: string
   readonly running?: boolean
 }): SchedulerWorkstream => ({
@@ -32,7 +36,7 @@ const stream = (input: {
   pending: input.events.map((event) => ({
     id: event.id,
     at: at(event.seconds),
-    kind: "task",
+    kind: event.kind ?? "task",
     payload: { task: event.id },
   })),
 })
@@ -98,6 +102,21 @@ test("a running workstream does not keep an idle slot from a queued one", () => 
     slots: { held: 1, limit: 2 },
   })
   expect(choice?.workstream).toBe("queued")
+})
+
+test("a report-only workstream is not dispatched", () => {
+  const reported = stream({
+    id: "reported",
+    priority: "high",
+    events: [{ id: "report-1", seconds: 0, kind: "report" }],
+  })
+  const choice = choosePass({
+    workstreams: [reported],
+    now: 1200 * 1000,
+    lastStarted: {},
+    slots: { held: 0, limit: 2 },
+  })
+  expect(choice).toBeNull()
 })
 
 test("a long-waiting normal event outranks a steady high-priority feed", () => {
