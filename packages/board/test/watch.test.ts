@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url"
 import * as Result from "effect/Result"
 import { expect, test } from "vitest"
 import { answerDesk, listDesk, raiseDesk } from "../src/factory/desk.ts"
-import { readEvents } from "../src/factory/events.ts"
+import { readEvents, appendEvent } from "../src/factory/events.ts"
 import { readWorkstream, recordOf, writeWorkstream, type Workstream } from "../src/factory/store.ts"
 import {
   baseEvents,
@@ -557,6 +557,84 @@ test("Linear polling queues the project's open issues, never a closed one", () =
     "linear:issue:i6",
   ])
   expect(events[0]?.payload).toEqual({ identifier: "AUT-1", title: "Issue AUT-1" })
+})
+
+/**
+ * The pass boundary runs a project to Done: every open issue is work, even one the cursor already
+ * walked past. A pending task is the exception -- queueing the open set beside it would start a
+ * second pass on the same turn and split the effort, so the boundary waits for the task.
+ */
+const linearProjectRecord = (): Workstream => ({
+  ...base(),
+  linearProjectId: "proj-tackle",
+  cursors: { ...base().cursors, linear: "2026-11-21T07:00:00.000Z" },
+})
+
+const openIssue = (id: string, identifier: string, updatedAt: string) => ({
+  id,
+  identifier,
+  title: "Issue " + identifier,
+  updatedAt,
+  project: { id: "proj-tackle", name: "Tackle" },
+  state: { name: "Todo", type: "unstarted" },
+})
+
+test("the pass boundary queues every open project issue, past the cursor too", async () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-linear-boundary-"))
+  try {
+    const record = { ...linearProjectRecord(), phase: "build" as const }
+    await writeWorkstream({ record, home: root })
+    const runLinear = () =>
+      Result.succeed(
+        JSON.stringify([
+          openIssue("i1", "AUT-1", "2026-11-21T08:00:00.000Z"),
+          openIssue("i2", "AUT-2", "2026-11-21T06:00:00.000Z"),
+        ]),
+      )
+    const outcome = await watchOnce({
+      id: record.id,
+      home: root,
+      at: "2026-11-21T09:00:00.000Z",
+      runGh: githubChecks([]),
+      runLinear,
+    })
+    expect(outcome.appended.filter((id) => id.startsWith("linear:"))).toEqual([
+      "linear:issue:i1",
+      "linear:issue:i2",
+    ])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("a pending task keeps the pass boundary from queueing the open issues", async () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-linear-boundary-task-"))
+  try {
+    const record = { ...linearProjectRecord(), phase: "build" as const }
+    await writeWorkstream({ record, home: root })
+    await appendEvent({
+      id: record.id,
+      home: root,
+      event: {
+        id: "task-pending",
+        kind: "task",
+        at: "2026-11-21T07:30:00.000Z",
+        payload: { task: "work" },
+        status: "pending",
+      },
+    })
+    const outcome = await watchOnce({
+      id: record.id,
+      home: root,
+      at: "2026-11-21T09:00:00.000Z",
+      runGh: githubChecks([]),
+      runLinear: () =>
+        Result.succeed(JSON.stringify([openIssue("i1", "AUT-1", "2026-11-21T08:00:00.000Z")])),
+    })
+    expect(outcome.appended.filter((id) => id.startsWith("linear:"))).toEqual([])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })
 
 /**
