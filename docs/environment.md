@@ -1,51 +1,61 @@
 # Environment
 
-A tackle workstream is a *tab*: its own git worktree, its own port block, its own
+A tackle workstream is a _tab_: its own git worktree, its own port block, its own
 preview URL. Two workstreams can run at once without either one's `dev` server
 landing on the other's port or the other's link. This document is the contract
 between the factory that allocates those resources and the records it writes.
 
-The ledger is `port-ledger.json` at the repo root. It is the only source of
-truth for who owns which ports; nothing derives a port from a hash, an index, or
-the order a ticket happened to arrive.
+The ledger is the set of workstream records under the factory home
+(`packages/board/src/factory/store.ts`). It is the only source of truth for who
+owns which ports; nothing derives a port from a hash, an index, or the order a
+ticket happened to arrive.
 
 ## The port block
 
-A workstream claims a block of ten contiguous ports. The block is recorded in the
-workstream record before any process starts and released only when the
-workstream is torn down.
+A workstream claims a block of **four** contiguous ports — `ui`, `rest`, `db`,
+`proxy` (`packages/board/src/factory/ports.ts`). The block is recorded on the
+workstream record _before_ any process starts and released only when the record
+itself goes away.
 
-| Offset | Purpose             | Example (base 4100) |
-| ------ | ------------------- | ------------------- |
-| `+0`   | app / web server    | 4100                |
-| `+1`   | app HMR / websocket | 4101                |
-| `+2`   | API server          | 4102                |
-| `+3`   | API inspector       | 4103                |
-| `+4`   | worker              | 4104                |
-| `+5`   | storybook           | 4105                |
-| `+6`–`+9` | reserved         | 4106–4109          |
+| Field   | Purpose          | Example (slot 0) |
+| ------- | ---------------- | ---------------- |
+| `ui`    | app / web server | 21000            |
+| `rest`  | API server       | 21001            |
+| `db`    | per-tab database | 21002            |
+| `proxy` | preview proxy    | 21003            |
 
-The block is stored as a base, not as a list. Every consumer computes
-`base + offset` from the same table so the two-tab proof can assert on exact
-numbers. A record with base `4100` and a record with base `4200` never share a
-port, and the ledger refuses to hand out a base whose range overlaps an
-unexpired claim.
+Allocation is arithmetic on a slot, not a search: `PORT_BLOCK_BASE` is `21000`
+and `PORT_BLOCK_STRIDE` is `4`, so `blockForSlot(n)` is `21000 + n * 4` and
+fields read in `PORT_FIELDS` order. `allocatePortBlock` scans slots from zero
+and returns the first block that touches nothing already reserved; a workstream
+that goes away frees its block for the next one, so the ledger stays small.
 
-The block is claimed by the factory's `up` path, not by the app. An app that
-reads `PORT` is told which port to use; it never searches for a free one. That
-is what makes a preview URL stable across a restart.
+The block is stored as the four fields, not as a base plus offsets. Every
+consumer reads `record.ports` from the same record, so the two-tab proof can
+assert on exact numbers. A record with `ui: 21000` and a record with
+`ui: 21004` never share a port, and `claimPortBlock` refuses a hand-written
+record that reuses one (`PortCollision`).
+
+The block is claimed by `reservePortBlock`, which writes the record before the
+block is used. An app that reads `PORT` is told which port to use; it never
+searches for a free one. That is what makes a preview URL stable across a
+restart.
 
 ## The host-services boundary
 
 Shared services — Postgres, Redis, object storage, the test database — belong to
-the **host**, not to a workstream. A workstream gets a database name and a
-credential, not a server. The boundary in one sentence: *a workstream may stop
-and start its own app; it may not stop a service another workstream is using.*
+the **host**, not to a workstream. A workstream gets a database name, a schema
+name and a port, not a server. The boundary in one sentence: _a workstream may
+stop and start its own app; it may not stop a service another workstream is
+using._
 
 Consequences:
 
-- `factory down` stops the processes inside the workstream's block and releases
-  the claim. It does not touch a host service.
+- Names are namespaced, never shared: `databaseNameOf(id)` is
+  `factory_<slug>` and `schemaNameOf(id)` is `ws_<slug>`, both from
+  `packages/board/src/factory/services.ts`.
+- `downHostServices` stops the processes inside the workstream's block and
+  writes the environment record as `down`. It does not touch a host service.
 - Test setup creates or migrates a database; it never kills the shared server in
   `afterAll`. A suite that owns the server breaks every other tab.
 - Secrets come from the environment the process was started with. A tool does
@@ -53,50 +63,62 @@ Consequences:
 
 ## The tailnet URL flow
 
-A preview URL is a tailnet address that points at the workstream's `+0` port.
-The flow is one direction:
+A preview URL is an absolute URL on the tailnet's MagicDNS name that points at
+the workstream's `ui` port and carries a fresh dev token
+(`packages/board/src/factory/preview.ts`). The flow is one direction:
 
-1. `factory up` claims the port block and writes the workstream record with
-   `status: "running"`.
-2. The preview process (`packages/board/src/factory/preview`) reads the record,
-   serves the app on `base + 0`, and exposes it on the tailnet.
-3. The record is updated with the preview URL once the server answers. The URL
-   is derived from the tailnet host and the claimed port, so it changes when the
-   block changes and not otherwise.
-4. `factory down` marks the record `status: "stopped"` and keeps the URL in the
-   record for history; the URL no longer resolves.
+1. `factory up` claims the port block and writes the environment record with
+   `state: "up"` and the `ui` service's port.
+2. `createPreview` reads the workstream and its environment record, takes the
+   `ui` service's port, and resolves the host from `discoverTailnet()` (the
+   MagicDNS name, trailing dot trimmed) or from an injected `host` in tests.
+3. It mints a token from the app's own generator (`FACTORY_TOKEN_COMMAND`,
+   default `pnpm -s dev:token`) run in the worktree with `PORT` set, then writes
+   `http://<host>:<ui-port>/?token=<token>` into the preview record
+   (`<home>/environments/<id>.preview.json`). A refresh always mints a new
+   token: reusing a stale one is how a working URL turns into a 401.
+4. `factory down` marks the environment `state: "down"`; the preview record
+   keeps the URL for history but it no longer resolves.
 
 The URL is written to the record, never only to a terminal log. A second tab
 reads the record, not the first tab's output.
 
 ## The idle rule
 
-A running preview is not free. A workstream that has not been touched for the
-idle window is stopped: its processes are stopped and its `status` becomes
-`idle`. The port block stays claimed so the same tab comes back on the same
-ports and the same URL.
+A running preview is not free. A workstream whose preview has not been touched
+for its idle window is stopped. The port block stays claimed, so the same tab
+comes back on the same ports and the same URL.
 
-- Idle is measured from the record's `lastActiveAt`, not from process CPU.
-- Touching the tab (`factory up`, a request through the preview, a new commit
-  in the worktree) refreshes `lastActiveAt`.
-- `down` releases the claim; `idle` does not. That is the difference between
+- The window is `idleTtlSeconds`, default `DEFAULT_IDLE_TTL_SECONDS` (15
+  minutes), stored on the preview record.
+- Idle is measured from the record's `lastActivityAt`, not from process CPU.
+  `expiresAt` is derived as `lastActivityAt + idleTtlSeconds`; `touchPreview`
+  refreshes both, and touching one tab never moves another's clock.
+- A pinned preview never expires (`expiresAt: null`); only `setPreviewPinned`
+  with `pinned: false` restarts the TTL.
+- `sweepIdlePreviews` stops every unpinned preview that `isIdleExpired` and
+  routes the stop through `downHostServices`, so a sweep never leaves an
+  environment record claiming `up` after its pids are gone.
+- `down` releases the block; going idle does not. That is the difference between
   "put it away" and "throw it away".
-- The idle sweep is idempotent: running it twice leaves an idle workstream idle
-  and a running workstream running.
+- The sweep is idempotent: an already-stopped record has no live preview left to
+  stop, so running it twice changes nothing the second time.
 
 ## Two tabs, side by side
 
-The proof is
-`packages/board/src/factory/environment.test.ts`. It builds two workstream
-records with independent port blocks and preview URLs and asserts that no port,
-no preview URL, and no database name is shared. If that test passes, the
-allocation is real and the docs above describe what the code does.
+The proof is `packages/board/test/factory-environment.test.ts`. It claims two
+blocks through the real ledger, writes the two environment records a live `up`
+would write, and derives each preview from its own record. It asserts that no
+port, no preview URL, no database and no schema is shared, and that touching one
+tab ages only that tab.
 
-| Workstream | Base | App  | API  | Preview URL                    |
-| ---------- | ---- | ---- | ---- | ------------------------------ |
-| `ws-alpha` | 4100 | 4100 | 4102 | `https://alpha.tailnet:4100`    |
-| `ws-beta`  | 4200 | 4200 | 4202 | `https://beta.tailnet:4200`     |
+| Workstream | ui    | rest  | db    | proxy | Preview URL                                           |
+| ---------- | ----- | ----- | ----- | ----- | ----------------------------------------------------- |
+| `ws-alpha` | 21000 | 21001 | 21002 | 21003 | `http://macbook-pro.tailbd1623.ts.net:21000/?token=…` |
+| `ws-beta`  | 21004 | 21005 | 21006 | 21007 | `http://macbook-pro.tailbd1623.ts.net:21004/?token=…` |
 
-The fixture is data, not a live server: it exercises the ledger's claim and
-release and the record's URL derivation, which is where the tabs actually
+The numbers are illustrative of the first two slots; the test asserts on the
+blocks the ledger actually hands out rather than hard-coding them. The fixture
+is data, not a live server: it exercises the ledger's claim/release, the
+record's URL derivation, and the idle clock, which is where the tabs actually
 collide.
