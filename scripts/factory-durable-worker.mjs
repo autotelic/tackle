@@ -36,6 +36,19 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 
+// The repository engines require Node >=24.18. The AgentOS guest currently embeds Node 22;
+// a pass that runs there must fail before it imports Pi or spends a model call, rather than
+// reporting a durable run on a runtime the repository does not support.
+const [nodeMajor, nodeMinor] = process.versions.node.split(".").map(Number)
+if ((nodeMajor ?? 0) < 24 || ((nodeMajor ?? 0) === 24 && (nodeMinor ?? 0) < 18)) {
+  console.error(
+    "factory-durable-worker: node " +
+      process.versions.node +
+      " is below the repository engine >=24.18; refusing to run",
+  )
+  process.exit(1)
+}
+
 const agentModules =
   process.env.PI_AGENT_MODULES ??
   join(homedir(), ".pi", "agent", "npm", "node_modules", "@earendil-works")
