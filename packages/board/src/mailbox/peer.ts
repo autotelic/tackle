@@ -258,7 +258,10 @@ export const sessionIdentity = async (input: {
       // A malformed identity is re-minted below; it is a local key, not a peer's claim.
     }
   }
-  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])
+  const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as {
+    readonly publicKey: CryptoKey
+    readonly privateKey: CryptoKey
+  }
   const raw = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey))
   const did = didKeyFromEd25519(raw)
   const privateKeyJwk = await crypto.subtle.exportKey("jwk", pair.privateKey)
