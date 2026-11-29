@@ -1,0 +1,16 @@
+{
+  "layers": [
+    {
+      "id": "atoms",
+      "paths": ["src/components/ui/**"],
+      "role": "widget",
+      "requires": [],
+      "composes": []
+    }
+  ],
+  "registry": {
+    "source": "shadcn",
+    "vendored": ["button"]
+  },
+  "hoist": 3
+}
