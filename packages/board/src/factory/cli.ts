@@ -284,7 +284,9 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       options: { json: { type: "boolean", default: false } },
       allowPositionals: false,
     })
-    const result = await readUsage({ url: process.env.FACTORY_USAGE_URL })
+    const result = await readUsage(
+      process.env.FACTORY_USAGE_URL === undefined ? {} : { url: process.env.FACTORY_USAGE_URL },
+    )
     if (parsed.values.json) {
       console.log(usageJson(result))
     } else {

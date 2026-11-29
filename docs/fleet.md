@@ -9,11 +9,11 @@ limit gate in `packages/board/src/factory/limit.ts` enforces it.
 The judging engine runs against a Go plan, not against per-token credit. Three
 windows bound it, each resets on its own clock:
 
-| window   | length   | resets      | notes                                      |
-| -------- | -------- | ----------- | ------------------------------------------ |
-| short    | 5 hours  | rolling     | the working bound; a burst can exhaust it  |
-| weekly   | 7 days   | rolling     | survives the short window resetting        |
-| monthly  | ~30 days | calendar    | the billing period                         |
+| window  | length   | resets   | notes                                     |
+| ------- | -------- | -------- | ----------------------------------------- |
+| short   | 5 hours  | rolling  | the working bound; a burst can exhaust it |
+| weekly  | 7 days   | rolling  | survives the short window resetting       |
+| monthly | ~30 days | calendar | the billing period                        |
 
 A request that would cross a window returns HTTP 429 with a `Retry-After` (or an
 equivalent `resets_at` field). The kernel persists that instant as
@@ -49,7 +49,7 @@ pass**: a one-ticket, one-event pass runs whenever the queue hands it over, peak
 or not, because deferring it costs more in latency than the multiplier saves.
 
 The recommendation is advisory — the scheduler does not reorder the queue on it.
-A bulk pass may be *deferred* (left pending with a reason), a bounded pass may
+A bulk pass may be _deferred_ (left pending with a reason), a bounded pass may
 not.
 
 ## The view
@@ -69,6 +69,6 @@ Columns:
   is being throttled is visible even when its event is not at the head of the
   queue.
 
-`--json` emits `{ active, queued, meters, lastRateLimit }`. `lastRateLimit` is
-keyed by workstream; a workstream that has never been throttled is absent, not
-zero.
+`--json` emits `{ active, slots, queued, meters, metersError, lastRateLimit }`.
+`lastRateLimit` is keyed by workstream; a workstream that has never been throttled
+is absent, not zero.

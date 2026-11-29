@@ -82,8 +82,8 @@ export const readApiKey = (options: ReadKeyOptions = {}): string | null => {
 
 export interface FetchUsageOptions {
   readonly apiKey: string
-  readonly fetchImpl?: typeof fetch
-  readonly url?: string
+  readonly fetchImpl?: typeof fetch | undefined
+  readonly url?: string | undefined
 }
 
 export const fetchUsage = async (options: FetchUsageOptions): Promise<UsageResult> => {
@@ -114,8 +114,8 @@ export const fetchUsage = async (options: FetchUsageOptions): Promise<UsageResul
 }
 
 export interface ReadUsageOptions extends ReadKeyOptions {
-  readonly fetchImpl?: typeof fetch
-  readonly url?: string
+  readonly fetchImpl?: typeof fetch | undefined
+  readonly url?: string | undefined
 }
 
 /** The whole read: resolve the key, call the endpoint, decode the windows. */
@@ -127,7 +127,11 @@ export const readUsage = async (options: ReadUsageOptions = {}): Promise<UsageRe
       error: "no OpenCode Go key (OPENCODE_API_KEY or pi auth)",
     }
   }
-  return fetchUsage({ apiKey, fetchImpl: options.fetchImpl, url: options.url })
+  return fetchUsage({
+    apiKey,
+    ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+    ...(options.url === undefined ? {} : { url: options.url }),
+  })
 }
 
 const renderPercent = (meter: Meter | null): string =>

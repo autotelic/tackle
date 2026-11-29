@@ -2,9 +2,8 @@ import { join } from "node:path"
 import { readdir, readFile } from "node:fs/promises"
 import { readEvents } from "./events.ts"
 import { receiptsDir } from "./kernel.ts"
-import { fleetUsage, type FleetUsage } from "./limit.ts"
+import { fleetUsage, type FleetUsage, type RateLimit } from "./limit.ts"
 import { factoryHome, listWorkstreams } from "./store.ts"
-import type { RateLimit } from "./limit.ts"
 import { readUsage, type Usage } from "./usage.ts"
 
 /**
@@ -147,9 +146,9 @@ export const fleetView = async (options: FleetViewOptions = {}): Promise<FleetVi
     const limit = await lastRateLimitOf({ id: record.id, home })
     if (limit !== null) lastRateLimit[record.id] = limit
   }
-  const usage = await (options.readUsageImpl ?? readUsage)({
-    url: process.env.FACTORY_USAGE_URL,
-  }).catch(() => ({
+  const usage = await (options.readUsageImpl ?? readUsage)(
+    process.env.FACTORY_USAGE_URL === undefined ? {} : { url: process.env.FACTORY_USAGE_URL },
+  ).catch(() => ({
     usage: { rolling: null, weekly: null, monthly: null } as Usage,
     error: "usage read failed",
   }))
@@ -166,18 +165,20 @@ export const fleetView = async (options: FleetViewOptions = {}): Promise<FleetVi
 const meterLine = (label: string, meter: Usage["rolling"]): string => {
   if (meter === null) return "  " + label.padEnd(8) + " unavailable"
   const reset = meter.resetsAt === "" ? "" : "  resets " + meter.resetsAt
-  return "  " + label.padEnd(8) + " " + String(meter.percent).padStart(3) + "%  " + meter.status + reset
+  return (
+    "  " + label.padEnd(8) + " " + String(meter.percent).padStart(3) + "%  " + meter.status + reset
+  )
 }
 
 /** The human table. Empty sections say so rather than printing a bare heading. */
 export const renderFleet = (view: FleetView): string => {
   const lines: Array<string> = []
-  lines.push(
-    "active " + String(view.active.length) + " of " + String(view.slots.limit) + " slots",
-  )
+  lines.push("active " + String(view.active.length) + " of " + String(view.slots.limit) + " slots")
   if (view.active.length === 0) lines.push("  none")
   for (const pass of view.active)
-    lines.push("  " + pass.workstream.padEnd(26) + " pass " + String(pass.pass) + " since " + pass.since)
+    lines.push(
+      "  " + pass.workstream.padEnd(26) + " pass " + String(pass.pass) + " since " + pass.since,
+    )
   lines.push("queued")
   if (view.queued.length === 0) lines.push("  none")
   for (const row of view.queued)

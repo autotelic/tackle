@@ -61,7 +61,7 @@ test("fetchUsage sends the key as a bearer header and never echoes it", async ()
 
 test("a failed request reports an error rather than a zero meter", async () => {
   const fakeFetch = (async () => new Response("nope", { status: 401 })) as unknown as typeof fetch
-  const result = await readUsage({ apiKey: "k", fetchImpl: fakeFetch, url: "https://x.test/u" })
+  const result = await fetchUsage({ apiKey: "k", fetchImpl: fakeFetch, url: "https://x.test/u" })
   expect(result.error).toContain("401")
   expect(result.usage.rolling).toBeNull()
   expect(renderUsage(result)).toContain("unavailable")
