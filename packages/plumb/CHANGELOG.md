@@ -1,5 +1,11 @@
 # @autotelic/plumb
 
+## 0.9.0
+
+### Minor Changes
+
+- Add plumb/import-boundary: restrict imports and re-exports of declared modules or bindings to allowed paths. Inert when no module or binding is declared; allowed entries match exact files or directory prefixes.
+
 ## 0.8.0
 
 ### Minor Changes
