@@ -3,7 +3,7 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { spawn } from "node:child_process"
 import { closeSync, openSync } from "node:fs"
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { factoryHome, listWorkstreams, schedulingPriorityOf, workstreamDir } from "./store.ts"
 import { readEvents, type Event } from "./events.ts"
@@ -168,8 +168,13 @@ export const runDaemon = async (input: {
       if (lockPid > 0) {
         const running = await runningPass({ id: record.id, home: input.home })
         // The daemon is long-lived and is never a pass. A lock naming its own pid with no
-        // running receipt is an interrupted pass, not a live holder.
-        const orphaned = lockPid === process.pid && running === undefined
+        // running receipt is an interrupted pass — but only after a startup grace period.
+        // The receipt is written after the worker/lock setup; clearing during that window
+        // allowed two passes on one worktree.
+        const lockAge = await stat(lock)
+          .then((info) => Date.now() - info.mtimeMs)
+          .catch(() => 0)
+        const orphaned = lockPid === process.pid && running === undefined && lockAge > 120_000
         if (!alive(lockPid) || orphaned) {
           await rm(lock, { force: true })
           console.log(
