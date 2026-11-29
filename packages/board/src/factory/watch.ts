@@ -528,6 +528,51 @@ const issueEvent = (issue: typeof LinearIssue.Type): WatchEvent => ({
  * work until it is Done, so `allOpen` drops the cursor and queues the project's whole open set.
  * The event ids are deterministic, so a re-poll cannot duplicate one.
  */
+/**
+ * Queue the project's open set without starting a pass.
+ *
+ * `watchOnce` does the same read while it is already awake, but it is one call per workstream
+ * loop and that loop can be asleep, inside a pass, or behind a slow source. The daemon calls this
+ * independently so "there is work but no event" cannot wait for a pass to notice it.
+ *
+ * @param input - the workstream, timestamp, and optional Linear reader.
+ * @returns the ids appended by this read.
+ */
+export const queueOpenSet = async (input: {
+  readonly id: string
+  readonly at: string
+  readonly home?: string | undefined
+  readonly runLinear?: ((args: ReadonlyArray<string>) => Result.Result<string, string>) | undefined
+}): Promise<ReadonlyArray<string>> => {
+  const record = await readWorkstream({ id: input.id, home: input.home })
+  if (record === undefined || record.linearProjectId === undefined) return []
+  const open = openProjectIssues({ record, runLinear: input.runLinear })
+  if (open === undefined) return []
+  const pending = (await readEvents({ id: input.id, home: input.home })).some(
+    (event) => event.status === "pending" && event.kind === "task",
+  )
+  if (pending) return []
+  const appended: Array<string> = []
+  for (const issue of open
+    .filter((item) => !linearIssueHeld(item))
+    .sort(
+      (left, right) =>
+        linearPriorityRank(left) - linearPriorityRank(right) ||
+        Date.parse(left.updatedAt) - Date.parse(right.updatedAt),
+    )) {
+    const event = { ...issueEvent(issue), status: "pending" as const }
+    if (
+      await appendEvent({
+        id: input.id,
+        event,
+        ...(input.home === undefined ? {} : { home: input.home }),
+      })
+    )
+      appended.push(event.id)
+  }
+  return appended
+}
+
 export const linearEvents = (input: {
   readonly record: Workstream
   readonly allOpen?: boolean | undefined

@@ -7,7 +7,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { factoryHome, listWorkstreams } from "./store.ts"
 import { alive } from "@autotelic/room/run"
-import { watchOnce } from "./watch.ts"
+import { queueOpenSet, watchOnce } from "./watch.ts"
 
 /** A daemon start that cannot proceed. */
 class DaemonError extends Data.TaggedError("DaemonError")<{ readonly detail: string }> {}
@@ -140,6 +140,33 @@ export const runDaemon = async (input: {
     )
     return
   }
+
+  // The open-set driver runs independently of the per-workstream pass loops. A loop that is
+  // inside a pass, asleep, or waiting on a source must not be the only thing that can notice
+  // there is open work: that was the empty-queue deadlock (pass 140, pending 0, AUT-412 open).
+  const driving = new Set<string>()
+  const drive = async (): Promise<void> => {
+    for (const record of await listWorkstreams({ home: input.home })) {
+      if (driving.has(record.id)) continue
+      driving.add(record.id)
+      void queueOpenSet({ id: record.id, at: new Date().toISOString(), home: input.home })
+        .then((appended) => {
+          if (appended.length > 0)
+            console.log("factory daemon: " + record.id + " open-set queued " + appended.length)
+        })
+        .catch((cause: unknown) => {
+          console.error("factory daemon: " + record.id + " open-set " + String(cause))
+        })
+        .finally(() => driving.delete(record.id))
+    }
+  }
+  const driveTimer = setInterval(
+    () => {
+      void drive()
+    },
+    Math.min(input.intervalMs, 15_000),
+  )
+  driveTimer.unref()
 
   // One loop per workstream: a 30-minute pass in one repo must not stop another
   // repo from polling, appending events, or starting its own pass.
