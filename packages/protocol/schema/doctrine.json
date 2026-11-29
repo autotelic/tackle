@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://autotelic.dev/tackle/protocol/doctrine.json",
+  "title": "Doctrine",
+  "description": "A repo's UI layer policy: which paths are which kind of layer, what each may depend on, where atoms are vendored from, and when a repeated part is hoisted.",
+  "type": "object",
+  "required": ["layers", "registry", "hoist"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "layers": { "type": "array", "items": { "$ref": "#/$defs/layer" } },
+    "registry": { "$ref": "#/$defs/registry" },
+    "hoist": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The use count at which a repeated part is hoisted into the shared layer."
+    }
+  },
+  "$defs": {
+    "role": {
+      "enum": [
+        "atom",
+        "structural",
+        "composed",
+        "route-part",
+        "route",
+        "hook",
+        "context",
+        "provider",
+        "barrel"
+      ]
+    },
+    "layer": {
+      "type": "object",
+      "required": ["id", "paths", "role", "requires", "composes"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "paths": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+        "role": { "$ref": "#/$defs/role" },
+        "htmlAllowed": { "type": "boolean" },
+        "stateAllowed": { "type": "boolean" },
+        "requires": { "type": "array", "items": { "type": "string" } },
+        "composes": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "registry": {
+      "type": "object",
+      "required": ["source", "vendored"],
+      "additionalProperties": false,
+      "properties": {
+        "source": { "type": "string", "minLength": 1 },
+        "vendored": { "type": "array", "items": { "type": "string" } },
+        "inventory": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

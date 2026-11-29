@@ -15,6 +15,7 @@ import { decodeBaseline } from "./baseline.ts"
 import { decodeCatalog, decodeManifest } from "./catalog.ts"
 import { decodeCutlistConfig, decodeHarnessConfig } from "./config.ts"
 import { decodeMenu, decodeOnboarding } from "./doc.ts"
+import { decodeDoctrine } from "./doctrine.ts"
 import { decodeIntent } from "./intent.ts"
 import { decodePatternView } from "./patterns.ts"
 import { decodeRecipeView } from "./recipes.ts"
@@ -58,4 +59,5 @@ export const DECODERS: Readonly<Record<LexiconName, (value: unknown) => unknown>
   onboarding: (value) => decodeOnboarding(value),
   "cutlist.config": (value) => decodeCutlistConfig(value),
   "jig.config": (value) => decodeHarnessConfig(value),
+  doctrine: (value) => decodeDoctrine(value),
 }

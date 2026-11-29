@@ -38,6 +38,7 @@ export const LEXICON_NAMES = [
   "onboarding",
   "cutlist.config",
   "jig.config",
+  "doctrine",
 ] as const
 
 /** The name of a record's contract. */
@@ -175,6 +176,15 @@ const lexicons: Readonly<Record<LexiconName, Lexicon>> = {
     schema: "schema/jig.config.json",
     fixture: "fixtures/jig.config",
     summary: "Which engines are active, and how a run is gated.",
+  },
+  doctrine: {
+    name: "doctrine",
+    version: 1,
+    kind: "authored",
+    owner: "@autotelic/cutlist",
+    schema: "schema/doctrine.json",
+    fixture: "fixtures/doctrine",
+    summary: "A repo's UI layer policy: roles, dependencies, vendored atoms, and when to hoist.",
   },
 }
 

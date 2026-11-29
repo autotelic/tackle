@@ -68,6 +68,7 @@ cannot disagree about what a receipt or a fence means.
 | `onboarding`     | `@autotelic/jig-cli` | authored | 1   | `schema/onboarding.json`     | `fixtures/onboarding/`     |
 | `cutlist.config` | `@autotelic/cutlist` | authored | 1   | `schema/cutlist.config.json` | `fixtures/cutlist.config/` |
 | `jig.config`     | `@autotelic/jig-cli` | authored | 1   | `schema/jig.config.json`     | `fixtures/jig.config/`     |
+| `doctrine`       | `@autotelic/cutlist` | authored | 1   | `schema/doctrine.json`       | `fixtures/doctrine/`       |
 
 Authored records name their lexicon by `$schema` (`$schema/*.json` is exported for
 autocomplete), or by their path when the format is one file per key: an `intent/<key>.json`
@@ -86,6 +87,10 @@ that says what a part is for live, beside the generated catalog rather than insi
 relations around it, then the import and minimal shape for a composition or load-bearing
 part. `jig menu` reads both without importing cutlist; they are records for the same reason
 the menu is.
+
+`doctrine` is the authored UI policy: which paths are which role, what each layer may require
+and compose, where atoms were vendored from, and the use count at which a repeated part is
+hoisted. It is additive and optional; a tool that does not read it behaves exactly as before.
 
 `onboarding` is a **declared** lexicon: its schema and fixtures exist and are checked, but no
 engine serializes it yet (`jig` writes a cookbook, not this record). When `jig` adopts it, the
