@@ -57,10 +57,8 @@ import {
 import { runDaemon, startDaemon, stopDaemon } from "./daemon.ts"
 import { runReady } from "./ready.ts"
 import { readTelemetry } from "./telemetry.ts"
-<<<<<<< HEAD
 import { readUsage, renderUsage, usageJson } from "./usage.ts"
 import { fleetJson, fleetView, renderFleet } from "./fleet.ts"
-=======
 import {
   downHostServices,
   environmentDir,
@@ -76,7 +74,6 @@ import {
   sweepIdlePreviews,
   touchPreview,
 } from "./preview.ts"
->>>>>>> factory/environment
 import { watchOnce } from "./watch.ts"
 
 const usage = [
