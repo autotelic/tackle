@@ -209,7 +209,11 @@ const boardNoticeAcked = async (input: {
 export const BOARD_ACK_TIMEOUT_MS = 5_000
 
 const boardAckTimeoutMs = (): number => {
-  const configured = Number(process.env.FACTORY_BOARD_ACK_TIMEOUT_MS ?? "")
+  const raw = process.env.FACTORY_BOARD_ACK_TIMEOUT_MS?.trim()
+  // An unset variable is not zero: Number("") === 0, and a zero window would fall back every
+  // time while looking like a configured choice. Empty means the default.
+  if (raw === undefined || raw === "") return BOARD_ACK_TIMEOUT_MS
+  const configured = Number(raw)
   return Number.isFinite(configured) && configured >= 0 ? configured : BOARD_ACK_TIMEOUT_MS
 }
 
