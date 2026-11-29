@@ -122,3 +122,29 @@ blocks the ledger actually hands out rather than hard-coding them. The fixture
 is data, not a live server: it exercises the ledger's claim/release, the
 record's URL derivation, and the idle clock, which is where the tabs actually
 collide.
+
+## The sandbox provider and the port broker
+
+The host-services path above pairs an AgentOS room with services and a database
+on the host. The next slice moves the product into a sibling runtime: the
+factory keeps the agent, and a **sandbox** owns the app, Postgres, Redis,
+volumes and a private network. It is the local form of an Amp Orb — start, exec,
+status, stop, url — and the interface is E2B-shaped so a hosted provider can
+replace Docker without the factory learning its name.
+
+- `packages/board/src/factory/sandbox.ts` — `SandboxProvider` plus the Docker
+  provider. Names are deterministic (`tackle-<id>-app`, `-postgres`, `-redis`,
+  `-net`), the database is `factory_<id>`, and the database/Redis URLs point at
+  the sandbox's own containers by name. `stop` removes containers and the
+  network but keeps volumes, so an archived sandbox keeps its data.
+- `packages/board/src/factory/port-broker.ts` — one allocator for every exposed
+  product port. It asks the OS for a free port on the tailnet address, refuses
+  host port 3000, and persists `{factory, sandbox, hostPort, guestPort, url,
+  leasedAt}` under `<home>/sandboxes/ports.json`. Leases are serialized so two
+  factories starting together cannot probe the same port; `release` is scoped to
+  one factory, so stopping A never touches B.
+
+The broker is the only place a host port is chosen. A later slice composes the
+full Shakti stack through it and points the board preview at the lease; the
+provider and broker landed first because a compose file that picks its own ports
+would reintroduce exactly the collision the ledger exists to prevent.
