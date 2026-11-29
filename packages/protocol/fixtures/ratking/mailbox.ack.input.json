@@ -1,0 +1,7 @@
+{
+  "$type": "sh.mschf.ratking.mailbox.ack",
+  "recipientDid": "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
+  "leaseId": "3jzfcijpj2z2b",
+  "generation": 1,
+  "seqs": [1]
+}

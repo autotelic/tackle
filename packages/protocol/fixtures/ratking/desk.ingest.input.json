@@ -1,0 +1,8 @@
+{
+  "$type": "sh.mschf.ratking.desk.ingest",
+  "desk": "did:plc:cccccccccccccccccccccccc",
+  "item": {
+    "uri": "gh:Shakti/forestbuilder#issuecomment-1864",
+    "cid": "bafyreib2rxk3rybk3aobmv5cjuql3bm2twh4jo5uj6z5u2vzw6yv5q6b4a"
+  }
+}
