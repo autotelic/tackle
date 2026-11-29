@@ -212,10 +212,10 @@ test("a passed check at the current checkpoint is consumed without a pass", asyn
   }
 })
 
-test("a failed check at the current head queues a CI-fix task and starts a pass", async () => {
+test("a failed check at the current head queues a CI-fix task in landing", async () => {
   const root = mkdtempSync(join(tmpdir(), "factory-check-advisory-"))
   try {
-    const record = { ...base(), phase: "build" as const }
+    const record = { ...base(), phase: "land" as const }
     await writeWorkstream({ record, home: root })
     const outcome = await watchOnce({
       id: record.id,
@@ -236,6 +236,42 @@ test("a failed check at the current head queues a CI-fix task and starts a pass"
     expect(
       events.some((event) => event.kind === "check-failed" && event.status === "pending"),
     ).toBe(true)
+    expect(events.find((event) => event.kind === "check")?.status).toBe("consumed")
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("a build pass ignores CI checks and retires a stale check-failed task", async () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-check-build-ignore-"))
+  try {
+    const record = { ...base(), phase: "build" as const }
+    await writeWorkstream({ record, home: root })
+    const outcome = await watchOnce({
+      id: record.id,
+      home: root,
+      at: "2026-11-24T00:00:00.000Z",
+      events: [
+        {
+          id: "check-1",
+          kind: "check",
+          at: "2026-11-24T00:00:00.000Z",
+          payload: { state: "failed", headRefOid: record.head },
+        },
+        {
+          id: "check-failed-stale",
+          kind: "check-failed",
+          at: "2026-11-24T00:00:00.000Z",
+          payload: { task: "fix CI" },
+        },
+      ],
+      runGh: githubChecks([]),
+    })
+    expect(outcome.passes).toHaveLength(0)
+    const events = await readEvents({ id: record.id, home: root })
+    expect(
+      events.some((event) => event.kind === "check-failed" && event.status === "pending"),
+    ).toBe(false)
     expect(events.find((event) => event.kind === "check")?.status).toBe("consumed")
   } finally {
     rmSync(root, { recursive: true, force: true })
