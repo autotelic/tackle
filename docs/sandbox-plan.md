@@ -1,4 +1,4 @@
-# Local Orbs: factories with private product sandboxes
+# Local factory sandboxes: factories with private product sandboxes
 
 ## The experience
 
