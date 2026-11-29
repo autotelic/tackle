@@ -15,6 +15,7 @@
 import { spawnSync } from "node:child_process"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
+import { normalizeContractText } from "./commit.ts"
 import type { Event } from "./events.ts"
 import { factoryHome, type Workstream } from "./store.ts"
 
@@ -62,7 +63,13 @@ export const seedContinuity = async (input: {
     input.events.length === 0
       ? ["- none queued"]
       : input.events.map(
-          (event) => "- " + event.kind + " " + event.id + ": " + JSON.stringify(event.payload),
+          (event) =>
+            "- " +
+            event.kind +
+            " " +
+            event.id +
+            ": " +
+            normalizeContractText(JSON.stringify(event.payload)),
         )
   const marker = "## What I learned\n"
   const learnedAt = existing === undefined ? -1 : existing.indexOf(marker)
