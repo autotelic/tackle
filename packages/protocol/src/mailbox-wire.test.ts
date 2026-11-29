@@ -52,7 +52,7 @@ describe("the Rat King wire corpus", () => {
     for (const name of records) {
       const value = fixture(name) as { readonly $type?: unknown; readonly version?: unknown }
       expect(typeof value.$type, `${name} has no $type`).toBe("string")
-      const nsid = String(value.$type).split("#")[0]
+      const [nsid = ""] = String(value.$type).split("#")
       expect(NSID.test(nsid), `${name}: ${nsid}`).toBe(true)
       // The only permitted `version` is the encrypted envelope's suite version, one level down.
       expect(value.version, `${name} carries a record version integer`).toBeUndefined()

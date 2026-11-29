@@ -250,8 +250,9 @@ const fence = (input: {
 
 export interface SendInput {
   readonly envelope: unknown
-  readonly leaseId?: string
-  readonly generation?: number
+  // Explicit `| undefined` keeps a decoded SendRequest assignable under exactOptionalPropertyTypes.
+  readonly leaseId?: string | undefined
+  readonly generation?: number | undefined
   readonly woke?: boolean
   readonly resolvedFrom?: string
 }
