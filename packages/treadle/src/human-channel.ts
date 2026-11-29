@@ -1,5 +1,6 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { stateDir } from './state-dir.ts'
 import {
   createTelePiHumanChannel,
   loadTelePiConfig,
@@ -28,8 +29,8 @@ export async function createHumanChannel(
     const config = await loadTelePiConfig()
     const channel = createTelePiHumanChannel({
       config,
-      questionsDir: join(homedir(), '.treadle', 'questions'),
-      answersDir: join(homedir(), '.treadle', 'answers'),
+      questionsDir: join(stateDir(), 'questions'),
+      answersDir: join(stateDir(), 'answers'),
       ...(context ? { context } : {}),
       ...(extras?.liveIds ? { liveIds: extras.liveIds } : {}),
     })

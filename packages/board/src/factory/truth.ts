@@ -55,10 +55,12 @@ export interface LastReceipt {
    * The receipt's own status, as written. `running` here beside a null `WorkstreamTruth.running`
    * is a writer that died mid-pass, not a pass in flight; the text says `interrupted`.
    */
-  readonly status: "running" | "done" | "failed"
+  readonly status: "running" | "done" | "failed" | "rate-limited"
   readonly at: string
   /** The pass's captured checkpoint, or null when it ended before capturing one. */
   readonly checkpoint: string | null
+  /** The pass's own wall time, when its final receipt recorded one. */
+  readonly durationMs?: number
 }
 
 export interface WorkstreamTruth {
@@ -138,6 +140,7 @@ export const truthOf = (input: {
             status: pass.status,
             at: pass.at,
             checkpoint: pass.checkpoint ?? null,
+            ...(pass.durationMs === undefined ? {} : { durationMs: pass.durationMs }),
           },
   }
 }

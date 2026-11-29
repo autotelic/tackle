@@ -40,6 +40,34 @@ const record = {
   updatedAt: "2026-11-23T00:00:00.000Z",
 }
 
+test("fleet --json reads the slots, the queue and the meters without scheduling", () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-fleet-"))
+  try {
+    const home = join(root, "home")
+    mkdirSync(join(home, "workstreams"), { recursive: true })
+    const env: NodeJS.ProcessEnv = { ...process.env, FACTORY_HOME: home }
+    // No usage endpoint in a test: the view must render "unknown", not reach the network.
+    delete env.FACTORY_USAGE_URL
+    const out = execFileSync(
+      process.execPath,
+      ["--conditions=development", cli, "fleet", "--json"],
+      {
+        encoding: "utf8",
+        env,
+      },
+    )
+    const view = JSON.parse(out) as Record<string, unknown>
+    // The shape is stable even on an empty home: empty lists, a slot ceiling, no 429s.
+    expect(view.active).toEqual([])
+    expect(view.queued).toEqual([])
+    expect(view.lastRateLimit).toEqual({})
+    expect((view.slots as { limit: number }).limit).toBeGreaterThan(0)
+    expect(view.meters).toBeTruthy()
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test("adopt-commits queues a provenance-bearing task event", () => {
   const root = mkdtempSync(join(tmpdir(), "factory-adopt-"))
   try {
@@ -116,6 +144,43 @@ test("the phase gate accepts the gate card's resume answer", () => {
   }
 })
 
+test("queue takes a chat bullet list in one action and re-runs clean", () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-queue-"))
+  try {
+    const home = join(root, "home")
+    mkdirSync(join(home, "workstreams"), { recursive: true })
+    const run = () =>
+      execFileSync(
+        process.execPath,
+        [
+          "--conditions=development",
+          cli,
+          "queue",
+          "--id",
+          record.id,
+          // A chat list usually starts with "- "; effect/cli reads a leading dash as an
+          // option unless the value is attached with `=`.
+          "--text=- halve the slow query\n- fix the retry backoff\n",
+        ],
+        { encoding: "utf8", env: { ...process.env, FACTORY_HOME: home } },
+      )
+    expect(run()).toContain("queued 2 of 2 item(s)")
+    expect(run()).toContain("already queued")
+    const events = readFileSync(join(home, "workstreams", record.id + ".events.jsonl"), "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line))
+    expect(events.map((event: { id: string }) => event.id)).toEqual([
+      "chat:halve-the-slow-query",
+      "chat:fix-the-retry-backoff",
+    ])
+    expect(events[0].kind).toBe("task")
+    expect(events[0].provenance.source).toBe("chat")
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test("retire turns a workstream off without deleting its record", () => {
   const root = mkdtempSync(join(tmpdir(), "factory-retire-"))
   try {
@@ -133,6 +198,81 @@ test("retire turns a workstream off without deleting its record", () => {
     const after = JSON.parse(readFileSync(file, "utf8"))
     expect(after.phase).toBe("done")
     expect(after.id).toBe(record.id)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("attention sends one factory-side status with --once", () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-attention-"))
+  try {
+    const home = join(root, "home")
+    mkdirSync(join(home, "workstreams"), { recursive: true })
+    const file = join(home, "workstreams", record.id + ".json")
+    writeFileSync(
+      file,
+      JSON.stringify(
+        { ...record, notify: { session: "chief", outcomes: ["done", "blocked"] } },
+        null,
+        2,
+      ) + "\n",
+    )
+    const log = join(root, "intercom.log")
+    const intercom = join(root, "intercom.mjs")
+    writeFileSync(
+      intercom,
+      [
+        'import { appendFileSync } from "node:fs"',
+        "appendFileSync(" + JSON.stringify(log) + ', process.argv.slice(2).join(" ") + "\\n")',
+      ].join("\n"),
+    )
+    const output = execFileSync(
+      process.execPath,
+      ["--conditions=development", cli, "attention", "--id", record.id, "--once"],
+      {
+        encoding: "utf8",
+        env: { ...process.env, FACTORY_HOME: home, PI_INTERCOM_CLI: intercom },
+      },
+    )
+    expect(output).toContain("attention sent")
+    expect(readFileSync(log, "utf8")).toContain("send --to chief")
+    expect(readFileSync(log, "utf8")).toContain("factory permissions-1862 attention")
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("notify installs and clears the return edge on an adopted workstream", () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-notify-"))
+  try {
+    const home = join(root, "home")
+    mkdirSync(join(home, "workstreams"), { recursive: true })
+    const file = join(home, "workstreams", record.id + ".json")
+    writeFileSync(file, JSON.stringify(record, null, 2) + "\n")
+    const run = (...args: ReadonlyArray<string>): string =>
+      execFileSync(process.execPath, ["--conditions=development", cli, ...args], {
+        encoding: "utf8",
+        env: { ...process.env, FACTORY_HOME: home },
+      })
+
+    const installed = run(
+      "notify",
+      "--id",
+      record.id,
+      "--session",
+      "chief",
+      "--outcomes",
+      "blocked,gate",
+    )
+    expect(installed).toContain("notify chief blocked,gate")
+    expect(JSON.parse(readFileSync(file, "utf8")).notify).toEqual({
+      session: "chief",
+      outcomes: ["blocked", "gate"],
+    })
+
+    const cleared = run("notify", "--id", record.id, "--clear")
+    expect(cleared).toContain("notify cleared")
+    expect(JSON.parse(readFileSync(file, "utf8")).notify).toBeUndefined()
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

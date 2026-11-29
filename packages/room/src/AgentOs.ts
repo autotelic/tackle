@@ -1,7 +1,10 @@
 import { AgentOs, hostDirMount, type ExecutionOutcome } from "@rivet-dev/agentos-core"
 import { Effect } from "effect"
+import { existsSync, readFileSync, statSync } from "node:fs"
 import { mkdir } from "node:fs/promises"
-import { join, resolve } from "node:path"
+import { homedir } from "node:os"
+import { dirname, join, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
 import type { VmSnapshotExport } from "./VmSnapshot.ts"
 import {
   declaredSoftware,
@@ -92,6 +95,14 @@ export const createAgentOsRoom = (
         software: [...softwareInputs(software)],
       }
       if (input.defaultSoftware !== undefined) options.defaultSoftware = input.defaultSoftware
+      // The room runs a model-backed worker. Core's default network policy blocks the provider;
+      // the room's own declaration is allow until the policy is a declared, inspectable field.
+      options.permissions = { network: { default: "allow", rules: [] } }
+      // A coding pass is long-lived. Core's default JS CPU/wall ceilings stop a worker mid-run;
+      // the room's pass budget is the factory's concern, not a hidden guest limit.
+      options.limits = {
+        jsRuntime: { cpuTimeLimitMs: 86_400_000, wallClockLimitMs: 86_400_000 },
+      }
       if (input.stateDir !== undefined)
         options.database = {
           type: "sqlite_file",
@@ -99,8 +110,41 @@ export const createAgentOsRoom = (
         }
       // Read-write on purpose: a write in the guest is the room's edit, and a read-only
       // mount would make the VM a viewer rather than the place the work happens.
-      if (worktree !== undefined)
-        options.mounts = [hostDirMount(WORKSPACE, worktree, { readOnly: false })]
+      const mounts =
+        worktree === undefined ? [] : [hostDirMount(WORKSPACE, worktree, { readOnly: false })]
+      // A linked worktree's `.git` is a file naming an absolute gitdir outside the checkout.
+      // Project that gitdir (the main repository's .git) at the same absolute path so git in
+      // the guest can resolve the pointer; otherwise every command reports "not a git repository".
+      if (worktree !== undefined) {
+        const dotGit = join(worktree, ".git")
+        if (existsSync(dotGit) && statSync(dotGit).isFile()) {
+          const pointer = readFileSync(dotGit, "utf8")
+            .match(/^gitdir:\s*(.+)$/mu)?.[1]
+            ?.trim()
+          if (pointer !== undefined) {
+            const common = resolve(pointer, "..", "..")
+            if (existsSync(common)) mounts.push(hostDirMount(common, common, { readOnly: false }))
+          }
+        }
+      }
+      // The worker is a Pi Durable process. Its runtime and the factory source live on the
+      // host; project them read-only rather than installing a second copy in every guest.
+      const piRoot = process.env.PI_AGENT_NPM ?? join(homedir(), ".pi/agent/npm")
+      if (existsSync(piRoot)) mounts.push(hostDirMount("/opt/pi", piRoot, { readOnly: true }))
+      const tackleRoot =
+        process.env.FACTORY_TACKLE_ROOT ??
+        resolve(dirname(fileURLToPath(import.meta.url)), "../../..")
+      if (tackleRoot !== undefined && existsSync(tackleRoot))
+        mounts.push(hostDirMount("/opt/tackle", tackleRoot, { readOnly: true }))
+      // The room's own state directory is projected so the worker can write the Pi Durable
+      // journal and read the room session. It is the room's directory, not the host checkout.
+      if (input.stateDir !== undefined) {
+        await mkdir(join(input.stateDir, "durable"), { recursive: true })
+        await mkdir(join(input.stateDir, "continuity"), { recursive: true })
+        await mkdir(join(input.stateDir, "steer"), { recursive: true })
+        mounts.push(hostDirMount("/room", input.stateDir, { readOnly: false }))
+      }
+      if (mounts.length > 0) options.mounts = mounts
       // The snapshot is a lower of the overlay, not its upper: the VM writes its own layer on
       // top, so what it does after a resume never edits the file it was restored from.
       if (input.snapshot !== undefined) options.rootFilesystem = { lowers: [input.snapshot] }

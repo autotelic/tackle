@@ -65,7 +65,7 @@ const adopted = (f: Fixture, overrides: Partial<AdoptInput> = {}) =>
     delivery: "trunk",
     pr: undefined,
     id: f.roomId,
-    phase: "build",
+    phase: "land",
     at: "2026-11-21T00:00:00.000Z",
     room: { id: f.roomId, root: f.roomRoot },
     home: f.home,
@@ -103,16 +103,22 @@ const fakeGuest = (
 } => {
   const starts: Array<GuestStartInput> = []
   const runs: Array<GuestRunInput> = []
+  // The guest writes to the mounted worktree, so a successful default run produces the diff a
+  // real pass would; the no-work contract refuses a pass that leaves the tree untouched.
+  let worktree: string | undefined
   return {
     starts,
     runs,
     start: async (input) => {
       starts.push(input)
+      worktree = input.worktree
       return options.start ?? { ok: true, socket: "/tmp/room-vm.sock", pid: 4242, started: true }
     },
     run: async (input) => {
       runs.push(input)
-      return options.run?.(input) ?? { ok: true, status: 0, stdout: "", stderr: "" }
+      if (options.run !== undefined) return options.run(input)
+      if (worktree !== undefined) writeFileSync(join(worktree, "guest-work.txt"), "done\n")
+      return { ok: true, status: 0, stdout: "", stderr: "" }
     },
   }
 }
@@ -161,6 +167,14 @@ test("a bound pass boots the room's VM and runs the worker in the guest", async 
     )
     // The workstream's own label travels with the worker, not with a terminal it cannot see.
     expect(run?.env.FACTORY_WORKSTREAM).toBe(f.roomId)
+    // The pass names its own durable journal here, so the guest does not replay the
+    // workstream's whole transcript on every model call (ADR 0017).
+    expect(run?.env.FACTORY_PASS).toBe("1")
+    expect(run?.env.FACTORY_PASS_JOURNAL).toBe(f.roomId + ".pass-1")
+    // A first pass has no earlier receipt, so there is nothing to hand over.
+    expect(run?.env.FACTORY_PASS_HANDOFF).toBeUndefined()
+    // Steering is the live channel; the guest reads the room projection, not the host path.
+    expect(run?.env.FACTORY_STEER).toBe("/room/steer/" + f.roomId + ".md")
 
     // Nothing ran on the host: the only process was the guest's.
     expect(existsSync(hostWitness)).toBe(false)
@@ -169,7 +183,62 @@ test("a bound pass boots the room's VM and runs the worker in the guest", async 
       socket: "/tmp/room-vm.sock",
       pid: 4242,
       started: true,
+      cpu: { budgetMs: 30_000, exhausted: false, source: "vm-log" },
     })
+  } finally {
+    rmSync(f.root, { recursive: true, force: true })
+  }
+}, 20_000)
+
+test("each pass names its own journal and is handed the previous receipt", async () => {
+  const f = await fixture()
+  try {
+    expect((await adopted(f)).ok).toBe(true)
+    await taskEvent(f)
+    const guest = fakeGuest()
+
+    const first = await runPass({
+      id: f.roomId,
+      worker: "true",
+      at: "2026-11-21T00:02:00.000Z",
+      home: f.home,
+      guest,
+    })
+    expect(first.ok).toBe(true)
+    await appendEvent({
+      id: f.roomId,
+      home: f.home,
+      event: {
+        id: "ticket-2",
+        kind: "task",
+        at: "2026-11-21T00:03:00.000Z",
+        payload: { task: "the next pass" },
+        status: "pending",
+      },
+    })
+    // A no-op worker is no-work under the no-work contract. Give the second pass a real edit
+    // so the journal assertions are not testing the no-work branch.
+    writeFileSync(join(f.worktree, "second-pass.txt"), "work\n")
+    const second = await runPass({
+      id: f.roomId,
+      worker: "true",
+      at: "2026-11-21T00:04:00.000Z",
+      home: f.home,
+      guest,
+    })
+    expect(second.ok).toBe(true)
+
+    // Two passes, two journals: the second pass starts from its own prompt instead of
+    // replaying the first one's conversation into the bridge.
+    expect(guest.runs).toHaveLength(2)
+    expect(guest.runs[0]?.env.FACTORY_PASS_JOURNAL).toBe(f.roomId + ".pass-1")
+    expect(guest.runs[1]?.env.FACTORY_PASS).toBe("2")
+    expect(guest.runs[1]?.env.FACTORY_PASS_JOURNAL).toBe(f.roomId + ".pass-2")
+    expect(guest.runs[1]?.env.FACTORY_PASS_JOURNAL).not.toBe(
+      guest.runs[0]?.env.FACTORY_PASS_JOURNAL,
+    )
+    // And the only continuity is a line summarised from the receipt.
+    expect(guest.runs[1]?.env.FACTORY_PASS_HANDOFF).toContain("pass 1: status done")
   } finally {
     rmSync(f.root, { recursive: true, force: true })
   }
@@ -290,7 +359,7 @@ test("an unbound pass stays on the host and asks for no guest", async () => {
 
     const result = await runPass({
       id: f.roomId,
-      worker: "printf host > " + hostWitness,
+      worker: "printf host > host.txt",
       at: "2026-11-21T00:02:00.000Z",
       home: f.home,
       guest,
@@ -298,7 +367,7 @@ test("an unbound pass stays on the host and asks for no guest", async () => {
     expect(result.ok).toBe(true)
     expect(guest.starts).toHaveLength(0)
     expect(guest.runs).toHaveLength(0)
-    expect(readFileSync(hostWitness, "utf8")).toBe("host")
+    expect(readFileSync(join(f.worktree, "host.txt"), "utf8")).toBe("host")
   } finally {
     rmSync(f.root, { recursive: true, force: true })
   }

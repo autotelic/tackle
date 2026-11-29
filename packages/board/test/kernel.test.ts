@@ -12,9 +12,18 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, test } from "vitest"
 import { adopt } from "../src/factory/adopt.ts"
+import { answerDesk, listDesk, raiseDesk } from "../src/factory/desk.ts"
 import { appendEvent, readEvents, type Event } from "../src/factory/events.ts"
-import { followUpEvent, readyForHuman, runPass, type Receipt } from "../src/factory/kernel.ts"
-import { readWorkstream } from "../src/factory/store.ts"
+import {
+  followUpEvent,
+  passesUsed,
+  producedDecision,
+  readyForHuman,
+  runPass,
+  type Receipt,
+} from "../src/factory/kernel.ts"
+import { readWorkstream, writeWorkstream } from "../src/factory/store.ts"
+import { appendSteer } from "../src/factory/steer.ts"
 
 /* oxlint-disable plumb/prefer-property-tests, plumb/no-known-value-widening -- fixed scratch repo and fixture builder. */
 
@@ -31,7 +40,12 @@ const fixture = () => {
   writeFileSync(join(repo, "README.md"), "base\n")
   git(repo, "add", "README.md")
   git(repo, "commit", "-q", "-m", "init")
+  // Shipping pushes at every pass end. Keep the GitHub URL that adopt derives the repo from,
+  // but rewrite it to a local bare origin so the push is real and offline.
+  const origin = join(root, "origin.git")
+  git(root, "init", "--bare", "-q", origin)
   git(repo, "remote", "add", "origin", "https://github.com/acme/app.git")
+  git(repo, "config", "url." + origin + ".pushInsteadOf", "https://github.com/acme/app.git")
 
   const gh = join(root, "gh")
   writeFileSync(
@@ -64,6 +78,35 @@ const adoptIt = async (f: ReturnType<typeof fixture>) => {
   })
   expect(result.ok).toBe(true)
 }
+
+/** A build workstream: a task event is work here, unlike the reconcile fixture above. */
+const adoptBuild = async (f: ReturnType<typeof fixture>) => {
+  const result = await adopt({
+    path: f.repo,
+    project: "P-AUT-128",
+    delivery: "pr",
+    label: "permissions-overhaul",
+    pr: 1862,
+    id: "permissions-1862",
+    phase: "build",
+    at: "2026-11-21T00:00:00.000Z",
+    home: f.home,
+  })
+  expect(result.ok).toBe(true)
+}
+
+const buildTask = (f: ReturnType<typeof fixture>) =>
+  appendEvent({
+    id: "permissions-1862",
+    home: f.home,
+    event: {
+      id: "ticket-1",
+      kind: "task",
+      at: "2026-11-21T00:01:00.000Z",
+      payload: { task: "do the thing" },
+      status: "pending",
+    },
+  })
 
 test("a pass consumes its events, checkpoints the worktree, and survives worker exit", async () => {
   const f = fixture()
@@ -303,6 +346,373 @@ test("a failed worker is charged, leaves events pending, and writes a failed rec
     if (result.ok) return
     expect(result.receipt?.status).toBe("failed")
     expect((await readEvents({ id: "permissions-1862", home: f.home }))[0]?.status).toBe("pending")
+  } finally {
+    rmSync(f.root, { recursive: true, force: true })
+  }
+}, 20_000)
+
+test("a pass that touches nothing fails as no-work, keeps its event, and raises a desk item", async () => {
+  const f = fixture()
+  try {
+    await adoptBuild(f)
+    await buildTask(f)
+    const result = await runPass({
+      id: "permissions-1862",
+      worker: "true",
+      at: "2026-11-21T00:02:00.000Z",
+      home: f.home,
+    })
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.reason).toBe("no-work")
+    expect(result.receipt?.status).toBe("failed")
+    expect(result.receipt?.noWork).toBe(true)
+    expect((await readEvents({ id: "permissions-1862", home: f.home }))[0]?.status).toBe("pending")
+    const desk = await listDesk({ home: f.home })
+    expect(desk.some((item) => item.id.includes("no-work"))).toBe(true)
+  } finally {
+    rmSync(f.root, { recursive: true, force: true })
+  }
+}, 20_000)
+
+test("two consecutive no-work passes raise a stall card and keep the workstream in build", async () => {
+  const f = fixture()
+  try {
+    await adoptBuild(f)
+    await buildTask(f)
+    const first = await runPass({
+      id: "permissions-1862",
+      worker: "true",
+      at: "2026-11-21T00:02:00.000Z",
+      home: f.home,
+    })
+    expect(first.ok).toBe(false)
+    const second = await runPass({
+      id: "permissions-1862",
+      worker: "true",
+      at: "2026-11-21T00:03:00.000Z",
+      home: f.home,
+    })
+    expect(second.ok).toBe(false)
+    if (second.ok) return
+    expect(second.reason).toContain("two consecutive passes")
+    // The workstream is not parked: only a desk answer or the pass ceiling stops it.
+    expect((await readWorkstream({ id: "permissions-1862", home: f.home }))?.phase).toBe("build")
+    const desk = await listDesk({ home: f.home })
+    const stall = desk.find((item) => item.title === "Two passes produced no work")
+    expect(stall?.choices).toContain("done")
+    expect(stall?.id).toBe("desk-permissions-1862-no-work")
+    expect((await readEvents({ id: "permissions-1862", home: f.home }))[0]?.status).toBe("pending")
+  } finally {
+    rmSync(f.root, { recursive: true, force: true })
+  }
+}, 20_000)
+
+test("a resumed gate retires the events its pass recorded instead of replaying them", async () => {
+  const f = fixture()
+  try {
+    await adoptBuild(f)
+    await buildTask(f)
+    const adopted = await readWorkstream({ id: "permissions-1862", home: f.home })
+    expect(adopted).toBeDefined()
+    if (adopted === undefined) return
+    await writeWorkstream({
+      record: { ...adopted, protectedPaths: ["docs/**"] },
+      home: f.home,
+    })
+    const worker = join(f.root, "gated.sh")
+    writeFileSync(
+      worker,
+      [
+        "#!/bin/sh",
+        "mkdir -p docs",
+        'echo "note" > docs/note.md',
+        'git add -A && git commit -q -m "gated change"',
+        "",
+      ].join("\n"),
+    )
+    chmodSync(worker, 0o755)
+
+    const gated = await runPass({
+      id: "permissions-1862",
+      worker,
+      at: "2026-11-21T00:02:00.000Z",
+      home: f.home,
+    })
+    expect(gated.ok).toBe(false)
+    if (gated.ok) return
+    expect(gated.reason).toContain("gate-protected")
+    // The pass failed, so the ticket is still pending: only a success consumes it.
+    expect((await readEvents({ id: "permissions-1862", home: f.home }))[0]?.status).toBe("pending")
+
+    // The owner keeps the change.
+    await answerDesk({
+      answer: {
+        item: "desk-permissions-1862-gate-1",
+        choice: "resume",
+        by: "maintainer",
+        at: "2026-11-21T00:03:00.000Z",
+      },
+      home: f.home,
+    })
+    const blocked = await readWorkstream({ id: "permissions-1862", home: f.home })
+    expect(blocked?.phase).toBe("blocked")
+    if (blocked === undefined) return
+    await writeWorkstream({ record: { ...blocked, phase: "build" }, home: f.home })
+
+    const replay = await runPass({
+      id: "permissions-1862",
+      worker: "true",
+      at: "2026-11-21T00:04:00.000Z",
+      home: f.home,
+    })
+    expect(replay.ok).toBe(false)
+    if (replay.ok) return
+    // The gated pass did the work, so its ticket retires with the resumed gate: there is no
+    // second run to hand it to, and the worker that would have replayed the change never starts.
+    expect(replay.reason).toBe("NoPendingEvents")
+    expect((await readEvents({ id: "permissions-1862", home: f.home }))[0]?.status).toBe("consumed")
+    expect(await passesUsed({ id: "permissions-1862", home: f.home })).toBe(1)
+  } finally {
+    rmSync(f.root, { recursive: true, force: true })
+  }
+}, 20_000)
+
+test("a deferred gate keeps the event pending", async () => {
+  const f = fixture()
+  try {
+    await adoptBuild(f)
+    await buildTask(f)
+    const adopted = await readWorkstream({ id: "permissions-1862", home: f.home })
+    expect(adopted).toBeDefined()
+    if (adopted === undefined) return
+    await writeWorkstream({
+      record: { ...adopted, protectedPaths: ["docs/**"] },
+      home: f.home,
+    })
+    const worker = join(f.root, "gated.sh")
+    writeFileSync(
+      worker,
+      [
+        "#!/bin/sh",
+        "mkdir -p docs",
+        'echo "note" > docs/note.md',
+        'git add -A && git commit -q -m "gated change"',
+        "",
+      ].join("\n"),
+    )
+    chmodSync(worker, 0o755)
+    const gated = await runPass({
+      id: "permissions-1862",
+      worker,
+      at: "2026-11-21T00:02:00.000Z",
+      home: f.home,
+    })
+    expect(gated.ok).toBe(false)
+    await answerDesk({
+      answer: {
+        item: "desk-permissions-1862-gate-1",
+        choice: "defer",
+        by: "maintainer",
+        at: "2026-11-21T00:03:00.000Z",
+      },
+      home: f.home,
+    })
+    const blocked = await readWorkstream({ id: "permissions-1862", home: f.home })
+    expect(blocked?.phase).toBe("blocked")
+    if (blocked === undefined) return
+    await writeWorkstream({ record: { ...blocked, phase: "build" }, home: f.home })
+    // `defer` keeps the workstream blocked in intent, so nothing retires: the ticket is still
+    // pending work and the next pass is handed it.
+    const next = await runPass({
+      id: "permissions-1862",
+      worker: "true",
+      at: "2026-11-21T00:04:00.000Z",
+      home: f.home,
+    })
+    expect(next.ok).toBe(false)
+    if (next.ok) return
+    expect(next.reason).toBe("no-work")
+    expect((await readEvents({ id: "permissions-1862", home: f.home }))[0]?.status).toBe("pending")
+  } finally {
+    rmSync(f.root, { recursive: true, force: true })
+  }
+}, 20_000)
+
+test("a pass quotes the steer notes it worked under, including one appended mid-pass", async () => {
+  const f = fixture()
+  try {
+    await adoptBuild(f)
+    await buildTask(f)
+    await appendSteer({
+      id: "permissions-1862",
+      home: f.home,
+      note: { at: "2026-11-21T00:01:30.000Z", by: "human", text: "try the refusal path first" },
+    })
+    const worker = join(f.root, "worker.sh")
+    writeFileSync(
+      worker,
+      [
+        "#!/bin/sh",
+        // A human appending while the pass runs: the receipt must quote this too.
+        'printf "\\n## 2026-11-21T00:01:45.000Z \u2014 human\\n\\nquote me mid pass\\n" >> "$FACTORY_STEER"',
+        "echo handled > handled.txt",
+        'git add -A && git commit -q -m "handled"',
+        "",
+      ].join("\n"),
+    )
+    chmodSync(worker, 0o755)
+
+    const result = await runPass({
+      id: "permissions-1862",
+      worker,
+      at: "2026-11-21T00:02:00.000Z",
+      home: f.home,
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.receipt.steer?.map((note) => note.text)).toEqual([
+      "try the refusal path first",
+      "quote me mid pass",
+    ])
+    expect(result.receipt.steer?.[1]?.by).toBe("human")
+  } finally {
+    rmSync(f.root, { recursive: true, force: true })
+  }
+}, 20_000)
+
+test("a desk item or report raised during the pass counts as work", async () => {
+  const f = fixture()
+  try {
+    await adoptBuild(f)
+    expect(
+      await producedDecision({
+        id: "permissions-1862",
+        since: "2026-11-21T00:01:00.000Z",
+        home: f.home,
+      }),
+    ).toBe(false)
+    await raiseDesk({
+      item: {
+        id: "desk-decision",
+        workstream: "permissions-1862",
+        kind: "decision",
+        title: "Which refusal?",
+        body: "The pass stopped for a human.",
+        choices: ["accept", "decline"],
+        route: "live",
+        at: "2026-11-21T00:02:00.000Z",
+      },
+      home: f.home,
+    })
+    expect(
+      await producedDecision({
+        id: "permissions-1862",
+        since: "2026-11-21T00:01:00.000Z",
+        home: f.home,
+      }),
+    ).toBe(true)
+  } finally {
+    rmSync(f.root, { recursive: true, force: true })
+  }
+}, 20_000)
+
+test("a card stamped with the poll's own instant is the harness's, not the pass's work", async () => {
+  const f = fixture()
+  try {
+    await adoptBuild(f)
+    // The kernel stamps its own cards (no-work, gate) with the poll's `at`, which is the `at`
+    // every pass in that poll begins at. One pass's card must not vouch for the next pass in
+    // the same poll: that would make a no-op pass `ok` and never reach the auto-park count.
+    await raiseDesk({
+      item: {
+        id: "desk-harness-card",
+        workstream: "permissions-1862",
+        kind: "decision",
+        title: "Pass #1 produced no work",
+        body: "Raised by the kernel at the poll's own instant.",
+        choices: ["resume", "defer"],
+        route: "live",
+        at: "2026-11-21T00:02:00.000Z",
+      },
+      home: f.home,
+    })
+    expect(
+      await producedDecision({
+        id: "permissions-1862",
+        since: "2026-11-21T00:02:00.000Z",
+        home: f.home,
+      }),
+    ).toBe(false)
+    expect(
+      await producedDecision({
+        id: "permissions-1862",
+        since: "2026-11-21T00:01:59.999Z",
+        home: f.home,
+      }),
+    ).toBe(true)
+  } finally {
+    rmSync(f.root, { recursive: true, force: true })
+  }
+}, 20_000)
+
+test("a pass seeds the continuity note from the event and the last commit", async () => {
+  const f = fixture()
+  try {
+    await adoptBuild(f)
+    await buildTask(f)
+    const worker = join(f.root, "worker.sh")
+    writeFileSync(
+      worker,
+      '#!/bin/sh\ncp "$FACTORY_CONTINUITY" "$FACTORY_WITNESS"\necho handled > handled.txt\n',
+    )
+    chmodSync(worker, 0o755)
+    process.env.FACTORY_WITNESS = join(f.root, "continuity.txt")
+    const result = await runPass({
+      id: "permissions-1862",
+      worker,
+      at: "2026-11-21T00:02:00.000Z",
+      home: f.home,
+    })
+    expect(result.ok).toBe(true)
+    const note = readFileSync(join(f.root, "continuity.txt"), "utf8")
+    expect(note).toContain("ticket-1")
+    expect(note).toContain("do the thing")
+    expect(note).toContain("## Last commit")
+    expect(note).toContain("## Previous receipt")
+  } finally {
+    delete process.env.FACTORY_WITNESS
+    rmSync(f.root, { recursive: true, force: true })
+  }
+}, 20_000)
+
+test("a continuity note names this pass's event and keeps what the worker learned", async () => {
+  const f = fixture()
+  try {
+    await adoptBuild(f)
+    await buildTask(f)
+    mkdirSync(join(f.home, "continuity"), { recursive: true })
+    writeFileSync(
+      join(f.home, "continuity", "permissions-1862.md"),
+      '## THIS PASS — task-stale\n- task task-stale: {"task":"redo the canary"}\n\n## What I learned\n# what I learned\n',
+    )
+    const worker = join(f.root, "worker.sh")
+    writeFileSync(worker, "#!/bin/sh\necho handled > handled.txt\n")
+    chmodSync(worker, 0o755)
+    const result = await runPass({
+      id: "permissions-1862",
+      worker,
+      at: "2026-11-21T00:02:00.000Z",
+      home: f.home,
+    })
+    expect(result.ok).toBe(true)
+    const note = readFileSync(join(f.home, "continuity", "permissions-1862.md"), "utf8")
+    expect(note).toContain("## WRITE FIRST")
+    expect(note).toContain("## THIS PASS — ticket-1")
+    expect(note).toContain("do the thing")
+    expect(note).toContain("# what I learned")
+    expect(note).not.toContain("task-stale")
+    expect(note).not.toContain("redo the canary")
   } finally {
     rmSync(f.root, { recursive: true, force: true })
   }

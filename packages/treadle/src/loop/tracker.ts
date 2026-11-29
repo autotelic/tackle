@@ -9,6 +9,7 @@ import {
   markdownListReady,
   markdownListWorking,
   markdownReadLabels,
+  markdownReadLatestNotes,
   markdownReadReceiptHistory,
   markdownRelabel,
   markdownRemoveLabel,
@@ -319,6 +320,22 @@ export async function readReceiptHistory(
   if (config.issues.tracker === 'markdown')
     return markdownReadReceiptHistory(markdownDir(config), issue)
   return githubReadReceiptHistory(repoDir, issue)
+}
+
+/**
+ * The newest prose notes in the issue's log, newest first (markdown tracker
+ * only — GitHub comments are their own surface). Optional context for the
+ * Session prompt; an empty array is normal (fresh issue, or GitHub tracker).
+ */
+export async function readLatestNotes(
+  repoDir: string,
+  config: LoopConfig,
+  issue: number,
+  limit = 4,
+): Promise<{ at: string; body: string }[]> {
+  if (config.issues.tracker === 'markdown')
+    return markdownReadLatestNotes(markdownDir(config), issue, limit)
+  return []
 }
 
 // ── Base resolution (#17, stacked PRs) ──────────────────────────────────

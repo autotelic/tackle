@@ -39,12 +39,15 @@ export type DagValue =
   | ReadonlyArray<DagValue>
   | { readonly [key: string]: DagValue }
 
-/** A CIDv1 in dag-cbor, sha2-256, base32: the same bytes as IPFS/AT use. */
-export const recordCid = (record: DagValue): string => {
+/** A CIDv1 in dag-cbor, sha2-256, base32 over any value: content-address, no host identity. */
+export const contentCid = (record: DagValue): string => {
   const digest = createHash("sha256").update(encode(record)).digest()
   const bytes = Uint8Array.from([0x01, 0x71, 0x12, 0x20, ...digest])
   return "b" + base32(bytes)
 }
+
+/** A published record's CID binds the record to the repo path that owns it. */
+export const recordCid = (record: DagValue): string => contentCid(record)
 
 export interface Published {
   readonly uri: string

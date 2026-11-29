@@ -122,7 +122,7 @@ const isHarness = (value: unknown): value is Harness =>
   (value.paneId === undefined || isString(value.paneId)) &&
   (value.executionId === undefined || isString(value.executionId))
 
-const isReceipt = (value: unknown): value is Receipt => {
+export const isReceipt = (value: unknown): value is Receipt => {
   if (!isRecord(value) || !isRecord(value.message)) return false
   return (
     isString(value.message.senderDid) &&
@@ -135,7 +135,7 @@ const isReceipt = (value: unknown): value is Receipt => {
   )
 }
 
-const isLease = (value: unknown): value is Lease =>
+export const isLease = (value: unknown): value is Lease =>
   isRecord(value) &&
   isString(value.did) &&
   isString(value.leaseId) &&
@@ -250,8 +250,9 @@ const fence = (input: {
 
 export interface SendInput {
   readonly envelope: unknown
-  readonly leaseId?: string
-  readonly generation?: number
+  // Explicit `| undefined` keeps a decoded SendRequest assignable under exactOptionalPropertyTypes.
+  readonly leaseId?: string | undefined
+  readonly generation?: number | undefined
   readonly woke?: boolean
   readonly resolvedFrom?: string
 }

@@ -21,7 +21,15 @@ import {
 } from "./executor.ts"
 import { branchGuard } from "./branch.ts"
 import { servedStatus, waitForAttention, type Served } from "./attention.ts"
-import { appendEvent, consumeEvents } from "./events.ts"
+import {
+  appendEvent,
+  consumeEvents,
+  isSource,
+  provenanceOf,
+  readEvents,
+  type Provenance,
+} from "./events.ts"
+import { parseBullets, queueTasks } from "./intake.ts"
 import { heldBy, type WorkstreamTruth } from "./truth.ts"
 import { runPass } from "./kernel.ts"
 import {
@@ -35,8 +43,10 @@ import {
   type Notify,
   type Workstream,
 } from "./store.ts"
+import { attentionText, sendSession } from "./notify.ts"
 import { deliverReport, fingerprintOf, ReportKind, writeReport, type Report } from "./report.ts"
 import { answerDesk, listDesk, raiseDesk, readAnswer, withdrawDesk, type DeskItem } from "./desk.ts"
+import { appendSteer, readSteer, steerDir } from "./steer.ts"
 import {
   CandidateEnvironmentRefused,
   createCandidateEnvironment,
@@ -47,13 +57,30 @@ import {
 import { runDaemon, startDaemon, stopDaemon } from "./daemon.ts"
 import { runReady } from "./ready.ts"
 import { readTelemetry } from "./telemetry.ts"
+import { readUsage, renderUsage, usageJson } from "./usage.ts"
+import { fleetJson, fleetView, renderFleet } from "./fleet.ts"
+import {
+  downHostServices,
+  environmentDir,
+  environmentLine,
+  parseServiceSpec,
+  upHostServices,
+} from "./services.ts"
+import {
+  createPreview,
+  listPreviews,
+  PreviewRefused,
+  setPreviewPinned,
+  sweepIdlePreviews,
+  touchPreview,
+} from "./preview.ts"
 import { watchOnce } from "./watch.ts"
 
 const usage = [
   "factory — adopt in-flight work as durable workstreams",
   "",
   "Usage:",
-  "  factory adopt --path <worktree> --project <linear> --label <label> [--pr <n> | --delivery trunk] [--reports <dir>] [--repo <owner/name>] [--room <id> --room-root <path>] [--notify <session> [--notify-outcomes done,blocked,gate,failed]] [--phase reconcile|build|compress|land] [--id <id>]",
+  "  factory adopt --path <worktree> --project <linear> --label <label> [--pr <n> | --delivery trunk] [--reports <dir>] [--repo <owner/name>] [--room <id> --room-root <path>] [--notify <session> [--notify-outcomes done,blocked,gate,failed] [--notify-transport intercom|board]] [--phase reconcile|build|compress|land] [--id <id>] [--worker <command>]",
   "  factory status [--json] [--wait <seconds>]",
   "  factory credentials list [--json]",
   "  factory credentials set --id <id> --kind github|opencode|mcp|service|generic --env NAME[=HOST] [--env ...] [--description <text>]",
@@ -65,7 +92,10 @@ const usage = [
   "  factory executor prepare --id <id>",
   "  factory executor lease --id <id> [--ttl <seconds>] [--out <file>]",
   "  factory telemetry [--since <iso>] [--json] [--check]",
-  "  factory event --id <id> --kind <kind> [--payload <json>] [--at <iso>]",
+  "  factory usage [--json]",
+  "  factory fleet [--json]",
+  "  factory event --id <id> --kind <kind> [--payload <json>] [--at <iso>] [--source linear|chat|signal --ref <ref> --title <text> --evidence <passage>]",
+  "  factory queue --id <id> [--text <bullet list> | --file <path>] [--source chat|signal] [--at <iso>]",
   "  factory event retire --id <id> --event <event-id>",
   "  factory event resolve --id <id> --event <event-id> --reason <text>",
   "  factory adopt-commits --id <id> --from <ref> --commits <sha,sha> [--policy keep-parent|prefer-source] --expected-head <sha>",
@@ -76,6 +106,9 @@ const usage = [
   "  factory ready --id <id> [--at <iso>] [--timeout <ms>]",
   "  factory compress --id <id> [--task <text>] [--answer <desk-answer.json>]",
   "  factory gates --id <id> --file <gates.json>",
+  "  factory notify --id <id> --session <session> [--outcomes done,blocked,gate,failed] [--transport intercom|board]",
+  "  factory notify --id <id> --clear",
+  "  factory attention --id <id> [--session <session>] [--once] [--heartbeat] [--interval <ms>] [--max-interval <ms>]",
   "  factory conventions --id <id> [--path AGENTS.md]",
   "  factory retire --id <id> [--close-pr]",
   "  factory daemon start --worker <command> [--interval <ms>]",
@@ -84,17 +117,26 @@ const usage = [
   "  factory link --id <id> --linear-url <https://linear.app/...>",
   "  factory guard [--path <dir>]",
   "  factory worker --id <id> --worker <command|intercom:session>",
+  "  factory room --id <id> --room <room-id> --room-root <path>",
   "  factory cursor --id <id> --github <iso> --linear <iso>",
-  "  factory budget --id <id> --passes-per-phase <n>",
+  "  factory budget --id <id> [--passes-per-phase <n>] [--wall-minutes <n>]",
   "  factory desk list [--json]",
   "  factory desk answer --item <id> --choice <choice> --by <did-or-name>",
   "  factory desk raise --workstream <id> --title <text> [--body <text>] [--choices <a,b>] [--route live|github|slack]",
   "  factory desk withdraw --item <id> --by <did-or-name> --reason <text>",
+  "  factory steer --id <id> --text <text> [--by <did-or-name>] [--json]",
+  "  factory steer show --id <id>",
+  "  factory steer list",
   "  factory candidate new --workstream <id> [--label <text>] [--root .room]",
   "  factory candidate register --workstream <id> --label <text> --path <dir> --branch <branch> [--head <sha>] [--room <id>]",
   "  factory candidate list [--workstream <id>] [--json]",
   "  factory candidate promote --id <id>",
   "  factory candidate drop --id <id>",
+  "  factory up --id <id> --service ui|rest|db|proxy=<command> [--service ...] [--health <path>] [--json]",
+  "  factory down --id <id> [--json]",
+  "  factory preview --id <id> [--ttl <seconds>] [--token-command <cmd>] [--pin | --unpin] [--touch] [--json]",
+  "  factory preview list [--json]",
+  "  factory preview sweep [--json]",
   "",
   "FACTORY_HOME defaults to ~/.factory; records live outside the governed repository.",
 ].join("\n")
@@ -173,7 +215,10 @@ const statusLine = (record: Workstream, truth: WorkstreamTruth): string =>
               // before it finished. Printing the word again is how a finished pass read as busy.
               (truth.lastReceipt.status === "running" ? "interrupted" : truth.lastReceipt.status) +
               " " +
-              truth.lastReceipt.at.slice(11, 19),
+              truth.lastReceipt.at.slice(11, 19) +
+              (truth.lastReceipt.durationMs === undefined
+                ? ""
+                : " " + Math.round(truth.lastReceipt.durationMs / 1000) + "s"),
           ]
       : [
           "running pass " +
@@ -201,6 +246,129 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
   const command = argv[0]
   if (command === undefined || command === "--help" || command === "-h") {
     console.log(usage)
+    return
+  }
+
+  if (command === "up" || command === "down") {
+    const parsed = parseArgs({
+      args: argv.slice(1),
+      options: {
+        id: { type: "string" },
+        service: { type: "string", multiple: true, default: [] },
+        health: { type: "string" },
+        json: { type: "boolean", default: false },
+      },
+      allowPositionals: false,
+    })
+    if (parsed.values.id === undefined) return fail(command + " needs --id (see factory --help)")
+    const id = parsed.values.id
+    if (command === "down") {
+      const stopped = await downHostServices({ id })
+      if (stopped === undefined) return fail("no host services recorded for " + id)
+      console.log(
+        parsed.values.json
+          ? JSON.stringify(stopped, null, 2)
+          : "factory: " + environmentLine(stopped),
+      )
+      return
+    }
+    // Declarations are keyed by port field: the number always comes from the block the
+    // workstream reserved, so `up` cannot be talked into a port the workstream does not own.
+    const services = parsed.values.service.map(parseServiceSpec)
+    if (services.length === 0)
+      return fail("up needs at least one --service <field>=<command> (see factory --help)")
+    const record = await upHostServices({ id, services, healthPath: parsed.values.health })
+    console.log(
+      parsed.values.json
+        ? JSON.stringify(record, null, 2)
+        : "factory: " + environmentLine(record) + "  logs " + environmentDir(),
+    )
+    return
+  }
+
+  if (command === "preview") {
+    const parsed = parseArgs({
+      args: argv.slice(1),
+      options: {
+        id: { type: "string" },
+        ttl: { type: "string" },
+        "token-command": { type: "string" },
+        pin: { type: "boolean", default: false },
+        unpin: { type: "boolean", default: false },
+        touch: { type: "boolean", default: false },
+        json: { type: "boolean", default: false },
+      },
+      allowPositionals: true,
+    })
+    const sub = parsed.positionals[0]
+    const refuse = (error: unknown): never => {
+      // A refusal is the contract here, not a crash: name the missing fact and exit non-zero.
+      if (error instanceof PreviewRefused) {
+        console.error("factory: preview refused: " + error.reason)
+        process.exitCode = 1
+      }
+      throw error
+    }
+
+    if (sub === "list" || sub === "sweep") {
+      if (sub === "list") {
+        const previews = await listPreviews()
+        console.log(
+          parsed.values.json
+            ? JSON.stringify(previews, null, 2)
+            : previews.length === 0
+              ? "factory: no previews"
+              : previews
+                  .map(
+                    (preview) =>
+                      preview.workstream + "  " + preview.url + (preview.pinned ? "  pinned" : ""),
+                  )
+                  .join("\n"),
+        )
+      } else {
+        const stopped = await sweepIdlePreviews()
+        console.log(
+          parsed.values.json
+            ? JSON.stringify(stopped, null, 2)
+            : stopped.length === 0
+              ? "factory: no idle previews"
+              : "factory: stopped " + stopped.join(" "),
+        )
+      }
+      return
+    }
+
+    if (parsed.values.id === undefined)
+      return fail("preview needs --id <id>, or a list/sweep subcommand (see factory --help)")
+    const id = parsed.values.id
+    const ttl = parsed.values.ttl === undefined ? undefined : Number(parsed.values.ttl)
+    if (ttl !== undefined && (!Number.isFinite(ttl) || ttl <= 0))
+      return fail("--ttl must be a positive number of seconds")
+
+    try {
+      const preview = parsed.values.touch
+        ? await touchPreview({ id })
+        : parsed.values.pin || parsed.values.unpin
+          ? await setPreviewPinned({ id, pinned: parsed.values.pin })
+          : await createPreview({
+              id,
+              idleTtlSeconds: ttl,
+              tokenCommand: parsed.values["token-command"],
+              pin: parsed.values.pin,
+            })
+      console.log(
+        parsed.values.json
+          ? JSON.stringify(preview, null, 2)
+          : "factory: " +
+              preview.url +
+              "\n  " +
+              (preview.pinned ? "pinned" : "idle TTL " + String(preview.idleTtlSeconds) + "s") +
+              "  expires " +
+              (preview.expiresAt ?? "never"),
+      )
+    } catch (error) {
+      return refuse(error)
+    }
     return
   }
 
@@ -250,6 +418,36 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
           "$" + session.costUsd.toFixed(3),
         ].join("  "),
       )
+    return
+  }
+
+  if (command === "usage") {
+    const parsed = parseArgs({
+      args: argv.slice(1),
+      options: { json: { type: "boolean", default: false } },
+      allowPositionals: false,
+    })
+    const result = await readUsage(
+      process.env.FACTORY_USAGE_URL === undefined ? {} : { url: process.env.FACTORY_USAGE_URL },
+    )
+    if (parsed.values.json) {
+      console.log(usageJson(result))
+    } else {
+      console.log(renderUsage(result))
+    }
+    // A meter read is a report, not a gate: the caller decides what a percentage means.
+    return
+  }
+
+  if (command === "fleet") {
+    const parsed = parseArgs({
+      args: argv.slice(1),
+      options: { json: { type: "boolean", default: false } },
+      allowPositionals: false,
+    })
+    // A view: one read of the slots, the logs and the meters, then print. It schedules nothing.
+    const view = await fleetView()
+    console.log(parsed.values.json ? fleetJson(view) : renderFleet(view))
     return
   }
 
@@ -451,14 +649,32 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
         kind: { type: "string" },
         payload: { type: "string", default: "{}" },
         at: { type: "string" },
+        source: { type: "string" },
+        ref: { type: "string" },
+        title: { type: "string" },
+        evidence: { type: "string" },
       },
       allowPositionals: false,
     })
     if (parsed.values.id === undefined || parsed.values.kind === undefined)
       return fail("event needs --id and --kind")
+    const source = parsed.values.source
+    if (source !== undefined && !isSource(source))
+      return fail("--source must be linear, chat or signal")
+    if (source !== undefined && parsed.values.ref === undefined)
+      return fail("--source needs --ref, so the same item queues once")
     const at = parsed.values.at ?? new Date().toISOString()
     const id = parsed.values.kind + "-" + Date.parse(at)
-    await appendEvent({
+    const provenance: Provenance | undefined =
+      source === undefined
+        ? undefined
+        : provenanceOf({
+            source,
+            ref: parsed.values.ref ?? id,
+            title: parsed.values.title ?? parsed.values.kind,
+            evidence: parsed.values.evidence ?? "",
+          })
+    const queued = await appendEvent({
       id: parsed.values.id,
       event: {
         id,
@@ -466,9 +682,55 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
         at,
         payload: JSON.parse(parsed.values.payload),
         status: "pending",
+        ...(provenance === undefined ? {} : { provenance }),
       },
     })
-    console.log("factory: event " + id + " queued for " + parsed.values.id)
+    console.log(
+      "factory: event " +
+        id +
+        (queued ? " queued for " : " already queued for ") +
+        parsed.values.id +
+        (provenance === undefined ? "" : " (" + provenance.source + " " + provenance.ref + ")"),
+    )
+    return
+  }
+
+  if (command === "queue" || command === "intent") {
+    const parsed = parseArgs({
+      args: argv.slice(1),
+      options: {
+        id: { type: "string" },
+        text: { type: "string" },
+        file: { type: "string" },
+        source: { type: "string", default: "chat" },
+        at: { type: "string" },
+      },
+      allowPositionals: false,
+    })
+    if (parsed.values.id === undefined) return fail("queue needs --id")
+    if (!isSource(parsed.values.source)) return fail("--source must be linear, chat or signal")
+    const text =
+      parsed.values.text ??
+      (parsed.values.file === undefined ? "" : await readFile(parsed.values.file, "utf8"))
+    const items = parseBullets(text)
+    if (items.length === 0) return fail("queue needs a bullet list in --text or --file")
+    const at = parsed.values.at ?? new Date().toISOString()
+    const { queued, known } = await queueTasks({
+      id: parsed.values.id,
+      at,
+      items,
+      source: parsed.values.source,
+    })
+    console.log(
+      "factory: queued " +
+        queued.length +
+        " of " +
+        items.length +
+        " item(s) for " +
+        parsed.values.id +
+        (known.length === 0 ? "" : ", " + known.length + " already queued"),
+    )
+    for (const id of queued) console.log("  " + id)
     return
   }
 
@@ -525,10 +787,16 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     })
     if (parsed.values.id === undefined) return fail("run needs --id")
     const at = parsed.values.at ?? new Date().toISOString()
+    // One manual pass works one event. Selecting no eventIds lets runPass consume the whole
+    // pending queue, which is how eight Linear tickets disappeared into one durable answer.
+    const [next] = (await readEvents({ id: parsed.values.id })).filter(
+      (event) => event.status === "pending",
+    )
     const result = await runPass({
       id: parsed.values.id,
       worker: parsed.values.worker,
       at,
+      ...(next === undefined ? {} : { eventIds: [next.id] }),
     })
     if (!result.ok) return fail(result.reason)
     console.log(
@@ -654,6 +922,53 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     return fail("desk needs list, answer or raise")
   }
 
+  if (command === "steer") {
+    const sub = argv[1]
+    if (sub === "list") {
+      const names = (await readdir(steerDir()).catch(() => [] as Array<string>)).filter((name) =>
+        name.endsWith(".md"),
+      )
+      if (names.length === 0) console.log("factory: no steering notes")
+      for (const name of names.sort((left, right) => left.localeCompare(right)))
+        console.log(name.slice(0, -3))
+      return
+    }
+    if (sub === "show") {
+      const parsed = parseArgs({
+        args: argv.slice(2),
+        options: { id: { type: "string" } },
+        allowPositionals: false,
+      })
+      const id = parsed.values.id
+      if (id === undefined) return fail("steer show needs --id")
+      const text = await readSteer({ id })
+      console.log(text === undefined ? "factory: no steering for " + id : text.trimEnd())
+      return
+    }
+    const parsed = parseArgs({
+      args: argv.slice(1),
+      options: {
+        id: { type: "string" },
+        text: { type: "string" },
+        by: { type: "string", default: process.env.USER ?? "human" },
+        json: { type: "boolean", default: false },
+      },
+      allowPositionals: false,
+    })
+    const id = parsed.values.id
+    const text = parsed.values.text
+    if (id === undefined || text === undefined)
+      return fail("steer needs --id and --text (or `steer show|list`)")
+    const record = await readWorkstream({ id })
+    const note = { at: new Date().toISOString(), by: parsed.values.by, text }
+    // The canonical note is under FACTORY_HOME; a bound workstream also gets the room's
+    // projection so the guest worker reads the same words while it runs.
+    await appendSteer({ id, note, room: record?.room })
+    if (parsed.values.json) console.log(JSON.stringify({ id, ...note }, null, 2))
+    else console.log("factory: steered " + id + " at " + note.at)
+    return
+  }
+
   if (command === "guard") {
     const parsed = parseArgs({
       args: argv.slice(1),
@@ -669,6 +984,29 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
           ? "no record owns " + path
           : verdict.record.id + " is on its branch " + verdict.branch),
     )
+    return
+  }
+
+  if (command === "room") {
+    const parsed = parseArgs({
+      args: argv.slice(1),
+      options: {
+        id: { type: "string" },
+        room: { type: "string" },
+        "room-root": { type: "string" },
+      },
+      allowPositionals: false,
+    })
+    const { id, room, "room-root": root } = parsed.values
+    if (id === undefined || room === undefined || root === undefined)
+      return fail("room needs --id, --room and --room-root")
+    const record = await readWorkstream({ id })
+    if (record === undefined) return fail("WorkstreamNotFound")
+    await writeWorkstream({
+      record: { ...record, room: { id: room, root }, updatedAt: new Date().toISOString() },
+      control: true,
+    })
+    console.log("factory: " + record.id + " room " + room + " (" + root + ")")
     return
   }
 
@@ -733,6 +1071,28 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       },
     })
     console.log("factory: " + record.id + " cursors set")
+    return
+  }
+
+  if (command === "priority") {
+    const parsed = parseArgs({
+      args: argv.slice(1),
+      options: { id: { type: "string" }, priority: { type: "string" } },
+      allowPositionals: false,
+    })
+    const { id } = parsed.values
+    const priority = parsed.values.priority
+    if (id === undefined || priority === undefined)
+      return fail("priority needs --id and --priority")
+    if (priority !== "normal" && priority !== "high")
+      return fail("--priority must be normal or high")
+    const record = await readWorkstream({ id })
+    if (record === undefined) return fail("WorkstreamNotFound")
+    await writeWorkstream({
+      record: { ...record, schedulingPriority: priority, updatedAt: new Date().toISOString() },
+      control: true,
+    })
+    console.log("factory: " + record.id + " scheduling priority set to " + priority)
     return
   }
 
@@ -814,6 +1174,165 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       control: true,
     })
     console.log("factory: " + record.id + " conventions " + path + " @ " + sha.slice(0, 12))
+    return
+  }
+
+  if (command === "attention") {
+    const parsed = parseArgs({
+      args: argv.slice(1),
+      options: {
+        id: { type: "string" },
+        session: { type: "string" },
+        once: { type: "boolean", default: false },
+        heartbeat: { type: "boolean", default: false },
+        interval: { type: "string" },
+        "max-interval": { type: "string" },
+      },
+      allowPositionals: false,
+    })
+    if (parsed.values.id === undefined) return fail("attention needs --id")
+    const record = await readWorkstream({ id: parsed.values.id })
+    if (record === undefined) return fail("WorkstreamNotFound")
+    const session = parsed.values.session ?? record.notify?.session
+    if (session === undefined)
+      return fail("attention needs --session or a workstream notify target")
+    const number = (
+      value: string | undefined,
+      fallback: number,
+      label: string,
+    ): number | string => {
+      if (value === undefined) return fallback
+      const parsedValue = Number(value)
+      return Number.isFinite(parsedValue) && parsedValue > 0
+        ? parsedValue
+        : label + " must be a positive number"
+    }
+    const initial = number(parsed.values.interval, 60_000, "--interval")
+    if (typeof initial === "string") return fail(initial)
+    const maximum = number(parsed.values["max-interval"], 1_800_000, "--max-interval")
+    if (typeof maximum === "string") return fail(maximum)
+    if (initial > maximum) return fail("--interval must not exceed --max-interval")
+
+    const heartbeat = parsed.values.heartbeat === true
+    let lastText: string | null = null
+    const sendAttention = async (
+      force: boolean,
+    ): Promise<"sent" | "same" | "failed" | "stopped"> => {
+      const served = await servedStatus()
+      const row = served.rows.find((entry) => entry.record.id === record.id)
+      if (row === undefined) {
+        console.log("factory: " + record.id + " attention stopped: workstream not found")
+        return "stopped"
+      }
+      const text = attentionText({
+        id: row.record.id,
+        phase: row.record.phase,
+        runningPass: row.truth.running?.pass ?? null,
+        pendingEvents: row.truth.pendingEvents,
+        nextEvent: row.truth.nextEvent?.id ?? null,
+        desk: row.truth.openDesk?.id ?? null,
+        held: row.truth.held?.reason ?? null,
+        checkpoint: row.record.checkpoint.sha ?? null,
+        commit: row.record.head ?? null,
+        lastPass: row.truth.lastReceipt?.pass ?? null,
+      })
+      // A running pass writes receipts and touches its record while its printed truth stays
+      // the same. The line, not the signature, is what a chief reads; do not send it twice.
+      // A plain start is also not news: seed the baseline instead of sending it. `--once`
+      // asks for that first line explicitly, and `--heartbeat` asks for every interval.
+      if (lastText === null && !force && !heartbeat) {
+        lastText = text
+        console.log("factory: " + record.id + " attention baseline")
+        return row.record.phase === "done" ? "stopped" : "same"
+      }
+      if (!force && !heartbeat && text === lastText) {
+        console.log("factory: " + record.id + " attention unchanged")
+        return "same"
+      }
+      const answer = sendSession({ session, text })
+      if (answer.sent) lastText = text
+      console.log(
+        "factory: " +
+          record.id +
+          " attention " +
+          (answer.sent ? "sent" : "not sent: " + (answer.detail ?? "unknown")),
+      )
+      if (row.record.phase === "done") return "stopped"
+      return answer.sent ? "sent" : "failed"
+    }
+
+    let interval = initial
+    const initialSend = await sendAttention(parsed.values.once)
+    if (parsed.values.once || initialSend === "stopped") return
+    for (;;) {
+      const waited = await waitForAttention({
+        seconds: Math.ceil(interval / 1000),
+        id: record.id,
+      })
+      const sent = await sendAttention(false)
+      if (sent === "stopped") return
+      if (sent === "sent") interval = initial
+      else if (!waited.changed) interval = Math.min(interval * 2, maximum)
+    }
+  }
+
+  if (command === "notify") {
+    const parsed = parseArgs({
+      args: argv.slice(1),
+      options: {
+        id: { type: "string" },
+        session: { type: "string" },
+        outcomes: { type: "string" },
+        transport: { type: "string" },
+        clear: { type: "boolean", default: false },
+      },
+      allowPositionals: false,
+    })
+    if (parsed.values.id === undefined) return fail("notify needs --id")
+    if (parsed.values.clear && parsed.values.session !== undefined)
+      return fail("--clear and --session are exclusive")
+    if (!parsed.values.clear && parsed.values.session === undefined)
+      return fail("notify needs --session or --clear")
+    const record = await readWorkstream({ id: parsed.values.id })
+    if (record === undefined) return fail("WorkstreamNotFound")
+    const requested =
+      parsed.values.outcomes === undefined
+        ? undefined
+        : parsed.values.outcomes
+            .split(",")
+            .map((outcome) => outcome.trim())
+            .filter((outcome) => outcome !== "")
+    const unknown = (requested ?? []).filter((outcome) => !Schema.is(NotifyOutcome)(outcome))
+    if (unknown.length > 0)
+      return fail("--outcomes must be done, blocked, gate or failed: " + unknown.join(", "))
+    const transport = parsed.values.transport
+    if (transport !== undefined && transport !== "intercom" && transport !== "board")
+      return fail("--transport must be intercom or board")
+    const notify: Notify | undefined = parsed.values.clear
+      ? undefined
+      : {
+          session: parsed.values.session as string,
+          ...(transport === undefined ? {} : { transport }),
+          ...(requested === undefined
+            ? {}
+            : {
+                outcomes: requested.filter((outcome): outcome is NotifyOutcome =>
+                  Schema.is(NotifyOutcome)(outcome),
+                ),
+              }),
+        }
+    await writeWorkstream({
+      record: { ...record, notify, updatedAt: new Date().toISOString() },
+      control: true,
+    })
+    console.log(
+      "factory: " +
+        record.id +
+        " notify " +
+        (notify === undefined
+          ? "cleared"
+          : notify.session + " " + (notify.outcomes ?? defaultNotifyOutcomes).join(",")),
+    )
     return
   }
 
@@ -1007,26 +1526,52 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
   if (command === "budget") {
     const parsed = parseArgs({
       args: argv.slice(1),
-      options: { id: { type: "string" }, "passes-per-phase": { type: "string" } },
+      options: {
+        id: { type: "string" },
+        "passes-per-phase": { type: "string" },
+        "wall-minutes": { type: "string" },
+      },
       allowPositionals: false,
     })
     const { id } = parsed.values
-    const passes = Number(parsed.values["passes-per-phase"])
-    if (id === undefined || parsed.values["passes-per-phase"] === undefined)
-      return fail("budget needs --id and --passes-per-phase")
-    if (!Number.isInteger(passes) || passes < 1)
+    if (id === undefined) return fail("budget needs --id")
+    if (
+      parsed.values["passes-per-phase"] === undefined &&
+      parsed.values["wall-minutes"] === undefined
+    )
+      return fail("budget needs --passes-per-phase or --wall-minutes")
+    const passes =
+      parsed.values["passes-per-phase"] === undefined
+        ? undefined
+        : Number(parsed.values["passes-per-phase"])
+    if (passes !== undefined && (!Number.isInteger(passes) || passes < 1))
       return fail("--passes-per-phase must be a positive integer")
+    const wall =
+      parsed.values["wall-minutes"] === undefined
+        ? undefined
+        : Number(parsed.values["wall-minutes"])
+    if (wall !== undefined && (!Number.isFinite(wall) || wall < 0))
+      return fail("--wall-minutes must be zero or a positive number")
     const record = await readWorkstream({ id })
     if (record === undefined) return fail("unknown workstream " + id)
     await writeWorkstream({
       record: {
         ...record,
-        budgets: { ...record.budgets, passesPerPhase: passes },
+        budgets: {
+          ...record.budgets,
+          ...(passes === undefined ? {} : { passesPerPhase: passes }),
+          ...(wall === undefined ? {} : { wallMinutesPerPass: wall }),
+        },
         updatedAt: new Date().toISOString(),
       },
       control: true,
     })
-    console.log("factory: " + id + " passes per phase -> " + passes)
+    console.log(
+      "factory: " +
+        id +
+        (passes === undefined ? "" : " passes per phase -> " + passes) +
+        (wall === undefined ? "" : " wall minutes -> " + (wall === 0 ? "none" : wall)),
+    )
     return
   }
 
@@ -1337,6 +1882,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       "room-root": { type: "string" },
       notify: { type: "string" },
       "notify-outcomes": { type: "string" },
+      "notify-transport": { type: "string" },
       pr: { type: "string" },
       id: { type: "string" },
       phase: { type: "string", default: "reconcile" },
@@ -1375,9 +1921,12 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     roomId === undefined || roomRoot === undefined ? undefined : { id: roomId, root: roomRoot }
   const notifySession = parsed.values.notify
   const outcomes = parsed.values["notify-outcomes"]
-  // An outcome list with no session names nobody to tell: it is a typo, not a default.
-  if (outcomes !== undefined && notifySession === undefined)
-    return fail("--notify-outcomes needs --notify <session>")
+  const transport = parsed.values["notify-transport"]
+  // An outcome or transport with no session names nobody to tell: it is a typo, not a default.
+  if ((outcomes !== undefined || transport !== undefined) && notifySession === undefined)
+    return fail("--notify-outcomes and --notify-transport need --notify <session>")
+  if (transport !== undefined && transport !== "intercom" && transport !== "board")
+    return fail("--notify-transport must be intercom or board")
   const requested =
     outcomes === undefined
       ? undefined
@@ -1393,6 +1942,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       ? undefined
       : {
           session: notifySession,
+          ...(transport === undefined ? {} : { transport }),
           ...(requested === undefined
             ? {}
             : {

@@ -634,6 +634,13 @@ export async function maintenance(options: {
       await writeWatermark(repoDir, config, new Date(Math.max(latestMerge, Date.now())))
     }
     const merged = mergedRaw
+      // Only this project's PRs: loop/<n> branch names are not unique across
+      // trackers that share one repo, and another project's loop/7 merging
+      // must not mark this tracker's issue 7 done.
+      .filter(
+        (pr) =>
+          config.integrationBranch === undefined || pr.baseRefName === config.integrationBranch,
+      )
       .map((pr) => ({ ...pr, issue: loopIssueNumber(pr.headRefName) }))
       .filter((pr): pr is MergedPr & { issue: number } => pr.issue !== null)
       // >=, not >: on a first-ever run the watermark initializes to the
@@ -707,22 +714,36 @@ export async function maintenance(options: {
 
     // ── Closed-unmerged loop PRs on unsteered issues ────────────────────
     const closed = (
-      await deps.ghJsonFn<{ number: number; headRefName: string; closedAt: string }[]>(
+      await deps.ghJsonFn<
+        { number: number; headRefName: string; baseRefName: string; closedAt: string }[]
+      >(
         repoDir,
         'pr',
         'list',
         '--state',
         'closed',
         '--json',
-        'number,headRefName,closedAt',
+        'number,headRefName,baseRefName,closedAt',
         '--limit',
         '50',
       )
     )
+      // Same namespace guard as the merged list above.
+      .filter(
+        (pr) =>
+          config.integrationBranch === undefined || pr.baseRefName === config.integrationBranch,
+      )
       .map((pr) => ({ ...pr, issue: loopIssueNumber(pr.headRefName) }))
       .filter(
-        (pr): pr is { number: number; headRefName: string; closedAt: string; issue: number } =>
-          pr.issue !== null,
+        (
+          pr,
+        ): pr is {
+          number: number
+          headRefName: string
+          baseRefName: string
+          closedAt: string
+          issue: number
+        } => pr.issue !== null,
       )
       .filter((pr) => watermark !== null && new Date(pr.closedAt) >= watermark)
     for (const pr of closed) {

@@ -73,9 +73,9 @@ export const servedStatus = async (input?: {
  * The attention a wait compares: everything a chief would act on, and nothing that merely ages.
  *
  * `ageMinutes` is deliberately absent. It changes on every read, so a signature that included
- * it would wake a wait that had nothing to wake for. `updatedAt` is present because it is the
- * one field that moves when a record is written for any reason — a notify target installed, a
- * gate installed, a phase changed — and every one of those is attention.
+ * it would wake a wait that had nothing to wake for. `updatedAt` is also absent: it moves when
+ * the record is touched for any reason, including a running pass's own bookkeeping, and a
+ * heartbeat must not be woken by a field its line does not show.
  *
  * @param status - the served truth.
  * @returns a stable string that changes exactly when attention does.
@@ -85,7 +85,6 @@ export const attentionOf = (status: Status): string =>
     rows: status.rows.map(({ record, truth }) => [
       record.id,
       record.phase,
-      record.updatedAt,
       record.head,
       record.checkpoint.sha,
       truth.running === null ? null : [truth.running.pass, truth.running.pid],
@@ -117,6 +116,8 @@ export const maxWaitIntervalMs = 1_800_000
 export interface WaitInput {
   /** How long the whole wait may last. A wait is bounded; it is not a daemon. */
   readonly seconds: number
+  /** One workstream to watch; absent means every workstream and every desk item. */
+  readonly id?: string | undefined
   readonly home?: string | undefined
   /** Milliseconds since epoch; injected so a test can advance time without sleeping. */
   readonly now?: (() => number) | undefined
@@ -186,6 +187,15 @@ const watchHome = (home: string, notify: () => void): (() => void) => {
 export const waitForAttention = async (input: WaitInput): Promise<WaitResult> => {
   const home = input.home ?? factoryHome()
   const now = input.now ?? Date.now
+  // A pump for one workstream must not wake for another one's receipt. The watch is still
+  // directory-wide, but the read is narrowed before it becomes attention.
+  const only = (status: Status): Status =>
+    input.id === undefined
+      ? status
+      : {
+          rows: status.rows.filter((row) => row.record.id === input.id),
+          desk: status.desk.filter((item) => item.workstream === input.id),
+        }
   const sleep = input.sleep ?? sleepFor
   const started = now()
   const deadline = started + input.seconds * 1000
@@ -222,7 +232,7 @@ export const waitForAttention = async (input: WaitInput): Promise<WaitResult> =>
     })
 
   try {
-    let status = await servedStatus({ home, now: now() })
+    let status = only(await servedStatus({ home, now: now() }))
     let attention = attentionOf(status)
     let polls = 1
     for (;;) {
@@ -236,7 +246,7 @@ export const waitForAttention = async (input: WaitInput): Promise<WaitResult> =>
         intervals.push(interval)
         if (await pause(interval)) step += 1
       }
-      status = await servedStatus({ home, now: now() })
+      status = only(await servedStatus({ home, now: now() }))
       const current = attentionOf(status)
       polls += 1
       if (current !== attention)

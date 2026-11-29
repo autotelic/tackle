@@ -26,6 +26,7 @@ import { readRun, startRoomRun } from "@autotelic/room/run"
 import { observeService } from "@autotelic/room/Service"
 import { observeVmService, readVmStatus, vmHttp, vmSocketFile } from "@autotelic/room/VmSupervisor"
 import { activityOf } from "./factory/activity.ts"
+import { diskPeerDirectory, httpTransport, resolvePeer } from "./mailbox/peer.ts"
 import { answerDesk, listDesk } from "./factory/desk.ts"
 import { listReports } from "./factory/report.ts"
 import { listWorkstreamIssues, listWorkstreams } from "./factory/store.ts"
@@ -67,8 +68,10 @@ const usage = [
   "  board adopt --path <worktree> --project <linear> --label <label> [factory options]",
   "  board event --id <id> --kind <kind> [--payload <json>] [--at <iso>]",
   "  board daemon start|run|stop --worker <command> [--interval <ms>]",
-  "  board run|watch|report|phase|cursor|budget|desk … (factory commands)",
+  "  board run|watch|report|phase|cursor|budget|desk|steer … (factory commands)",
   "  board queue [--root .room] [--json]",
+  "  board peer add --did <did> --url <document-url> [--home <dir>]",
+  "  board peer list [--home <dir>] [--json]",
   "",
   "board up serves /health, /presence, /fleet, /queue, /factory, /rooms, /rooms/<id>/open, /preview/<workstream>/ and /open",
   "while it holds the lock.",
@@ -1358,15 +1361,59 @@ const factoryCommands = new Set([
   "budget",
   "daemon",
   "desk",
+  "steer",
   "link",
   "worker",
   "guard",
 ])
 
+/** `board peer`: resolve a DID document, then remember the endpoint it advertised. */
+const peer = async (args: ReadonlyArray<string>): Promise<void> => {
+  const sub = args[0]
+  const parsed = parseArgs({
+    args: args.slice(1),
+    options: {
+      did: { type: "string" },
+      url: { type: "string" },
+      home: { type: "string", default: process.env.FACTORY_HOME ?? join(homedir(), ".factory") },
+      json: { type: "boolean", default: false },
+    },
+    allowPositionals: false,
+  })
+  const directory = diskPeerDirectory(parsed.values.home)
+  if (sub === "add") {
+    if (parsed.values.did === undefined || parsed.values.url === undefined)
+      return fail("peer add needs --did and --url", EXIT.usage)
+    const resolved = await resolvePeer({
+      did: parsed.values.did,
+      url: parsed.values.url,
+      transport: httpTransport(),
+    })
+    await directory.put(resolved)
+    console.log(JSON.stringify(resolved, null, 2))
+    return
+  }
+  if (sub === "list") {
+    const peers = await directory.all()
+    if (parsed.values.json) {
+      console.log(JSON.stringify(peers, null, 2))
+      return
+    }
+    for (const known of peers) console.log(known.did + "  " + known.url)
+    return
+  }
+  return fail("peer needs add or list", EXIT.usage)
+}
+
 const main = async (): Promise<void> => {
   const command = process.argv[2]
   if (command === undefined || command === "--help" || command === "-h") {
     console.log(usage)
+    return
+  }
+  // Peer commands resolve their own document before board's parser sees the flags.
+  if (command === "peer") {
+    await peer(process.argv.slice(3))
     return
   }
   // Factory commands take their own flags; delegate before board's parser sees them.

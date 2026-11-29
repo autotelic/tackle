@@ -1,0 +1,184 @@
+import { join } from "node:path"
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
+import { factoryHome, type SchedulingPriority } from "./store.ts"
+
+/**
+ * The fleet dispatcher: one decision for the whole shop.
+ *
+ * The daemon used to start a pass inside each workstream's own poll loop, so the fastest loop
+ * (or the one with the largest queue) took the slots. Here every eligible workstream competes
+ * in one ranking, and the global fleet limit and a per-workstream cooldown are applied before
+ * anything starts. The ranking is a pure function so the daemon and a test answer the same
+ * question; the only state is the persisted "when did this workstream last start" stamp, which
+ * survives a daemon restart.
+ */
+
+/** How long one workstream must wait between two pass starts it wins. */
+export const DEFAULT_COOLDOWN_MS = 60_000
+
+/** The cooldown from `FACTORY_COOLDOWN_MS`. A malformed value is the default, not zero. */
+export const cooldownMs = (
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): number => {
+  const value = Number(env.FACTORY_COOLDOWN_MS)
+  return Number.isInteger(value) && value >= 0 ? value : DEFAULT_COOLDOWN_MS
+}
+
+/** High priority sorts before normal; age only breaks ties inside a priority class. */
+export const priorityRank = (priority: SchedulingPriority): number => (priority === "high" ? 0 : 1)
+
+/** One pending event as the scheduler sees it: an id, when it arrived, and what it is. */
+export interface PendingWork {
+  readonly id: string
+  readonly at: string
+  readonly kind?: string | undefined
+  readonly payload?: unknown
+}
+
+/** One workstream's share of the queue. */
+export interface SchedulerWorkstream {
+  readonly id: string
+  readonly priority: SchedulingPriority
+  readonly phase: string
+  readonly pending: ReadonlyArray<PendingWork>
+}
+
+const resumable = (event: PendingWork): boolean => {
+  if (event.kind !== "desk") return false
+  const choice = event.payload
+  return (
+    typeof choice === "object" &&
+    choice !== null &&
+    (choice as { readonly choice?: unknown }).choice === "resume"
+  )
+}
+
+/**
+ * A workstream may run a pass only when it has work it could actually spend one on.
+ *
+ * `done` is retired. `blocked` is held by a desk decision, and only the `resume` answer lifts
+ * it — a pending review must not run a pass behind a human's unanswered hold.
+ */
+export const eligibleWorkstream = (workstream: SchedulerWorkstream): boolean => {
+  if (workstream.phase === "done") return false
+  if (workstream.pending.length === 0) return false
+  if (workstream.phase === "blocked") return workstream.pending.some(resumable)
+  return true
+}
+
+/** The oldest pending event for a workstream, or null when it has none. */
+export const oldestPending = (workstream: SchedulerWorkstream): PendingWork | null => {
+  let oldest: PendingWork | null = null
+  for (const event of workstream.pending) {
+    const at = Date.parse(event.at)
+    if (!Number.isFinite(at)) continue
+    if (oldest === null || at < Date.parse(oldest.at)) oldest = event
+  }
+  // A log whose timestamps are all unreadable still has work; fall back to its first entry so
+  // the queue is late rather than silently absent.
+  return oldest ?? workstream.pending[0] ?? null
+}
+
+export interface ScheduleChoice {
+  readonly workstream: string
+  readonly priority: SchedulingPriority
+  readonly event: PendingWork
+}
+
+export interface ScheduleInput {
+  readonly workstreams: ReadonlyArray<SchedulerWorkstream>
+  /** Epoch milliseconds; passed in so the test's clock is the scheduler's clock. */
+  readonly now: number
+  readonly lastStarted: Readonly<Record<string, string>>
+  readonly cooldownMs?: number
+  readonly slots?: { readonly held: number; readonly limit: number } | undefined
+}
+
+/**
+ * Choose the one pass the fleet may start now, or none.
+ *
+ * Order: the fleet ceiling first (nothing starts when every slot is held), then the
+ * per-workstream cooldown, then priority, then the oldest pending event. Age is the final key
+ * inside one priority class: a high-priority parent outranks an older normal child, and two
+ * normal workstreams are served oldest-first.
+ */
+export const choosePass = (input: ScheduleInput): ScheduleChoice | null => {
+  const slots = input.slots
+  if (slots !== undefined && slots.limit > 0 && slots.held >= slots.limit) return null
+  const cooldown = input.cooldownMs ?? DEFAULT_COOLDOWN_MS
+  const candidates: Array<{
+    readonly workstream: SchedulerWorkstream
+    readonly event: PendingWork
+    readonly rank: number
+    readonly at: number
+  }> = []
+  for (const workstream of input.workstreams) {
+    if (!eligibleWorkstream(workstream)) continue
+    const event = oldestPending(workstream)
+    if (event === null) continue
+    const started = Date.parse(input.lastStarted[workstream.id] ?? "")
+    // An unreadable stamp is "never started", never an infinite cool-down.
+    if (Number.isFinite(started) && input.now - started < cooldown) continue
+    const at = Date.parse(event.at)
+    candidates.push({
+      workstream,
+      event,
+      rank: priorityRank(workstream.priority),
+      at: Number.isFinite(at) ? at : Number.MAX_SAFE_INTEGER,
+    })
+  }
+  candidates.sort(
+    (left, right) =>
+      left.rank - right.rank ||
+      left.at - right.at ||
+      left.workstream.id.localeCompare(right.workstream.id),
+  )
+  const chosen = candidates[0]
+  return chosen === undefined
+    ? null
+    : {
+        workstream: chosen.workstream.id,
+        priority: chosen.workstream.priority,
+        event: chosen.event,
+      }
+}
+
+/** When each workstream last won a pass. Persisted so a daemon restart keeps the cooldown. */
+export const ScheduleState = Schema.Struct({
+  lastStarted: Schema.Record(Schema.String, Schema.String),
+})
+export type ScheduleState = typeof ScheduleState.Type
+
+export const scheduleStateFile = (home?: string | undefined): string =>
+  join(home ?? factoryHome(), "fleet", "schedule.json")
+
+const EMPTY: ScheduleState = { lastStarted: {} }
+
+/** Read the scheduler state; a missing or malformed file is an empty memory, not a failure. */
+export const readScheduleState = async (input?: {
+  readonly home?: string | undefined
+}): Promise<ScheduleState> => {
+  const text = await readFile(scheduleStateFile(input?.home), "utf8").catch(() => undefined)
+  if (text === undefined) return EMPTY
+  const decoded = Schema.decodeResult(Schema.fromJsonString(ScheduleState))(text)
+  return Result.isSuccess(decoded) ? decoded.success : EMPTY
+}
+
+/** Record that a workstream started a pass now, merging with the other workstreams' stamps. */
+export const recordPassStart = async (input: {
+  readonly id: string
+  readonly at: string
+  readonly home?: string | undefined
+}): Promise<void> => {
+  const state = await readScheduleState({ home: input.home })
+  const path = scheduleStateFile(input.home)
+  await mkdir(join(input.home ?? factoryHome(), "fleet"), { recursive: true })
+  const temporary = path + ".tmp"
+  await writeFile(
+    temporary,
+    JSON.stringify({ lastStarted: { ...state.lastStarted, [input.id]: input.at } }, null, 2) + "\n",
+  )
+  await rename(temporary, path)
+}

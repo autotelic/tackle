@@ -6,7 +6,16 @@ import { Option } from "effect"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { activityOf } from "./activity.ts"
-import { appendEvent, consumeEvents, readEvents, type Event } from "./events.ts"
+import {
+  appendEvent,
+  appendEvents,
+  consumeEvents,
+  readEvents,
+  reopenEvents,
+  provenanceOf,
+  Provenance,
+  type Event,
+} from "./events.ts"
 import { isProtectedPath, passesUsed, runPass, type PassOutcome } from "./kernel.ts"
 import { readWorkstream, writeWorkstream, type Workstream } from "./store.ts"
 import { answerDesk, listAnswers, listDesk, raiseDesk, readDesk } from "./desk.ts"
@@ -20,6 +29,7 @@ export const WatchEvent = Schema.Struct({
   payload: Schema.Unknown,
   headSha: Schema.optional(Schema.String),
   actor: Schema.optional(Schema.String),
+  provenance: Schema.optional(Provenance),
 })
 export type WatchEvent = typeof WatchEvent.Type
 
@@ -68,13 +78,85 @@ const Github = Schema.Struct({
   ),
 })
 
+/** A Linear state, as itself or as the `{ name, type }` the API serializes. */
+const LinearState = Schema.Union([
+  Schema.String,
+  Schema.Struct({ name: Schema.String, type: Schema.optional(Schema.String) }),
+])
+
 const LinearIssue = Schema.Struct({
   id: Schema.String,
   identifier: Schema.String,
   title: Schema.String,
+  description: Schema.optional(Schema.String),
+  labels: Schema.optional(
+    Schema.Array(Schema.Struct({ id: Schema.optional(Schema.String), name: Schema.String })),
+  ),
   updatedAt: Schema.String,
+  priority: Schema.optional(Schema.Union([Schema.Finite, Schema.Null])),
+  state: Schema.optional(LinearState),
   project: Schema.optional(Schema.Struct({ id: Schema.String, name: Schema.String })),
 })
+
+/**
+ * Whether an issue belongs to this workstream's scope.
+ *
+ * A Linear project is not a workstream. P-AUT-128 contains N1-N11 tickets explicitly marked
+ * `(external)` and handed to other workstreams; ingesting them spends this workstream's passes
+ * on someone else's ticket. The excluded label is the durable form; the title/body marker is
+ * the current reality of those tickets.
+ */
+export const linearIssueInScope = (issue: {
+  readonly title: string
+  readonly description?: string | undefined
+  readonly labels?: ReadonlyArray<{ readonly name: string }> | undefined
+}): boolean => {
+  const labels = issue.labels ?? []
+  if (labels.some((label) => label.name.toLowerCase() === "external")) return false
+  return !/\(external\)/iu.test(issue.title) && !/\(external\)/iu.test(issue.description ?? "")
+}
+
+/**
+ * Whether an issue is deliberately held out of the driver's queue.
+ *
+ * A hold is not a state change: the issue stays open, so the project is not retired, but the
+ * driver does not spend a pass on it. It is the chief's course-change lever and the durable
+ * record of "not in this wave", unlike retiring an event, which is reactive.
+ */
+export const linearIssueHeld = (issue: {
+  readonly labels?: ReadonlyArray<{ readonly name: string }> | undefined
+}): boolean =>
+  (issue.labels ?? []).some((label) => {
+    const name = label.name.trim().toLowerCase()
+    return name === "hold" || name === "queue: hold" || name === "queue:hold"
+  })
+
+/** Linear priority order for the driver: urgent, high, medium, low, then none. */
+const linearPriorityRank = (issue: { readonly priority?: number | null | undefined }): number => {
+  const priority = issue.priority
+  return typeof priority === "number" && priority >= 1 && priority <= 4 ? priority : 5
+}
+
+/**
+ * Whether a Linear issue is closed, and therefore not work.
+ *
+ * Closing an issue touches `updatedAt`, so a poll that reads only the cursor wakes a pass for a
+ * ticket a human already finished. The state name is the human-visible truth; the type is what
+ * survives a team renaming "Done", so both are read. An issue whose state was not serialized is
+ * treated as open, because dropping work is worse than one wasted pass.
+ */
+const linearIssueClosed = (state: typeof LinearState.Type | undefined): boolean => {
+  if (state === undefined) return false
+  const name = (typeof state === "string" ? state : state.name).trim().toLowerCase()
+  const type = typeof state === "string" ? undefined : state.type?.trim().toLowerCase()
+  return (
+    name === "done" ||
+    name === "canceled" ||
+    name === "cancelled" ||
+    type === "completed" ||
+    type === "canceled"
+  )
+}
 
 const run = (input: { readonly command: string; readonly args: ReadonlyArray<string> }) => {
   const result = spawnSync(input.command, [...input.args], { encoding: "utf8" })
@@ -273,11 +355,16 @@ const checkEvents = (input: {
       headRefOid: input.head,
       state,
       failed: failed.map(checkName),
+      failedChecks: failed.map((check) => ({
+        name: checkName(check),
+        detailsUrl: check.detailsUrl ?? null,
+      })),
       checks: input.checks.map((check) => ({
         name: checkName(check),
         state: checkState(check),
         conclusion: check.conclusion ?? null,
         status: check.status ?? null,
+        detailsUrl: check.detailsUrl ?? null,
         completedAt: check.completedAt ?? null,
       })),
     },
@@ -400,32 +487,144 @@ export const deskEvents = async (input: {
   return events
 }
 
-/** Read Linear issue changes for this workstream's project after the cursor. */
-export const linearEvents = (input: {
+/**
+ * The project's open Linear issues, or `undefined` when there is no project or no readable list.
+ *
+ * `undefined` is not the same as `[]`: an unreadable list is not evidence that the project is
+ * finished, so only a successful empty read lets the boundary retire the workstream.
+ */
+const openProjectIssues = (input: {
   readonly record: Workstream
   readonly runLinear?: ((args: ReadonlyArray<string>) => Result.Result<string, string>) | undefined
-}): ReadonlyArray<WatchEvent> => {
-  if (input.record.linearProjectId === undefined) return []
+}): ReadonlyArray<typeof LinearIssue.Type> | undefined => {
+  if (input.record.linearProjectId === undefined) return undefined
   const linear = input.runLinear ?? ((args) => run({ command: "linearis", args }))
   const result = linear(["issues", "list", "--limit", "250"])
-  if (Result.isFailure(result)) return []
+  if (Result.isFailure(result)) return undefined
   const json = Schema.decodeResult(Schema.fromJsonString(Schema.Unknown))(result.success)
-  if (Result.isFailure(json)) return []
+  if (Result.isFailure(json)) return undefined
   const decoded = Schema.decodeUnknownResult(Schema.Array(LinearIssue))(json.success)
-  if (Result.isFailure(decoded)) return []
+  if (Result.isFailure(decoded)) return undefined
+  return decoded.success.filter(
+    (issue) =>
+      issue.project?.id === input.record.linearProjectId &&
+      linearIssueInScope(issue) &&
+      !linearIssueClosed(issue.state),
+  )
+}
+
+const issueEvent = (issue: typeof LinearIssue.Type): WatchEvent => ({
+  id: "linear:issue:" + issue.id,
+  kind: "issue",
+  at: issue.updatedAt,
+  payload: {
+    identifier: issue.identifier,
+    title: issue.title,
+    priority: issue.priority ?? 0,
+    ...(issue.description === undefined ? {} : { description: issue.description }),
+  },
+  provenance: provenanceOf({
+    source: "linear",
+    ref: issue.identifier,
+    title: issue.title,
+    evidence: "Linear issue " + issue.identifier + " updated " + issue.updatedAt,
+    key: "linear:issue:" + issue.id,
+  }),
+})
+
+/**
+ * Read the project's open Linear issues, after the cursor or the whole open set.
+ *
+ * A poll reads only issues updated after the workstream's Linear cursor, so a pass that already
+ * saw an issue is not handed it twice. The pass boundary uses the other rule: every open issue is
+ * work until it is Done, so `allOpen` drops the cursor and queues the project's whole open set.
+ * The event ids are deterministic, so a re-poll cannot duplicate one.
+ */
+/**
+ * Queue the project's open set without starting a pass.
+ *
+ * `watchOnce` does the same read while it is already awake, but it is one call per workstream
+ * loop and that loop can be asleep, inside a pass, or behind a slow source. The daemon calls this
+ * independently so "there is work but no event" cannot wait for a pass to notice it.
+ *
+ * @param input - the workstream, timestamp, and optional Linear reader.
+ * @returns the ids appended by this read.
+ */
+export const queueOpenSet = async (input: {
+  readonly id: string
+  readonly at: string
+  readonly home?: string | undefined
+  readonly runLinear?: ((args: ReadonlyArray<string>) => Result.Result<string, string>) | undefined
+}): Promise<ReadonlyArray<string>> => {
+  const record = await readWorkstream({ id: input.id, home: input.home })
+  if (record === undefined || record.linearProjectId === undefined) return []
+  // Check the local queue before touching Linear. A pending task already owns the next pass;
+  // a network read that cannot change that decision is pure wall time.
+  const pending = (await readEvents({ id: input.id, home: input.home })).some(
+    (event) => event.status === "pending" && event.kind === "task",
+  )
+  if (pending) return []
+  const open = openProjectIssues({ record, runLinear: input.runLinear })
+  if (open === undefined) return []
+  const candidates = open
+    .filter((item) => !linearIssueHeld(item))
+    .sort(
+      (left, right) =>
+        linearPriorityRank(left) - linearPriorityRank(right) ||
+        Date.parse(left.updatedAt) - Date.parse(right.updatedAt),
+    )
+    .map((issue) => ({ ...issueEvent(issue), status: "pending" as const }))
+  const appended: Array<string> = [
+    ...(await appendEvents({ id: input.id, events: candidates, home: input.home })),
+  ]
+  // A Linear event id is stable for the issue's whole life. If a previous pass consumed it but
+  // the issue is still open, appending is a no-op and the open set would stay invisible. Re-arm
+  // the existing row instead; the log stays one event per issue.
+  // Refresh every existing row with the current payload too: a ticket body can change while
+  // the event is still pending, and a fresh payload must reach the next continuity note.
+  appended.push(
+    ...(await reopenEvents({
+      id: input.id,
+      ids: candidates.map((event) => event.id),
+      events: candidates,
+      at: input.at,
+      home: input.home,
+    })),
+  )
+  return appended
+}
+
+export const linearEvents = (input: {
+  readonly record: Workstream
+  readonly allOpen?: boolean | undefined
+  readonly runLinear?: ((args: ReadonlyArray<string>) => Result.Result<string, string>) | undefined
+}): ReadonlyArray<WatchEvent> => {
+  const open = openProjectIssues(input)
+  if (open === undefined) return []
   const since = Date.parse(input.record.cursors.linear || "1970-01-01T00:00:00.000Z")
-  return decoded.success
+  return open
     .filter(
       (issue) =>
-        issue.project?.id === input.record.linearProjectId && Date.parse(issue.updatedAt) > since,
+        (input.allOpen === true || Date.parse(issue.updatedAt) > since) && !linearIssueHeld(issue),
     )
-    .map((issue) => ({
-      id: "linear:issue:" + issue.id,
-      kind: "issue",
-      at: issue.updatedAt,
-      payload: { identifier: issue.identifier, title: issue.title },
-    }))
+    .sort(
+      (left, right) =>
+        linearPriorityRank(left) - linearPriorityRank(right) ||
+        Date.parse(left.updatedAt) - Date.parse(right.updatedAt),
+    )
+    .map(issueEvent)
 }
+
+/** A pending event that spends a pass. A passed check, a merged PR, and a desk answer do not. */
+const isWork = (event: WatchEvent): boolean =>
+  event.kind === "task" ||
+  event.kind === "issue" ||
+  event.kind === "review" ||
+  event.kind === "comment" ||
+  event.kind === "report" ||
+  event.kind === "check-failed" ||
+  event.kind === "merge-conflict" ||
+  event.kind === "parent"
 
 /**
  * A done workstream that receives new PR work is not done: a conflict or a moved parent base is
@@ -477,7 +676,43 @@ const CheckPayload = Schema.Struct({
   state: Schema.String,
   headRefOid: Schema.optional(Schema.String),
   failed: Schema.optional(Schema.Array(Schema.String)),
+  failedChecks: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        name: Schema.String,
+        detailsUrl: Schema.optional(Schema.NullOr(Schema.String)),
+      }),
+    ),
+  ),
 })
+
+/** Pull the failing lines once, in the daemon, instead of letting the worker do gh archaeology. */
+const failedLogLines = (input: {
+  readonly checks: ReadonlyArray<{
+    readonly name: string
+    readonly detailsUrl?: string | null | undefined
+  }>
+  readonly repo: string
+  readonly runGh?: ((args: ReadonlyArray<string>) => Result.Result<string, string>) | undefined
+}): string => {
+  const gh = input.runGh ?? ((args) => run({ command: process.env.GH_BIN ?? "gh", args }))
+  const runs = [
+    ...new Set(
+      input.checks.flatMap((check) => {
+        const match = /\/runs\/(\d+)/u.exec(check.detailsUrl ?? "")
+        return match?.[1] === undefined ? [] : [match[1]]
+      }),
+    ),
+  ]
+  const chunks: Array<string> = []
+  for (const runId of runs) {
+    const answer = gh(["run", "view", runId, "--log-failed", "--repo", input.repo])
+    if (!Result.isSuccess(answer)) continue
+    const lines = answer.success.split("\n").filter((line) => line.trim() !== "")
+    chunks.push(lines.slice(-120).join("\n"))
+  }
+  return chunks.join("\n\n").slice(-6000)
+}
 
 /** A commit already in the worktree's history is not new work for this workstream. */
 const ownCommit = (input: {
@@ -524,6 +759,13 @@ export const watchOnce = async (input: {
   readonly at: string
   readonly home?: string | undefined
   readonly events?: ReadonlyArray<WatchEvent>
+  /**
+   * Whether this poll may start a pass directly. The daemon polls with `false` and lets the
+   * fleet dispatcher choose across workstreams; a CLI watch and the dispatcher pass `true`.
+   */
+  readonly startPass?: boolean | undefined
+  /** Skip the source pollers; used when the caller already supplied `events`. */
+  readonly poll?: boolean | undefined
   readonly runGh?: ((args: ReadonlyArray<string>) => Result.Result<string, string>) | undefined
   readonly runGit?: ((args: ReadonlyArray<string>) => Result.Result<string, string>) | undefined
   readonly runLinear?: ((args: ReadonlyArray<string>) => Result.Result<string, string>) | undefined
@@ -531,15 +773,44 @@ export const watchOnce = async (input: {
   const found = await readWorkstream({ id: input.id, home: input.home })
   if (found === undefined) return { appended: [], passes: [] }
   let record = found
-  const polled = [
-    ...githubEvents({ record, runGh: input.runGh, at: input.at }),
-    ...baseEvents({ record, runGit: input.runGit }),
-    ...linearEvents({ record, runLinear: input.runLinear }),
-    ...(await reportEvents({ record })),
-    ...(await deskEvents({ record, home: input.home })),
-  ]
+  let readExisting = await readEvents({ id: input.id, home: input.home })
+  // A pending task is the work this pass runs. Queueing the project's open issues beside it
+  // would start a second pass on the same turn and split the effort; the open set waits until
+  // the task is consumed, then the next boundary queues it.
+  const pendingTask = readExisting.some(
+    (event) => event.status === "pending" && event.kind === "task",
+  )
+  // Read the project once: the open set is both the work to queue and the evidence that the
+  // project is finished. `undefined` means the list could not be read, which is not "done".
+  const open =
+    pendingTask || input.poll === false
+      ? undefined
+      : openProjectIssues({ record, runLinear: input.runLinear })
+  const queueable = open?.filter((issue) => !linearIssueHeld(issue)) ?? undefined
+  // `watchOnce` must re-arm its own open set too, not rely on the daemon's extra tick: a CLI
+  // watch once has no tick. A consumed id whose issue is still open is pending again here.
+  if (queueable !== undefined) {
+    const openEvents = queueable.map(issueEvent)
+    await reopenEvents({
+      id: input.id,
+      ids: openEvents.map((event) => event.id),
+      events: openEvents,
+      at: input.at,
+      home: input.home,
+    })
+    readExisting = await readEvents({ id: input.id, home: input.home })
+  }
+  const polled =
+    input.poll === false
+      ? []
+      : [
+          ...githubEvents({ record, runGh: input.runGh, at: input.at }),
+          ...baseEvents({ record, runGit: input.runGit }),
+          ...(pendingTask || queueable === undefined ? [] : queueable.map(issueEvent)),
+          ...(await reportEvents({ record })),
+          ...(await deskEvents({ record, home: input.home })),
+        ]
   const candidates = input.events ?? polled
-  const readExisting = await readEvents({ id: input.id, home: input.home })
   const staleDesk = readExisting
     .filter(
       (event) =>
@@ -574,6 +845,23 @@ export const watchOnce = async (input: {
     queued.set(event.id, { id: event.id, kind: event.kind, at: event.at, payload: event.payload })
   }
   const consumed = existing.filter((event) => event.status === "consumed").map((event) => event.id)
+  // A project that has run to Done is finished: the open set is empty and nothing in the queue
+  // would spend a pass. Without this the boundary would poll an empty open set forever and the
+  // pass ceiling would be the only stop. Only a successful empty read counts, and a pending task
+  // in the queue is work, so a running pass is never retired out from under itself. A blocked or
+  // landing workstream is not retired: a desk answer and an unlanded PR are still owed.
+  if (
+    open !== undefined &&
+    record.phase !== "done" &&
+    record.phase !== "blocked" &&
+    record.phase !== "land"
+  ) {
+    const work = [...queued.values()].some(isWork)
+    if (open.length === 0 && !work) {
+      record = { ...record, phase: "done", updatedAt: input.at }
+      await writeWorkstream({ record, home: input.home })
+    }
+  }
   const used = await passesUsed({ id: input.id, home: input.home })
   // A blocked workstream with no open desk is held by a decision nobody can answer. New review
   // work must not sit behind that stale hold; a real open desk still blocks the event.
@@ -582,7 +870,7 @@ export const watchOnce = async (input: {
   )
   const progress = (await activityOf({ record, home: input.home, now: Date.parse(input.at) }))
     .progress
-  if (progress.stalled && progress.signature !== null) {
+  if (record.phase !== "done" && progress.stalled && progress.signature !== null) {
     // A stall is a question worth recording, but not a gate on the queue. The card says what
     // changed and what did not; silence keeps the event moving.
     const key = progress.signature.replace(/[^a-zA-Z0-9]/gu, "").slice(0, 16)
@@ -605,13 +893,60 @@ export const watchOnce = async (input: {
   }
   const appended: Array<string> = []
   const passes: Array<PassOutcome> = []
+  let started = false
   const priority = (kind: string): number => (kind === "review" ? 0 : kind === "comment" ? 1 : 2)
+  const issueRank = (event: WatchEvent): number => {
+    if (event.kind !== "issue") return 0
+    const payload = event.payload as { readonly priority?: unknown } | undefined
+    const value = payload?.priority
+    return typeof value === "number" ? linearPriorityRank({ priority: value }) : 5
+  }
   for (const event of [...queued.values()].sort(
     (left, right) =>
-      priority(left.kind) - priority(right.kind) || Date.parse(left.at) - Date.parse(right.at),
+      priority(left.kind) - priority(right.kind) ||
+      issueRank(left) - issueRank(right) ||
+      Date.parse(left.at) - Date.parse(right.at),
   )) {
     const previous = known.get(event.id)
     if (previous?.status === "consumed") continue
+    // A build pass forwards through tickets. CI is a landing gate; a red check is not work
+    // until the workstream is ready to land, and a stale check-failed task is retired here.
+    if (record.phase === "build" && event.kind === "check-failed") {
+      if (previous === undefined)
+        await appendEvent({
+          id: input.id,
+          home: input.home,
+          event: { ...event, status: "consumed" },
+        })
+      else await consumeEvents({ id: input.id, ids: [event.id], home: input.home })
+      appended.push(event.id)
+      continue
+    }
+    // A conflict event is tied to the parent head it was computed at. Once it has been
+    // attempted and that parent has not moved, another pass would only re-prove ancestry.
+    if (
+      record.phase === "build" &&
+      event.kind === "merge-conflict" &&
+      previous?.status === "pending"
+    ) {
+      const payload = event.payload as { readonly baseRefOid?: unknown } | undefined
+      if (typeof payload?.baseRefOid === "string" && payload.baseRefOid === record.baseSha) {
+        await consumeEvents({ id: input.id, ids: [event.id], home: input.home })
+        appended.push(event.id)
+        continue
+      }
+    }
+    if (record.phase === "build" && event.kind === "check") {
+      if (previous === undefined)
+        await appendEvent({
+          id: input.id,
+          home: input.home,
+          event: { ...event, status: "consumed" },
+        })
+      else await consumeEvents({ id: input.id, ids: [event.id], home: input.home })
+      appended.push(event.id)
+      continue
+    }
     if (ownPassedCheck({ event, record })) {
       if (previous === undefined)
         await appendEvent({
@@ -673,7 +1008,7 @@ export const watchOnce = async (input: {
               head +
               " for: " +
               (check.success.failed ?? []).join(", ") +
-              ". Fix these jobs, commit, push, and stop. Do not wait for CI.",
+              ". Fix these jobs from the local gates, commit, push, and stop. Do not wait for CI and do not run gh.",
           },
           status: "pending",
           actor: "github",
@@ -712,7 +1047,7 @@ export const watchOnce = async (input: {
           })
         else await consumeEvents({ id: input.id, ids: [event.id], home: input.home })
         appended.push(event.id)
-        if (!knownTask) {
+        if (!knownTask && input.startPass !== false) {
           const pass = await runPass({
             id: input.id,
             worker: input.worker,
@@ -785,7 +1120,10 @@ export const watchOnce = async (input: {
       })
       appended.push(event.id)
     }
-    if (!decision.wake) continue
+    // Append every candidate in this poll, but start at most one pass. The remaining events
+    // are pending for the next poll, with that poll's own timestamp.
+    if (input.startPass === false || !decision.wake || started) continue
+    started = true
     const pass = await runPass({
       id: input.id,
       worker: input.worker,

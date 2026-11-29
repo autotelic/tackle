@@ -1,0 +1,194 @@
+import { spawnSync } from "node:child_process"
+import { dirname, basename } from "node:path"
+import { readEvents, type Event } from "./events.ts"
+
+/** The paths a `git status --porcelain` line list changed. */
+export const changedPaths = (status: string): ReadonlyArray<string> =>
+  status
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 3)
+    .map((line) => line.slice(3).trim())
+
+/** Linear escapes underscores in prose; git paths do not. Match the same string. */
+export const normalizeContractText = (text: string): string =>
+  text.replaceAll("\\\\_", "_").replaceAll("\\_", "_")
+
+const textOf = (payload: unknown): string => {
+  if (typeof payload !== "object" || payload === null) return ""
+  const value = payload as {
+    readonly identifier?: unknown
+    readonly title?: unknown
+    readonly description?: unknown
+    readonly task?: unknown
+  }
+  return normalizeContractText(
+    [value.identifier, value.title, value.description, value.task]
+      .filter((part): part is string => typeof part === "string")
+      .join("\n"),
+  )
+}
+
+const PATH_PREFIXES = [
+  "packages",
+  "services",
+  "scripts",
+  "docs",
+  "tools",
+  "apps",
+  "examples",
+  "infra",
+  ".github",
+]
+const SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".css", ".json", ".md"])
+
+/** Expand a human contract's `{a,b}` shorthand into concrete paths. */
+const expandBraces = (path: string): ReadonlyArray<string> => {
+  const match = /^(.*?)\{([^{}]+)\}(.*)$/u.exec(path)
+  if (match === null) return [path]
+  const [, prefix, choices, suffix] = match
+  return (choices ?? "")
+    .split(",")
+    .flatMap((choice) => expandBraces((prefix ?? "") + choice.trim() + (suffix ?? "")))
+}
+
+/** Extract the repo paths a pending contract names, including brace shorthand. */
+const contractPaths = (text: string): ReadonlyArray<string> => {
+  const found: Array<string> = []
+  for (const prefix of PATH_PREFIXES) {
+    const pattern = new RegExp(
+      "(?:^|[\\s`\"'(])(" + prefix.replace(".", "\\.") + "\\/[^\\s`\"'()]+)",
+      "gu",
+    )
+    for (const match of text.matchAll(pattern)) {
+      const raw = (match[1] ?? "").replace(/[.,;:]+$/u, "")
+      if (raw !== "") found.push(...expandBraces(raw))
+    }
+  }
+  return [...new Set(found)]
+}
+
+const isSourcePath = (path: string): boolean =>
+  SOURCE_EXTENSIONS.has(path.slice(path.lastIndexOf("."))) &&
+  !basename(path).startsWith("__") &&
+  !basename(path).startsWith(".")
+
+const isTestSibling = (
+  path: string,
+  named: ReadonlySet<string>,
+  trackedStems: ReadonlySet<string>,
+): boolean => {
+  const name = basename(path)
+  const inTestDirectory = path.includes("/test/") || path.includes("/tests/")
+  const testStem = name.replace(/\.(?:test|spec)\.[^.]+$/u, "")
+  if (inTestDirectory && trackedStems.has(testStem)) return true
+  for (const candidate of named) {
+    const stem = basename(candidate).replace(/\.[^.]+$/u, "")
+    if (dirname(candidate) === dirname(path)) {
+      if (name === stem + ".test.ts" || name === stem + ".test.tsx" || name === stem + ".test.js")
+        return true
+      if (name === stem + ".spec.ts" || name === stem + ".spec.tsx" || name === stem + ".spec.js")
+        return true
+      if (path.startsWith(dirname(candidate) + "/__tests__/")) return true
+    }
+    // A package's tests live in `test/`, not beside `src/factory/limit.ts`; a test whose stem
+    // names a contract file is the same ticket even when the directory differs.
+    if (
+      inTestDirectory &&
+      (name === stem + ".test.ts" || name === stem + ".test.tsx" || name === stem + ".test.js")
+    )
+      return true
+  }
+  return false
+}
+
+const labelOf = (event: Event): string | undefined => {
+  const payload = event.payload
+  if (typeof payload !== "object" || payload === null) return undefined
+  const value = payload as { readonly identifier?: unknown; readonly task?: unknown }
+  if (typeof value.identifier === "string") return value.identifier
+  if (typeof value.task === "string") return value.task.split("\n")[0]?.slice(0, 60)
+  return undefined
+}
+
+/**
+ * A commit subject derived from the files that actually changed.
+ *
+ * The pass's first event is not the owner of a dirty tree: a failed pass can leave files that a
+ * later pass ships beside its own. Match each changed path against the pending events' contract
+ * text; one match names the ticket, several name a mixed sweep, and no match says the workstream
+ * rather than inventing a ticket.
+ */
+export const subjectFor = async (input: {
+  readonly id: string
+  readonly changed: ReadonlyArray<string>
+  readonly pass: number
+  readonly home?: string | undefined
+}): Promise<string> => {
+  // A consumed event still owns the files its contract named. Include history so a pass that
+  // finished after its event was consumed is not attributed to the next ticket by accident.
+  const events = await readEvents({ id: input.id, home: input.home })
+  const matched = events.flatMap((event) => {
+    const text = textOf(event.payload)
+    const label = labelOf(event)
+    if (label === undefined) return []
+    return input.changed.some((path) => text.includes(path)) ? [label] : []
+  })
+  const labels = [...new Set(matched)]
+  if (labels.length === 1) return labels[0]!
+  if (labels.length > 1) return labels.length + " tickets — " + labels.join(", ")
+  return input.id + " worktree (pass " + input.pass + ")"
+}
+
+/**
+ * Which dirty paths the factory is allowed to commit.
+ *
+ * Tracked files are the branch's own history and always ship. An untracked path ships only when
+ * a pending contract names it; otherwise it is scratch (`__probe.mjs`, a second README rewrite)
+ * and is left for its author. The sweep must not turn experimentation into history.
+ */
+export const selectShipPaths = async (input: {
+  readonly id: string
+  readonly status: string
+  readonly repository?: string | undefined
+  readonly home?: string | undefined
+}): Promise<{ readonly paths: ReadonlyArray<string>; readonly scratch: ReadonlyArray<string> }> => {
+  const entries = input.status
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .filter((line) => line.length > 3)
+    .map((line) => {
+      const raw = line.slice(3).trim()
+      // A rename is `R  old -> new`; both ends are real paths and `git add` needs both.
+      const paths = raw.includes(" -> ") ? raw.split(" -> ").map((path) => path.trim()) : [raw]
+      return { untracked: line.startsWith("??"), paths }
+    })
+  // Include consumed events: a finished pass's files are still that ticket's work, not scratch.
+  const events = await readEvents({ id: input.id, home: input.home })
+  const named = new Set(events.flatMap((event) => contractPaths(textOf(event.payload))))
+  const namedDirectories = new Set([...named].map((path) => dirname(path)))
+  const tracked =
+    input.repository === undefined
+      ? []
+      : (spawnSync("git", ["-C", input.repository, "ls-files"], { encoding: "utf8" }).stdout ?? "")
+          .split("\n")
+          .filter(Boolean)
+  const trackedStems = new Set(tracked.map((path) => basename(path).replace(/\.[^.]+$/u, "")))
+  const paths: Array<string> = []
+  const scratch: Array<string> = []
+  for (const entry of entries) {
+    for (const path of entry.paths) {
+      const allowed =
+        !entry.untracked ||
+        named.has(path) ||
+        isTestSibling(path, named, trackedStems) ||
+        ([...namedDirectories].some(
+          (directory) => dirname(path) === directory || dirname(path).startsWith(directory + "/"),
+        ) &&
+          isSourcePath(path))
+      if (allowed) paths.push(path)
+      else scratch.push(path)
+    }
+  }
+  return { paths, scratch }
+}

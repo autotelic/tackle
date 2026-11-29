@@ -5,6 +5,7 @@ import { join, resolve } from "node:path"
 import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
+import { allocatePortBlock, claimPortBlock, type PortBlock as PortBlockValue } from "./ports.ts"
 
 /** The phases a workstream can be in. `blocked` is a state, never a crash. */
 export const Phase = Schema.Literals(["reconcile", "build", "compress", "land", "blocked", "done"])
@@ -52,6 +53,8 @@ export type NotifyOutcome = typeof NotifyOutcome.Type
 export const Notify = Schema.Struct({
   session: Schema.String,
   outcomes: Schema.optional(Schema.Array(NotifyOutcome)),
+  /** Where the notice goes: the local intercom adapter, or the board extension. */
+  transport: Schema.optional(Schema.Literals(["intercom", "board"])),
 })
 export type Notify = typeof Notify.Type
 
@@ -69,6 +72,36 @@ export const defaultNotifyOutcomes: ReadonlyArray<NotifyOutcome> = [
   "failed",
 ]
 
+/**
+ * The four reserved ports a workstream's stack will bind.
+ *
+ * Optional because every record written before the ledger has none, and reading one must not
+ * fail. Allocation happens once, at claim time, and is persisted: a block is never re-derived
+ * from the workstream's position, because a sibling leaving must not shift it.
+ */
+export const PortBlock = Schema.Struct({
+  ui: Schema.Finite,
+  rest: Schema.Finite,
+  db: Schema.Finite,
+  proxy: Schema.Finite,
+})
+export type PortBlock = typeof PortBlock.Type
+
+/**
+ * How the fleet dispatcher ranks this workstream against the others.
+ *
+ * `high` is for the parent workstream that carries the base branch: its passes unblock the
+ * children whose branches rebase onto it, so one of its passes is worth more than an ordinary
+ * repo's turn. Absent is `normal` — every record written before this field.
+ */
+export const SchedulingPriority = Schema.Literals(["normal", "high"])
+export type SchedulingPriority = typeof SchedulingPriority.Type
+
+/** The record's priority, with an unwritten field read as `normal`. */
+export const schedulingPriorityOf = (record: {
+  readonly schedulingPriority?: SchedulingPriority | undefined
+}): SchedulingPriority => record.schedulingPriority ?? "normal"
+
 export const Workstream = Schema.Struct({
   version: Schema.Literal(1),
   id: Schema.String,
@@ -78,6 +111,8 @@ export const Workstream = Schema.Struct({
   worker: Schema.optional(Schema.String),
   /** The room this workstream's passes occupy; absent is a workstream with no room. */
   room: Schema.optional(RoomBinding),
+  /** The reserved {ui, rest, db, proxy} block; absent is a workstream with no stack yet. */
+  ports: Schema.optional(PortBlock),
   /** The session a finished pass reports to; absent is a workstream nobody is told about. */
   notify: Schema.optional(Notify),
   label: Schema.String,
@@ -140,6 +175,7 @@ export const Workstream = Schema.Struct({
     }),
   ),
   autonomy: Schema.Array(Schema.String),
+  schedulingPriority: Schema.optional(SchedulingPriority),
   desk: Schema.Array(Schema.Unknown),
   sources: Schema.optional(
     Schema.Array(Schema.Struct({ kind: Schema.Literal("reports"), dir: Schema.String })),
@@ -167,6 +203,7 @@ export interface Facts {
   readonly linearUrl?: string | undefined
   readonly worker?: string | undefined
   readonly room?: RoomBinding | undefined
+  readonly ports?: PortBlock | undefined
   readonly notify?: Notify | undefined
   readonly label: string
   readonly repo: string
@@ -294,6 +331,9 @@ export const writeWorkstream = async (input: {
         // The binding is an operator control written by adopt, like the budgets: a pass that
         // started before a rebind must not write its stale copy back over the new one.
         room: current.room,
+        // A block is allocated once. A pass that started before the allocation must not
+        // publish a record without one, and one that started after must not move it.
+        ports: current.ports ?? input.record.ports,
         notify: current.notify,
         desk: current.desk,
         phase: current.phase,
@@ -302,6 +342,7 @@ export const writeWorkstream = async (input: {
         conventions: current.conventions,
         readiness: current.readiness,
         autonomy: current.autonomy,
+        schedulingPriority: current.schedulingPriority,
         protectedPaths: current.protectedPaths,
         updatedAt: current.updatedAt,
       }
@@ -379,6 +420,34 @@ export const collision = (input: {
   return found === undefined ? Collision.Free() : Collision.Owned({ workstream: found })
 }
 
+/**
+ * Give a workstream its port block, once.
+ *
+ * The block already on the record wins; otherwise the first block free of every other
+ * workstream's is allocated. Both paths check the sibling blocks, so a hand-written record
+ * cannot steal a port either. The record is written before the block is used, which is what
+ * makes the reservation real.
+ *
+ * @param input - the record to reserve for and optional factory home.
+ * @returns the record as persisted, now carrying its block.
+ */
+export const reservePortBlock = async (input: {
+  readonly record: Workstream
+  readonly home?: string | undefined
+}): Promise<Workstream> => {
+  const records = await listWorkstreams({ home: input.home })
+  const others = records
+    .filter((record) => record.id !== input.record.id && record.ports !== undefined)
+    .map((record) => record.ports as PortBlockValue)
+  const ports =
+    input.record.ports === undefined
+      ? allocatePortBlock(others)
+      : claimPortBlock(input.record.ports, others)
+  const record: Workstream = { ...input.record, ports }
+  await writeWorkstream({ record, home: input.home })
+  return record
+}
+
 /** Build a record from observed git/PR facts. */
 export const recordOf = (input: { readonly id: string; readonly facts: Facts }): Workstream => ({
   version: 1,
@@ -388,6 +457,7 @@ export const recordOf = (input: { readonly id: string; readonly facts: Facts }):
   linearUrl: input.facts.linearUrl,
   worker: input.facts.worker,
   room: input.facts.room,
+  ports: input.facts.ports,
   notify: input.facts.notify,
   label: input.facts.label,
   repo: input.facts.repo,

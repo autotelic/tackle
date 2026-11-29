@@ -5,12 +5,14 @@ import { fileURLToPath } from "node:url"
 import * as Result from "effect/Result"
 import { expect, test } from "vitest"
 import { answerDesk, listDesk, raiseDesk } from "../src/factory/desk.ts"
-import { readEvents } from "../src/factory/events.ts"
+import { readEvents, appendEvent } from "../src/factory/events.ts"
 import { readWorkstream, recordOf, writeWorkstream, type Workstream } from "../src/factory/store.ts"
 import {
   baseEvents,
   deskEvents,
   githubEvents,
+  linearEvents,
+  queueOpenSet,
   reopenFor,
   shouldWake,
   watchOnce,
@@ -210,10 +212,10 @@ test("a passed check at the current checkpoint is consumed without a pass", asyn
   }
 })
 
-test("a failed check at the current head queues a CI-fix task and starts a pass", async () => {
+test("a failed check at the current head queues a CI-fix task in landing", async () => {
   const root = mkdtempSync(join(tmpdir(), "factory-check-advisory-"))
   try {
-    const record = { ...base(), phase: "build" as const }
+    const record = { ...base(), phase: "land" as const }
     await writeWorkstream({ record, home: root })
     const outcome = await watchOnce({
       id: record.id,
@@ -234,6 +236,42 @@ test("a failed check at the current head queues a CI-fix task and starts a pass"
     expect(
       events.some((event) => event.kind === "check-failed" && event.status === "pending"),
     ).toBe(true)
+    expect(events.find((event) => event.kind === "check")?.status).toBe("consumed")
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("a build pass ignores CI checks and retires a stale check-failed task", async () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-check-build-ignore-"))
+  try {
+    const record = { ...base(), phase: "build" as const }
+    await writeWorkstream({ record, home: root })
+    const outcome = await watchOnce({
+      id: record.id,
+      home: root,
+      at: "2026-11-24T00:00:00.000Z",
+      events: [
+        {
+          id: "check-1",
+          kind: "check",
+          at: "2026-11-24T00:00:00.000Z",
+          payload: { state: "failed", headRefOid: record.head },
+        },
+        {
+          id: "check-failed-stale",
+          kind: "check-failed",
+          at: "2026-11-24T00:00:00.000Z",
+          payload: { task: "fix CI" },
+        },
+      ],
+      runGh: githubChecks([]),
+    })
+    expect(outcome.passes).toHaveLength(0)
+    const events = await readEvents({ id: record.id, home: root })
+    expect(
+      events.some((event) => event.kind === "check-failed" && event.status === "pending"),
+    ).toBe(false)
     expect(events.find((event) => event.kind === "check")?.status).toBe("consumed")
   } finally {
     rmSync(root, { recursive: true, force: true })
@@ -508,6 +546,305 @@ test("Linear offsets normalize to instants, so the same cursor returns the same 
       .filter((event) => Date.parse(event.updatedAt) > since)
       .map((e) => e.id)
     expect(after, item.cursor).toEqual(item.mustReturn)
+  }
+})
+
+/**
+ * Closing a Linear issue touches its `updatedAt`, so the cursor alone would wake a pass for a
+ * ticket a human already finished. The poller queues open issues in the workstream's project and
+ * nothing else; an issue whose state was not serialized stays open rather than being dropped.
+ */
+test("Linear polling queues the project's open issues, never a closed one", () => {
+  const record: Workstream = {
+    ...base(),
+    linearProjectId: "proj-tackle",
+    cursors: { ...base().cursors, linear: "2026-11-21T07:00:00.000Z" },
+  }
+  const issue = (id: string, identifier: string, extra: Record<string, unknown>) => ({
+    id,
+    identifier,
+    title: "Issue " + identifier,
+    updatedAt: "2026-11-21T08:00:00.000Z",
+    project: { id: "proj-tackle", name: "Tackle" },
+    ...extra,
+  })
+  const issues = [
+    issue("i1", "AUT-1", { state: { name: "In Progress", type: "started" } }),
+    issue("i2", "AUT-2", { state: { name: "Done", type: "completed" } }),
+    issue("i3", "AUT-3", { state: { name: "Shipped", type: "completed" } }),
+    issue("i4", "AUT-4", { state: "Canceled" }),
+    issue("i5", "AUT-5", { state: { name: "Todo", type: "unstarted" } }),
+    issue("i6", "AUT-6", { state: undefined }),
+    issue("i7", "AUT-7", {
+      project: { id: "proj-other", name: "Other" },
+      state: { name: "Todo", type: "unstarted" },
+    }),
+    {
+      ...issue("i8", "AUT-8", { state: { name: "Todo", type: "unstarted" } }),
+      updatedAt: "2026-11-21T06:00:00.000Z",
+    },
+  ]
+  const events = linearEvents({
+    record,
+    runLinear: () => Result.succeed(JSON.stringify(issues)),
+  })
+  expect(events.map((event) => event.id)).toEqual([
+    "linear:issue:i1",
+    "linear:issue:i5",
+    "linear:issue:i6",
+  ])
+  expect(events[0]?.payload).toEqual({ identifier: "AUT-1", title: "Issue AUT-1", priority: 0 })
+  // Every Linear issue carries where it came from, keyed by the issue id the event id uses.
+  expect(events[0]?.provenance).toEqual({
+    source: "linear",
+    ref: "AUT-1",
+    title: "Issue AUT-1",
+    evidence: "Linear issue AUT-1 updated 2026-11-21T08:00:00.000Z",
+    key: "linear:issue:i1",
+  })
+})
+
+test("Linear priority orders the queue and a hold label parks an issue without closing it", () => {
+  const record: Workstream = {
+    ...base(),
+    linearProjectId: "proj-tackle",
+    cursors: { ...base().cursors, linear: "2026-11-21T07:00:00.000Z" },
+  }
+  const issue = (id: string, priority: number, labels: ReadonlyArray<{ name: string }> = []) => ({
+    id,
+    identifier: "AUT-" + id,
+    title: "Issue " + id,
+    updatedAt: "2026-11-21T08:00:00.000Z",
+    priority,
+    labels,
+    project: { id: "proj-tackle", name: "Tackle" },
+    state: { name: "Todo", type: "unstarted" },
+  })
+  const events = linearEvents({
+    record,
+    runLinear: () =>
+      Result.succeed(
+        JSON.stringify([
+          issue("low", 4),
+          issue("urgent", 1),
+          issue("high", 2),
+          issue("held", 1, [{ name: "hold" }]),
+        ]),
+      ),
+  })
+  expect(events.map((event) => event.id)).toEqual([
+    "linear:issue:urgent",
+    "linear:issue:high",
+    "linear:issue:low",
+  ])
+})
+
+/**
+ * The pass boundary runs a project to Done: every open issue is work, even one the cursor already
+ * walked past. A pending task is the exception -- queueing the open set beside it would start a
+ * second pass on the same turn and split the effort, so the boundary waits for the task.
+ */
+const linearProjectRecord = (): Workstream => ({
+  ...base(),
+  linearProjectId: "proj-tackle",
+  cursors: { ...base().cursors, linear: "2026-11-21T07:00:00.000Z" },
+  updatedAt: "2026-11-21T08:00:00.000Z",
+})
+
+const openIssue = (id: string, identifier: string, updatedAt: string) => ({
+  id,
+  identifier,
+  title: "Issue " + identifier,
+  updatedAt,
+  project: { id: "proj-tackle", name: "Tackle" },
+  state: { name: "Todo", type: "unstarted" },
+})
+
+test("a consumed open issue is re-armed by the open-set driver", async () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-linear-rearm-"))
+  try {
+    const record = { ...linearProjectRecord(), phase: "build" as const }
+    await writeWorkstream({ record, home: root })
+    const eventId = "linear:issue:i1"
+    await appendEvent({
+      id: record.id,
+      home: root,
+      event: {
+        id: eventId,
+        kind: "issue",
+        at: "2026-11-21T08:00:00.000Z",
+        payload: { identifier: "AUT-1", title: "Issue AUT-1" },
+        status: "consumed",
+      },
+    })
+    const appended = await queueOpenSet({
+      id: record.id,
+      home: root,
+      at: "2026-11-21T09:00:00.000Z",
+      runLinear: () =>
+        Result.succeed(
+          JSON.stringify([
+            {
+              ...openIssue("i1", "AUT-1", "2026-11-21T08:00:00.000Z"),
+              description: "write the context file",
+            },
+          ]),
+        ),
+    })
+    expect(appended).toEqual([eventId])
+    const [rearmed] = await readEvents({ id: record.id, home: root })
+    expect(rearmed?.status).toBe("pending")
+    expect(rearmed?.payload).toMatchObject({ description: "write the context file" })
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("the pass boundary queues every open project issue, past the cursor too", async () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-linear-boundary-"))
+  try {
+    const record = { ...linearProjectRecord(), phase: "build" as const }
+    await writeWorkstream({ record, home: root })
+    const runLinear = () =>
+      Result.succeed(
+        JSON.stringify([
+          openIssue("i1", "AUT-1", "2026-11-21T08:00:00.000Z"),
+          openIssue("i2", "AUT-2", "2026-11-21T06:00:00.000Z"),
+        ]),
+      )
+    const outcome = await watchOnce({
+      id: record.id,
+      home: root,
+      at: "2026-11-21T09:00:00.000Z",
+      runGh: githubChecks([]),
+      runLinear,
+    })
+    expect(outcome.appended.filter((id) => id.startsWith("linear:")).sort()).toEqual([
+      "linear:issue:i1",
+      "linear:issue:i2",
+    ])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("a pending task keeps the pass boundary from queueing the open issues", async () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-linear-boundary-task-"))
+  try {
+    const record = { ...linearProjectRecord(), phase: "build" as const }
+    await writeWorkstream({ record, home: root })
+    await appendEvent({
+      id: record.id,
+      home: root,
+      event: {
+        id: "task-pending",
+        kind: "task",
+        at: "2026-11-21T07:30:00.000Z",
+        payload: { task: "work" },
+        status: "pending",
+      },
+    })
+    const outcome = await watchOnce({
+      id: record.id,
+      home: root,
+      at: "2026-11-21T09:00:00.000Z",
+      runGh: githubChecks([]),
+      runLinear: () =>
+        Result.succeed(JSON.stringify([openIssue("i1", "AUT-1", "2026-11-21T08:00:00.000Z")])),
+    })
+    expect(outcome.appended.filter((id) => id.startsWith("linear:"))).toEqual([])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+/**
+ * All project issues Done is the one automatic stop. Nothing else notices it, so without this the
+ * boundary would poll an empty open set forever and the pass ceiling would be the only stop. A
+ * canceled issue is closed too, and an unreadable list is not proof of an empty one.
+ */
+test("a project whose issues are all Done retires the workstream without a pass", async () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-linear-done-"))
+  try {
+    const record = { ...linearProjectRecord(), phase: "build" as const }
+    await writeWorkstream({ record, home: root })
+    const outcome = await watchOnce({
+      id: record.id,
+      home: root,
+      at: "2026-11-21T09:00:00.000Z",
+      runGh: githubChecks([]),
+      runLinear: () =>
+        Result.succeed(
+          JSON.stringify([
+            {
+              ...openIssue("i1", "AUT-1", "2026-11-21T08:00:00.000Z"),
+              state: { name: "Done", type: "completed" },
+            },
+            { ...openIssue("i2", "AUT-2", "2026-11-21T08:00:00.000Z"), state: "Canceled" },
+          ]),
+        ),
+    })
+    expect(outcome.appended.filter((id) => id.startsWith("linear:"))).toEqual([])
+    expect(outcome.passes).toEqual([])
+    expect((await readWorkstream({ id: record.id, home: root }))?.phase).toBe("done")
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("an unreadable issue list is not evidence that the project is Done", async () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-linear-unreadable-"))
+  try {
+    const record = { ...linearProjectRecord(), phase: "build" as const }
+    await writeWorkstream({ record, home: root })
+    const outcome = await watchOnce({
+      id: record.id,
+      home: root,
+      at: "2026-11-21T09:00:00.000Z",
+      runGh: githubChecks([]),
+      runLinear: () => Result.fail("linearis is unavailable"),
+    })
+    expect(outcome.appended.filter((id) => id.startsWith("linear:"))).toEqual([])
+    expect((await readWorkstream({ id: record.id, home: root }))?.phase).toBe("build")
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("a pending task keeps an all-Done project from retiring the workstream", async () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-linear-done-task-"))
+  try {
+    const record = { ...linearProjectRecord(), phase: "build" as const }
+    await writeWorkstream({ record, home: root })
+    await appendEvent({
+      id: record.id,
+      home: root,
+      event: {
+        id: "task-pending",
+        kind: "task",
+        at: "2026-11-21T07:30:00.000Z",
+        payload: { task: "work" },
+        status: "pending",
+      },
+    })
+    await watchOnce({
+      id: record.id,
+      home: root,
+      at: "2026-11-21T09:00:00.000Z",
+      runGh: githubChecks([]),
+      runLinear: () =>
+        Result.succeed(
+          JSON.stringify([
+            {
+              ...openIssue("i1", "AUT-1", "2026-11-21T08:00:00.000Z"),
+              state: { name: "Done", type: "completed" },
+            },
+          ]),
+        ),
+    })
+    expect((await readWorkstream({ id: record.id, home: root }))?.phase).toBe("build")
+  } finally {
+    rmSync(root, { recursive: true, force: true })
   }
 })
 

@@ -1,9 +1,12 @@
 import { spawnSync } from "node:child_process"
+import { readFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { join } from "node:path"
+import { heartbeatReport, type HeartbeatReport } from "./chief.ts"
 import { listDesk } from "./desk.ts"
 import {
   defaultNotifyOutcomes,
+  factoryHome,
   readWorkstream,
   type NotifyOutcome,
   type Workstream,
@@ -114,7 +117,7 @@ const SEND_TIMEOUT_MS = 15_000
  * Synchronous and bounded on purpose: the receipt has to say whether the chief was told, and a
  * detached send would leave that field guessing. A failed send is delivery detail.
  */
-const send = (input: {
+export const sendSession = (input: {
   readonly session: string
   readonly text: string
 }): { readonly sent: boolean; readonly detail?: string } => {
@@ -137,6 +140,63 @@ const send = (input: {
   }
 }
 
+/** The file the board extension writes while it is alive and watching. */
+export const boardHeartbeatFile = (input: {
+  readonly session: string
+  readonly home?: string | undefined
+}): string =>
+  join(input.home ?? factoryHome(), "extensions", encodeURIComponent(input.session) + ".json")
+
+/** A heartbeat older than this is a dead client, and intercom is the fallback. */
+/** The truth fields a heartbeat carries, in the shape the chief already reads. */
+export interface AttentionFields {
+  readonly id: string
+  readonly phase: string
+  readonly runningPass: number | null
+  readonly pendingEvents: number
+  readonly nextEvent: string | null
+  readonly desk: string | null
+  readonly held: string | null
+  readonly checkpoint: string | null
+  readonly commit: string | null
+  readonly lastPass: number | null
+}
+
+/** The board client's heartbeat, classified so a dead client is named rather than assumed. */
+const boardClientHeartbeat = async (input: {
+  readonly session: string
+  readonly home?: string | undefined
+}): Promise<HeartbeatReport> => {
+  const text = await readFile(boardHeartbeatFile(input), "utf8").catch(() => undefined)
+  if (text === undefined) return heartbeatReport({ heartbeat: undefined, now: Date.now() })
+  // SAFETY: a malformed heartbeat is a dead client, not a reason to lose the notice; the
+  // report says which kind of dead rather than collapsing it into a silent boolean.
+  try {
+    return heartbeatReport({ heartbeat: JSON.parse(text), now: Date.now() })
+  } catch {
+    return heartbeatReport({ heartbeat: undefined, now: Date.now() })
+  }
+}
+
+/**
+ * One status line for the chief. Unlike a pass notice, this is the pump's heartbeat: it says
+ * what the workstream looks like now, including the case where nothing moved.
+ */
+export const attentionText = (input: AttentionFields): string =>
+  [
+    "factory " + input.id + " attention",
+    "phase " + input.phase,
+    "running " + (input.runningPass === null ? "none" : "pass #" + input.runningPass),
+    "pending " + input.pendingEvents,
+    "next " + (input.nextEvent ?? "none"),
+    "desk " + (input.desk ?? "none"),
+    "held " + (input.held ?? "none"),
+    "checkpoint " + (input.checkpoint === null ? "none" : input.checkpoint.slice(0, 8)),
+    "commit " + (input.commit === null ? "none" : input.commit.slice(0, 8)),
+    "last " + (input.lastPass === null ? "none" : "pass #" + input.lastPass),
+    "next: factory status --json",
+  ].join(" · ")
+
 /**
  * Tell the workstream's session how its pass ended.
  *
@@ -158,11 +218,20 @@ export const notifyPass = async (input: {
   const record = await readWorkstream({ id: receipt.workstream, home: input.home })
   const notify = record?.notify
   if (notify === undefined) return undefined
+  // A board heartbeat is not a delivery acknowledgement. Until the board extension can prove
+  // that a peer woke from a pass notice, suppressing intercom creates a receipt that says
+  // sent:true for a channel nobody received. The report names whether the heartbeat was stale
+  // or stopped, so the receipt carries the fact rather than a bare boolean.
+  const boardReport =
+    (notify.transport ?? "intercom") === "board"
+      ? await boardClientHeartbeat({ session: notify.session, home: input.home })
+      : undefined
+  const boardWakeUnconfirmed = boardReport !== undefined && boardReport.state !== "alive"
   if (!(notify.outcomes ?? defaultNotifyOutcomes).includes(outcome)) return undefined
   const desk = newestDesk(
     (await listDesk({ home: input.home })).filter((item) => item.workstream === receipt.workstream),
   )
-  const answer = send({
+  const answer = sendSession({
     session: notify.session,
     text: noticeText({
       workstream: receipt.workstream,
@@ -179,7 +248,18 @@ export const notifyPass = async (input: {
     session: notify.session,
     outcome,
     sent: answer.sent,
-    ...(answer.detail === undefined ? {} : { detail: answer.detail }),
+    ...(boardWakeUnconfirmed
+      ? {
+          detail:
+            "board-wake-unconfirmed (" +
+            String(boardReport?.state) +
+            ": " +
+            String(boardReport?.reason) +
+            "); sent intercom",
+        }
+      : answer.detail === undefined
+        ? {}
+        : { detail: answer.detail }),
     at: input.at,
   }
 }

@@ -29,7 +29,13 @@ import { createNightlyBudget } from './loop/nightly.ts'
 import { reconcile } from './loop/reconcile.ts'
 import { lintRules } from './loop/rules.ts'
 import { maintenance } from './maintenance.ts'
-import { loadTelePiConfig, sendTelegramMessage, telePiConfigExists } from './telepi.ts'
+import { stateDir } from './state-dir.ts'
+import {
+  loadTelePiConfig,
+  type QuestionContext,
+  sendTelegramMessage,
+  telePiConfigExists,
+} from './telepi.ts'
 
 function parseArgs(argv: string[]): { repo: string; channel?: 'terminal' | 'telepi' } {
   const args: Record<string, string> = {}
@@ -78,9 +84,21 @@ if (startup.kind === 're-enter') {
 
 // ── Human channel, notifications, the answer watcher ────────────────────
 const liveQuestionIds = new Set<string>()
-const human: HumanChannel = await createHumanChannel(args.channel, undefined, {
-  liveIds: liveQuestionIds,
-})
+/**
+ * The issue context of the pass in flight, mutated by the issue loop at pass
+ * start. The loop-level channel reads it per question so a Session's ask_human
+ * carries `issue` — without it the answer watcher drops the answer
+ * (`question.issue === undefined`), the issue parks forever, and the Loop
+ * hangs silently until a human notices (2026-11-28: 15 h).
+ */
+const issueContext: { current?: QuestionContext } = {}
+const human: HumanChannel = await createHumanChannel(
+  args.channel,
+  () => issueContext.current ?? {},
+  {
+    liveIds: liveQuestionIds,
+  },
+)
 // Telegram only when it is the chosen channel. `--channel terminal` still tried to send, so every
 // unattended run logged `telegram notify failed: ENOENT ~/.config/telepi/config.env` on every
 // notification — noise that trains people to ignore the log line that would matter.
@@ -134,8 +152,8 @@ try {
 const answeredFirst = new Set<number>()
 
 let sendToMachine: (event: { type: string; reason?: string }) => void = () => {}
-const questionsDir = join(homedir(), '.treadle', 'questions')
-const answersDir = join(homedir(), '.treadle', 'answers')
+const questionsDir = join(stateDir(), 'questions')
+const answersDir = join(stateDir(), 'answers')
 const postAndRelabel = createIssueAnswerHandler({ repoDir, config })
 const watcher = watchAnswers({
   questionsDir,
@@ -226,6 +244,7 @@ const machineDeps: LoopMachineDeps = {
       config,
       issue,
       human,
+      issueContext,
       notify,
       passesTonight: nightly,
       resume: startup.kind === 're-enter' && startup.issue.number === issue.number,

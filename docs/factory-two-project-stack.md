@@ -143,7 +143,7 @@ acceptance:     <the project's done-when, copied from Linear>
 forbidden:      never edit the parent branch directly; never open a per-ticket PR;
                 never merge; never touch the sibling worktree
 gates:          the matrix in §2
-monitor:        factory status · desk list · /factory · /preview/<id>/
+monitor:        factory status · desk list · /factory · /preview/<id>/ (planned, not built)
 ```
 
 The map is handed to the factory as the workstream's task payload and stored beside the factory
@@ -206,7 +206,7 @@ The worker must report the ticket id, branch head, commit, gate exits, and evide
 curl -s http://127.0.0.1:4780/presence | jq .
 ```
 
-The live read surfaces are `/factory` and `/preview/<workstream>/`. A workstream is healthy when:
+`/factory` is the live read surface. `/preview/<workstream>/` is **planned, not built** — `docs/environment-plan.md` scopes it as Slice 2 (ports, services, preview) and the current room has no port map or tailnet route. A workstream is healthy when:
 
 - its phase is moving, not stuck in build with no receipt;
 - its last receipt has the expected checkpoint and gate counts;
@@ -227,4 +227,5 @@ the child PR cannot be called ready until the dependency is green.
    workstream for the same repository branch as well as the same path or PR.
 
 The remaining launch decision is only the two project names and their Linear URLs. The topology,
-map, gate matrix, worker, and monitoring surface are ready.
+map, gate matrix, worker, and `/factory` monitoring surface are ready. A live app URL is not:
+`/preview/<id>/` is Slice 2 in `docs/environment-plan.md`, not a shipped route.
