@@ -21,7 +21,14 @@ import {
 } from "./executor.ts"
 import { branchGuard } from "./branch.ts"
 import { servedStatus, waitForAttention, type Served } from "./attention.ts"
-import { appendEvent, consumeEvents, readEvents } from "./events.ts"
+import {
+  appendEvent,
+  consumeEvents,
+  isSource,
+  provenanceOf,
+  readEvents,
+  type Provenance,
+} from "./events.ts"
 import { heldBy, type WorkstreamTruth } from "./truth.ts"
 import { runPass } from "./kernel.ts"
 import {
@@ -460,14 +467,32 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
         kind: { type: "string" },
         payload: { type: "string", default: "{}" },
         at: { type: "string" },
+        source: { type: "string" },
+        ref: { type: "string" },
+        title: { type: "string" },
+        evidence: { type: "string" },
       },
       allowPositionals: false,
     })
     if (parsed.values.id === undefined || parsed.values.kind === undefined)
       return fail("event needs --id and --kind")
+    const source = parsed.values.source
+    if (source !== undefined && !isSource(source))
+      return fail("--source must be linear, chat or signal")
+    if (source !== undefined && parsed.values.ref === undefined)
+      return fail("--source needs --ref, so the same item queues once")
     const at = parsed.values.at ?? new Date().toISOString()
     const id = parsed.values.kind + "-" + Date.parse(at)
-    await appendEvent({
+    const provenance: Provenance | undefined =
+      source === undefined
+        ? undefined
+        : provenanceOf({
+            source,
+            ref: parsed.values.ref ?? id,
+            title: parsed.values.title ?? parsed.values.kind,
+            evidence: parsed.values.evidence ?? "",
+          })
+    const queued = await appendEvent({
       id: parsed.values.id,
       event: {
         id,
@@ -475,9 +500,16 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
         at,
         payload: JSON.parse(parsed.values.payload),
         status: "pending",
+        ...(provenance === undefined ? {} : { provenance }),
       },
     })
-    console.log("factory: event " + id + " queued for " + parsed.values.id)
+    console.log(
+      "factory: event " +
+        id +
+        (queued ? " queued for " : " already queued for ") +
+        parsed.values.id +
+        (provenance === undefined ? "" : " (" + provenance.source + " " + provenance.ref + ")"),
+    )
     return
   }
 
