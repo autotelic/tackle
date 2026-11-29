@@ -901,6 +901,30 @@ export const watchOnce = async (input: {
   )) {
     const previous = known.get(event.id)
     if (previous?.status === "consumed") continue
+    // A build pass forwards through tickets. CI is a landing gate; a red check is not work
+    // until the workstream is ready to land, and a stale check-failed task is retired here.
+    if (record.phase === "build" && event.kind === "check-failed") {
+      if (previous === undefined)
+        await appendEvent({
+          id: input.id,
+          home: input.home,
+          event: { ...event, status: "consumed" },
+        })
+      else await consumeEvents({ id: input.id, ids: [event.id], home: input.home })
+      appended.push(event.id)
+      continue
+    }
+    if (record.phase === "build" && event.kind === "check") {
+      if (previous === undefined)
+        await appendEvent({
+          id: input.id,
+          home: input.home,
+          event: { ...event, status: "consumed" },
+        })
+      else await consumeEvents({ id: input.id, ids: [event.id], home: input.home })
+      appended.push(event.id)
+      continue
+    }
     if (ownPassedCheck({ event, record })) {
       if (previous === undefined)
         await appendEvent({
