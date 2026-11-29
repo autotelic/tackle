@@ -130,8 +130,9 @@ test("queue takes a chat bullet list in one action and re-runs clean", () => {
           "queue",
           "--id",
           record.id,
-          "--text",
-          "- halve the slow query\n- fix the retry backoff\n",
+          // A chat list usually starts with "- "; effect/cli reads a leading dash as an
+          // option unless the value is attached with `=`.
+          "--text=- halve the slow query\n- fix the retry backoff\n",
         ],
         { encoding: "utf8", env: { ...process.env, FACTORY_HOME: home } },
       )

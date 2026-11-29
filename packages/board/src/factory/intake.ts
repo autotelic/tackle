@@ -45,25 +45,29 @@ export const queueTasks = async (input: {
   const source = input.source ?? "chat"
   const queued: Array<string> = []
   const known: Array<string> = []
-  for (const item of input.items) {
-    const title = bounded(item)
-    if (title === "") continue
-    const ref = slugOf(title)
-    const event: Event = {
-      id: source + ":" + ref,
-      kind: "task",
-      at: input.at,
-      payload: { task: item, source, ref },
-      status: "pending",
-      provenance: provenanceOf({ source, ref, title, evidence: "" }),
+  for (const raw of input.items) {
+    // The caller may pass a list line rather than a bare title. The marker is prose, so it is
+    // removed here as well as in `parseBullets`; a line given twice in one item queues once.
+    for (const item of parseBullets(raw)) {
+      const title = bounded(item)
+      if (title === "") continue
+      const ref = slugOf(title)
+      const event: Event = {
+        id: source + ":" + ref,
+        kind: "task",
+        at: input.at,
+        payload: { task: item, source, ref },
+        status: "pending",
+        provenance: provenanceOf({ source, ref, title, evidence: "" }),
+      }
+      const appended = await appendEvent({
+        id: input.id,
+        event,
+        ...(input.home === undefined ? {} : { home: input.home }),
+      })
+      if (appended) queued.push(event.id)
+      else if (!known.includes(event.id)) known.push(event.id)
     }
-    const appended = await appendEvent({
-      id: input.id,
-      event,
-      ...(input.home === undefined ? {} : { home: input.home }),
-    })
-    if (appended) queued.push(event.id)
-    else if (!known.includes(event.id)) known.push(event.id)
   }
   return { queued, known }
 }
