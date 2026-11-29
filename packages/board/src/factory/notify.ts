@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process"
 import { randomUUID } from "node:crypto"
-import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises"
+import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import { listDesk } from "./desk.ts"
@@ -133,21 +133,35 @@ export const boardNoticeDir = (input: {
  * full session id. A board notice posted to the short id lands in a directory no extension
  * watches, so the ack never arrives. The heartbeat is the authority; a miss stays a miss.
  */
+export const BOARD_HEARTBEAT_TTL_MS = 60_000
+
 const resolveBoardSession = async (input: {
   readonly session: string
   readonly home?: string | undefined
+  readonly now?: number | undefined
 }): Promise<string> => {
   const directory = join(input.home ?? factoryHome(), "extensions")
   const names = await readdir(directory).catch(() => [] as string[])
+  const now = input.now ?? Date.now()
   let exact: string | undefined
   const prefixes = new Set<string>()
   for (const name of names) {
     if (!name.endsWith(".json")) continue
-    const text = await readFile(join(directory, name), "utf8").catch(() => undefined)
+    const file = join(directory, name)
+    const text = await readFile(file, "utf8").catch(() => undefined)
     if (text === undefined) continue
+    // A dead heartbeat must not capture a notice: the sender would write where no extension
+    // watches, wait the full ack window, and fall back to intercom every time. The heartbeat
+    // itself carries its time; mtime is the fallback for an older heartbeat shape.
+    const age = await stat(file)
+      .then((info) => info.mtimeMs)
+      .catch(() => 0)
     try {
-      const beat = JSON.parse(text) as { readonly session?: unknown }
+      const beat = JSON.parse(text) as { readonly session?: unknown; readonly at?: unknown }
       if (typeof beat.session !== "string") continue
+      const beatAt = typeof beat.at === "string" ? Date.parse(beat.at) : age
+      const observed = Number.isFinite(beatAt) && beatAt > 0 ? beatAt : age
+      if (now - observed > BOARD_HEARTBEAT_TTL_MS) continue
       if (beat.session === input.session) exact = beat.session
       else if (beat.session.startsWith(input.session + "-")) prefixes.add(beat.session)
     } catch {

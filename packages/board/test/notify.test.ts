@@ -7,7 +7,12 @@ import { adopt, type AdoptInput } from "../src/factory/adopt.ts"
 import { raiseDesk } from "../src/factory/desk.ts"
 import { appendEvent } from "../src/factory/events.ts"
 import { runPass } from "../src/factory/kernel.ts"
-import { notifyPass, type BoardNotice } from "../src/factory/notify.ts"
+import {
+  boardNoticeFile,
+  notifyPass,
+  postBoardNotice,
+  type BoardNotice,
+} from "../src/factory/notify.ts"
 import { readWorkstream, workstreamFile } from "../src/factory/store.ts"
 
 /* oxlint-disable plumb/prefer-property-tests -- one fixed scratch repository and one fake CLI. */
@@ -355,3 +360,24 @@ test("an unreachable session is recorded on the receipt, not fatal", async () =>
     rmSync(f.root, { recursive: true, force: true })
   }
 }, 20_000)
+
+test("a stale heartbeat cannot capture a short-session notice", async () => {
+  const home = mkdtempSync(join(tmpdir(), "factory-notify-heartbeat-"))
+  try {
+    mkdirSync(join(home, "extensions"), { recursive: true })
+    writeFileSync(
+      join(home, "extensions", "dead.json"),
+      JSON.stringify({ session: "dead-111-222", at: "2025-01-01T00:00:00.000Z" }) + "\n",
+    )
+    await postBoardNotice(
+      { id: "stale-1", session: "dead-111", text: "stale", at: "2026-11-29T00:00:00.000Z" },
+      home,
+    )
+    expect(existsSync(boardNoticeFile({ id: "stale-1", session: "dead-111", home }))).toBe(true)
+    expect(existsSync(boardNoticeFile({ id: "stale-1", session: "dead-111-222", home }))).toBe(
+      false,
+    )
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
