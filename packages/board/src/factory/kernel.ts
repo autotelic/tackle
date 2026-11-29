@@ -657,7 +657,7 @@ const promptOf = (input: {
       ),
     ),
     "Linear state is part of the work. Move a ticket to In Progress when you claim it, and to Done in the same pass that produces its evidence comment. Do not leave a finished ticket in Backlog; a comment without the state transition is not a complete claim.",
-    "Read and write Linear through the Linear MCP (linear_getProjectDocuments, linear_getDocuments, linear_searchDocuments, linear_getIssueById) or the linearis CLI. A project document is a document, not an issue body. Never open linear.app in a browser; browse is only for the running application. If the Linear tool is unavailable, report the missing tool instead of browsing.",
+    "Read and write Linear through the Linear MCP (linear_getProjectDocuments, linear_getDocuments, linear_searchDocuments, linear_getIssueById) or the linearis CLI at `/opt/homebrew/bin/linearis`. Do not probe `linearis --help` or `issues --help`; use `linearis issues read <ID>`, `linearis issues update <ID> --state <state>`, and `linearis comments create <ID> --body-file <path>`. A project document is a document, not an issue body. Never open linear.app in a browser; browse is only for the running application. If the Linear tool is unavailable, report the missing tool instead of browsing.",
     "If a ticket's done-when requires a resource or credential this workstream does not have (bucket access, an external environment, a human decision), raise one desk card naming the exact resource when you claim it. Do not leave the ticket silently open.",
     "Before raising a desk item, decide from the written record: the Linear project and issue body/done-when first, then repository convention and existing code. If those resolve it, write a short ADR with the passages and code paths, withdraw any stale desk item with `factory desk withdraw --item <id> --by factory --reason <derivation>`, and continue. Escalate only if both are silent or genuinely contradictory; the card must name what was checked, the options left open, and the missing fact.",
     "Do not run git commit or git push. The factory ships the dirty tree at pass end; a worker commit only runs the repo's pre-commit typecheck and can lose an in-progress pass. Leave the files changed.",
@@ -1098,6 +1098,11 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   })
   const workerEnv: NodeJS.ProcessEnv = {
     ...workerBase,
+    // The host worker starts with the daemon's environment, but a non-interactive shell can
+    // lose the Homebrew bin. Linear is a durable CLI on this machine; make it visible.
+    PATH: [workerBase.PATH, "/opt/homebrew/bin", join(homedir(), ".local", "bin")]
+      .filter((part): part is string => part !== undefined && part !== "")
+      .join(":"),
     // The room's own contract: root, id and the absolute session path. A restarted pass
     // resumes the conversation its own journal key names, never the whole workstream's.
     ...(room?.environment ?? {}),
