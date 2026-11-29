@@ -938,10 +938,14 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   const guard = await branchGuard({ path: record.path, record, home: input.home })
   if (guard._tag === "Mismatch") return { ok: false, reason: guard.reason }
 
+  // The room's bridge has a 30s V8 bucket; boot and prompt import spend most of it before the
+  // first tool call. Build is a model pass, so it runs on the host; landing is where commands
+  // need the sandbox, and it still runs in the room. The binding remains on the record.
+  const useRoom = record.room !== undefined && record.phase === "land"
   // A bound pass runs in its room, or it does not run. A missing room is a refusal, never a
   // quiet fallback to `record.path`: that fallback would make the binding a note rather than a
   // contract, and the worker would write to a checkout nobody is watching.
-  const bound = await resolveRoom({ room: record.room, path: record.path })
+  const bound = useRoom ? await resolveRoom({ room: record.room, path: record.path }) : undefined
   if (bound !== undefined && !bound.ok) return { ok: false, reason: bound.reason }
   const room = bound !== undefined && bound.ok ? bound.value : undefined
   const cwd = room?.worktree ?? record.path
@@ -977,7 +981,9 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
       (record.phase !== "reconcile" || event.kind !== "task"),
   )
   if (events.length === 0) return { ok: false, reason: "NoPendingEvents" }
-  const worker = record.worker ?? input.worker
+  // Build uses the daemon's host worker; landing uses the record's room worker. The daemon
+  // passes its host worker explicitly, so a room path in `record.worker` is not run on the host.
+  const worker = useRoom ? (record.worker ?? input.worker) : (input.worker ?? record.worker)
   if (worker === undefined)
     return { ok: false, reason: "NoWorker: set the workstream worker or pass --worker" }
 
@@ -1007,7 +1013,7 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   // happens before the receipt for the same reason the room resolution does: a pass that could
   // not run is not charged, and its events stay pending for whoever fixes the VM. A missing or
   // unstartable VM is that refusal, never a host process wearing the room's cwd.
-  const binding = record.room
+  const binding = useRoom ? record.room : undefined
   const guest = input.guest ?? supervisorGuest
   // An intercom worker is a live host session answering an ask; there is no guest copy of it to
   // run, so a bound room refuses it here rather than quietly running the pass on the host.
