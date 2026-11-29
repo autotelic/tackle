@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process"
 import { randomUUID } from "node:crypto"
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
+import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import { listDesk } from "./desk.ts"
@@ -126,6 +126,35 @@ export const boardNoticeDir = (input: {
 }): string =>
   join(input.home ?? factoryHome(), "board", "notices", encodeURIComponent(input.session))
 
+/**
+ * Resolve a short session id to the full id the extension uses.
+ *
+ * Intercom addresses a session by its short label; the extension writes its heartbeat under the
+ * full session id. A board notice posted to the short id lands in a directory no extension
+ * watches, so the ack never arrives. The heartbeat is the authority; a miss stays a miss.
+ */
+const resolveBoardSession = async (input: {
+  readonly session: string
+  readonly home?: string | undefined
+}): Promise<string> => {
+  const directory = join(input.home ?? factoryHome(), "extensions")
+  const names = await readdir(directory).catch(() => [] as string[])
+  for (const name of names) {
+    if (!name.endsWith(".json")) continue
+    const text = await readFile(join(directory, name), "utf8").catch(() => undefined)
+    if (text === undefined) continue
+    try {
+      const beat = JSON.parse(text) as { readonly session?: unknown }
+      if (typeof beat.session !== "string") continue
+      if (beat.session === input.session || beat.session.startsWith(input.session + "-"))
+        return beat.session
+    } catch {
+      continue
+    }
+  }
+  return input.session
+}
+
 export const boardNoticeFile = (input: {
   readonly id: string
   readonly session: string
@@ -150,11 +179,13 @@ const writeNoticeFile = async (path: string, text: string): Promise<void> => {
 export const postBoardNotice = async (
   notice: BoardNotice,
   home?: string | undefined,
-): Promise<void> =>
-  writeNoticeFile(
-    boardNoticeFile({ id: notice.id, session: notice.session, home }),
-    JSON.stringify(notice) + "\n",
+): Promise<void> => {
+  const session = await resolveBoardSession({ session: notice.session, home })
+  return writeNoticeFile(
+    boardNoticeFile({ id: notice.id, session, home }),
+    JSON.stringify({ ...notice, session }) + "\n",
   )
+}
 
 /** The client's acknowledgement: this session woke for this notice. */
 export const acknowledgeBoardNotice = async (input: {
@@ -189,12 +220,14 @@ export const waitForBoardAck = async (input: {
   readonly home?: string | undefined
   readonly timeoutMs?: number | undefined
 }): Promise<boolean> => {
+  const session = await resolveBoardSession({ session: input.session, home: input.home })
+  const resolved = { id: input.id, session, home: input.home }
   const deadline = Date.now() + (input.timeoutMs ?? boardAckTimeoutMs())
   while (Date.now() < deadline) {
-    if (await boardNoticeAcked(input)) return true
+    if (await boardNoticeAcked(resolved)) return true
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
-  return boardNoticeAcked(input)
+  return boardNoticeAcked(resolved)
 }
 
 /** The board edge notifyPass posts through, fakeable in a test without a watcher. */
@@ -308,6 +341,10 @@ export const notifyPass = async (input: {
   const receipt = input.outcome.receipt
   const outcome = outcomeOf(input.outcome)
   if (receipt === undefined || outcome === undefined) return undefined
+  // A receipt that already carries a notice was reported once. Re-entering notifyPass must not
+  // post the same pass again; the frozen receipt is the first delivery's memory.
+  const reported = (receipt as { readonly notify?: Notice }).notify
+  if (reported !== undefined) return reported
   const record = await readWorkstream({ id: receipt.workstream, home: input.home })
   const notify = record?.notify
   if (notify === undefined) return undefined
@@ -342,6 +379,10 @@ export const notifyPass = async (input: {
     const acknowledged = posted && (await board.waitForAck(notice).catch(() => false))
     if (acknowledged) return { session: notify.session, outcome, sent: true, at: input.at }
     const fallback = sendSession({ session: notify.session, text })
+    // The fallback IS the delivery. Ack the board copy once intercom accepted it, so a reloaded
+    // extension cannot replay a notice the session already received.
+    if (fallback.sent)
+      await acknowledgeBoardNotice({ id: notice.id, session: notice.session, home: input.home })
     return {
       session: notify.session,
       outcome,
