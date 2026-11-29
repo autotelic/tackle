@@ -190,6 +190,12 @@ export const selectShipPaths = async (input: {
   const events = await readEvents({ id: input.id, home: input.home })
   const named = new Set(events.flatMap((event) => contractPaths(textOf(event.payload))))
   const namedDirectories = new Set([...named].map((path) => dirname(path)))
+  // A new resolver/config file is often created beside a tracked edit and named by nothing in
+  // the contract. It is part of the same change; leaving it untracked ships a branch that cannot
+  // resolve its own imports. Scratch files stay scratch because they are not source paths.
+  const changedDirectories = new Set(
+    entries.filter((entry) => !entry.untracked).flatMap((entry) => entry.paths.map(dirname)),
+  )
   const tracked =
     input.repository === undefined
       ? []
@@ -208,7 +214,8 @@ export const selectShipPaths = async (input: {
         ([...namedDirectories].some(
           (directory) => dirname(path) === directory || dirname(path).startsWith(directory + "/"),
         ) &&
-          isSourcePath(path))
+          isSourcePath(path)) ||
+        (isSourcePath(path) && changedDirectories.has(dirname(path)))
       if (allowed) paths.push(path)
       else scratch.push(path)
     }

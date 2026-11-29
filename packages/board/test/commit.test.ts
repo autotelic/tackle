@@ -38,6 +38,24 @@ test("a sweep ships tracked and contract-named paths, and leaves unnamed scratch
   }
 })
 
+test("a new source resolver beside a tracked edit ships with it", async () => {
+  const home = mkdtempSync(join(tmpdir(), "factory-ship-sibling-"))
+  try {
+    const selected = await selectShipPaths({
+      id: "ws",
+      home,
+      status:
+        " M services/ui/app/routes/projects/components/route.tsx\n?? services/ui/app/routes/projects/components/index.ts\n",
+    })
+    expect(selected.paths).toEqual([
+      "services/ui/app/routes/projects/components/route.tsx",
+      "services/ui/app/routes/projects/components/index.ts",
+    ])
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
 test("a contract's directory and brace shorthand cover implied sibling files", async () => {
   const home = mkdtempSync(join(tmpdir(), "factory-ship-implied-"))
   try {
