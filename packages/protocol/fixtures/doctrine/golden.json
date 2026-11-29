@@ -1,0 +1,87 @@
+{
+  "$schema": "https://autotelic.dev/tackle/protocol/doctrine.json",
+  "layers": [
+    {
+      "id": "atoms",
+      "paths": ["src/components/ui/**"],
+      "role": "atom",
+      "htmlAllowed": false,
+      "stateAllowed": false,
+      "requires": [],
+      "composes": []
+    },
+    {
+      "id": "structure",
+      "paths": ["src/components/layout/**"],
+      "role": "structural",
+      "htmlAllowed": true,
+      "stateAllowed": false,
+      "requires": ["atoms"],
+      "composes": ["atoms"]
+    },
+    {
+      "id": "compositions",
+      "paths": ["src/components/*/index.tsx"],
+      "role": "composed",
+      "htmlAllowed": false,
+      "stateAllowed": true,
+      "requires": ["atoms", "structure", "hooks"],
+      "composes": ["atoms", "structure"]
+    },
+    {
+      "id": "hooks",
+      "paths": ["src/components/*/use-*.ts"],
+      "role": "hook",
+      "stateAllowed": true,
+      "requires": ["context"],
+      "composes": []
+    },
+    {
+      "id": "context",
+      "paths": ["src/components/*/context.tsx"],
+      "role": "context",
+      "stateAllowed": false,
+      "requires": [],
+      "composes": []
+    },
+    {
+      "id": "providers",
+      "paths": ["src/components/*/provider.tsx"],
+      "role": "provider",
+      "stateAllowed": true,
+      "requires": ["context"],
+      "composes": []
+    },
+    {
+      "id": "barrels",
+      "paths": ["src/components/index.ts"],
+      "role": "barrel",
+      "requires": ["compositions"],
+      "composes": ["compositions"]
+    },
+    {
+      "id": "routes",
+      "paths": ["src/routes/**"],
+      "role": "route",
+      "htmlAllowed": true,
+      "stateAllowed": true,
+      "requires": ["compositions", "barrels"],
+      "composes": ["compositions"]
+    },
+    {
+      "id": "route-parts",
+      "paths": ["src/routes/-*.tsx"],
+      "role": "route-part",
+      "htmlAllowed": false,
+      "stateAllowed": true,
+      "requires": ["atoms", "compositions"],
+      "composes": ["atoms"]
+    }
+  ],
+  "registry": {
+    "source": "shadcn",
+    "vendored": ["alert", "button", "dialog", "input", "separator", "tabs"],
+    "inventory": ["accordion", "collapsible", "label", "select", "sonner"]
+  },
+  "hoist": 3
+}
