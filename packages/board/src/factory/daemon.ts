@@ -7,6 +7,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { factoryHome, listWorkstreams } from "./store.ts"
 import { alive } from "@autotelic/room/run"
+import { sweepDirty } from "./sweep.ts"
 import { queueOpenSet, watchOnce } from "./watch.ts"
 
 /** A daemon start that cannot proceed. */
@@ -149,7 +150,15 @@ export const runDaemon = async (input: {
     for (const record of await listWorkstreams({ home: input.home })) {
       if (driving.has(record.id)) continue
       driving.add(record.id)
-      void queueOpenSet({ id: record.id, at: new Date().toISOString(), home: input.home })
+      const at = new Date().toISOString()
+      void sweepDirty({ id: record.id, at, home: input.home })
+        .then((swept) => {
+          if (swept.commit !== undefined)
+            console.log("factory daemon: " + record.id + " swept " + swept.commit)
+          else if (!swept.ok)
+            console.error("factory daemon: " + record.id + " sweep " + (swept.reason ?? "failed"))
+        })
+        .then(() => queueOpenSet({ id: record.id, at, home: input.home }))
         .then((appended) => {
           if (appended.length > 0)
             console.log("factory daemon: " + record.id + " open-set queued " + appended.length)

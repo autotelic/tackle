@@ -14,6 +14,7 @@ import { branchGuard } from "./branch.ts"
 import { seedContinuity } from "./continuity.ts"
 import { listDesk, raiseDesk, readAnswer, readDesk } from "./desk.ts"
 import { appendEvent, consumeEvents, readEvents, type Event } from "./events.ts"
+import { changedPaths, subjectFor } from "./commit.ts"
 import { baseWorkerEnv, prepareWorkstreamCredentials, resolveCredentialEnv } from "./executor.ts"
 import { snapshotJournal } from "./journal.ts"
 import { notifyPass, type Notice } from "./notify.ts"
@@ -1269,21 +1270,20 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
       return { ok: false, reason: "ShipDirtyUnreadable", receipt: failed }
     }
     if ((dirty.stdout ?? "").trim() !== "") {
-      const issue = events.find((event) => event.kind === "issue" || event.kind === "task")
-      const ticket = issue?.payload as
-        | { readonly identifier?: unknown; readonly title?: unknown }
-        | undefined
-      const label =
-        typeof ticket?.identifier === "string" ? ticket.identifier : record.id + " pass " + pass
-      const title = typeof ticket?.title === "string" ? " " + ticket.title : ""
+      const subject = await subjectFor({
+        id: record.id,
+        changed: changedPaths(dirty.stdout ?? ""),
+        pass,
+        home: input.home,
+      })
       const added = spawnSync("git", ["-C", record.path, "add", "-A"], { encoding: "utf8" })
       // Build may commit code that does not compile. The repo's pre-commit hook runs the whole
       // typecheck, so letting it fire here turns a correct in-progress edit into a lost pass.
       // Landing runs the gates; the build-phase ship is a checkpoint, not the gate.
       const commitArgs =
         record.phase === "build"
-          ? ["-C", record.path, "commit", "--no-verify", "-m", "factory: " + label + title]
-          : ["-C", record.path, "commit", "-m", "factory: " + label + title]
+          ? ["-C", record.path, "commit", "--no-verify", "-m", subject]
+          : ["-C", record.path, "commit", "-m", subject]
       const committed =
         added.status === 0 ? spawnSync("git", commitArgs, { encoding: "utf8" }) : added
       if (committed.status !== 0) {
