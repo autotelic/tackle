@@ -368,7 +368,7 @@ test("a pass that touches nothing fails as no-work, keeps its event, and raises 
   }
 }, 20_000)
 
-test("two consecutive no-work passes park the workstream", async () => {
+test("two consecutive no-work passes raise a stall card and keep the workstream in build", async () => {
   const f = fixture()
   try {
     await adoptBuild(f)
@@ -388,10 +388,13 @@ test("two consecutive no-work passes park the workstream", async () => {
     })
     expect(second.ok).toBe(false)
     if (second.ok) return
-    expect(second.reason).toContain("parked")
-    expect((await readWorkstream({ id: "permissions-1862", home: f.home }))?.phase).toBe("blocked")
+    expect(second.reason).toContain("two consecutive passes")
+    // The workstream is not parked: only a desk answer or the pass ceiling stops it.
+    expect((await readWorkstream({ id: "permissions-1862", home: f.home }))?.phase).toBe("build")
     const desk = await listDesk({ home: f.home })
-    expect(desk.some((item) => item.title === "Two passes produced no work")).toBe(true)
+    const stall = desk.find((item) => item.title === "Two passes produced no work")
+    expect(stall?.choices).toContain("done")
+    expect(stall?.id).toBe("desk-permissions-1862-no-work")
     expect((await readEvents({ id: "permissions-1862", home: f.home }))[0]?.status).toBe("pending")
   } finally {
     rmSync(f.root, { recursive: true, force: true })
@@ -426,6 +429,45 @@ test("a desk item or report raised during the pass counts as work", async () => 
       await producedDecision({
         id: "permissions-1862",
         since: "2026-11-21T00:01:00.000Z",
+        home: f.home,
+      }),
+    ).toBe(true)
+  } finally {
+    rmSync(f.root, { recursive: true, force: true })
+  }
+}, 20_000)
+
+test("a card stamped with the poll's own instant is the harness's, not the pass's work", async () => {
+  const f = fixture()
+  try {
+    await adoptBuild(f)
+    // The kernel stamps its own cards (no-work, gate) with the poll's `at`, which is the `at`
+    // every pass in that poll begins at. One pass's card must not vouch for the next pass in
+    // the same poll: that would make a no-op pass `ok` and never reach the auto-park count.
+    await raiseDesk({
+      item: {
+        id: "desk-harness-card",
+        workstream: "permissions-1862",
+        kind: "decision",
+        title: "Pass #1 produced no work",
+        body: "Raised by the kernel at the poll's own instant.",
+        choices: ["resume", "defer"],
+        route: "live",
+        at: "2026-11-21T00:02:00.000Z",
+      },
+      home: f.home,
+    })
+    expect(
+      await producedDecision({
+        id: "permissions-1862",
+        since: "2026-11-21T00:02:00.000Z",
+        home: f.home,
+      }),
+    ).toBe(false)
+    expect(
+      await producedDecision({
+        id: "permissions-1862",
+        since: "2026-11-21T00:01:59.999Z",
         home: f.home,
       }),
     ).toBe(true)

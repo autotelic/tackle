@@ -438,6 +438,13 @@ const priorNoWork = async (input: {
  * A read-only pass (reconcile) writes its evidence outside the repo, and a pass that stops for
  * a human raises a desk item or a blocked report. All are work even when `git status` is clean,
  * so they are the exception the no-work contract allows (`docs/workstream.md` invariant 4).
+ *
+ * `since` is the instant the pass began, and the comparison is strict. The kernel stamps its own
+ * bookkeeping cards (a no-work card, a gate card) with the poll's `at`, which is also the `at`
+ * every pass in that poll receives; a non-strict comparison let one pass's card vouch for the
+ * next pass in the same poll, so a no-op second pass was `ok` and the auto-park never counted.
+ * A decision the worker itself produces is stamped from the wall clock, strictly after the pass
+ * began, which is why strictness keeps real decisions and drops only the harness's own cards.
  */
 export const producedDecision = async (input: {
   readonly id: string
@@ -445,10 +452,11 @@ export const producedDecision = async (input: {
   readonly home?: string | undefined
 }): Promise<boolean> => {
   const since = Date.parse(input.since)
+  const after = (at: string): boolean => Date.parse(at) > since
   const desk = await listDesk({ home: input.home })
-  if (desk.some((item) => item.workstream === input.id && Date.parse(item.at) >= since)) return true
+  if (desk.some((item) => item.workstream === input.id && after(item.at))) return true
   const reports = await listReports({ home: input.home })
-  return reports.some((report) => report.workstream === input.id && Date.parse(report.at) >= since)
+  return reports.some((report) => report.workstream === input.id && after(report.at))
 }
 
 const writeReceipt = async (input: {
@@ -1200,7 +1208,10 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   // Invariant 4 (`docs/workstream.md`): a worker pass ends in a checkpoint or a desk item. A
   // pass that changed nothing and left no decision is not a pass that finished; consuming its
   // event would lose the ticket to a no-op. Fail it as no-work, keep the event pending, and tell
-  // the human. Two in a row parks the workstream instead of spending a third pass.
+  // the human on one card (a stable id, so a streak refreshes a card instead of stacking them).
+  // Two in a row means the event is larger than a pass can move: the card asks the owner to halve
+  // it and the queue keeps going. The workstream is not parked — only a desk answer (`done`) or
+  // the hard pass ceiling stops it.
   const noWork =
     currentHead === startHead &&
     changed.length === 0 &&
@@ -1215,49 +1226,33 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     })
     const failed: Receipt = { ...receipt, status: "failed", exit: 0, noWork: true, journal }
     await writeReceipt({ id: record.id, receipt: failed, home: input.home })
-    if (await priorNoWork({ id: record.id, pass: pass - 1, home: input.home })) {
-      await writeWorkstream({
-        record: { ...record, phase: "blocked", updatedAt: input.at },
-        home: input.home,
-      })
-      await raiseDesk({
-        item: {
-          id: "desk-" + record.id + "-parked-" + pass,
-          workstream: record.id,
-          kind: "decision",
-          title: "Two passes produced no work",
-          body:
-            "Passes #" +
+    const stalled = await priorNoWork({ id: record.id, pass: pass - 1, home: input.home })
+    await raiseDesk({
+      item: {
+        id: "desk-" + record.id + "-no-work",
+        workstream: record.id,
+        kind: "decision",
+        title: stalled ? "Two passes produced no work" : "Pass #" + pass + " produced no work",
+        body: stalled
+          ? "Passes #" +
             (pass - 1) +
             " and #" +
             pass +
-            " both ended with status 0 and left no commit, diff, desk item or report. The event is still pending and the workstream is parked. Resume to spend another pass, or defer to leave it parked.",
-          choices: ["resume", "defer"],
-          route: "live",
-          at: input.at,
-        },
-        home: input.home,
-      })
-      return {
-        ok: false,
-        reason: "no-work: two consecutive passes produced nothing; workstream parked",
-        receipt: failed,
-      }
-    }
-    await raiseDesk({
-      item: {
-        id: "desk-" + record.id + "-no-work-" + pass,
-        workstream: record.id,
-        kind: "decision",
-        title: "Pass #" + pass + " produced no work",
-        body: "The pass ended with status 0 but left no commit, diff, desk item or report. Its event was left pending, not consumed. One more no-work pass parks the workstream.",
-        choices: ["resume", "defer"],
+            " both ended with status 0 and left no commit, diff, desk item or report. The event is still pending; the workstream is not parked. Halve the scope of the next event so a single pass can move it, then answer continue; answer done to retire the workstream."
+          : "The pass ended with status 0 but left no commit, diff, desk item or report. Its event was left pending, not consumed. A second no-work pass asks you to halve the event's scope.",
+        choices: ["continue", "done"],
         route: "live",
         at: input.at,
       },
       home: input.home,
     })
-    return { ok: false, reason: "no-work", receipt: failed }
+    return {
+      ok: false,
+      reason: stalled
+        ? "no-work: two consecutive passes produced nothing; the event stays pending"
+        : "no-work",
+      receipt: failed,
+    }
   }
   const protectedTouched = changed.filter((file) => isProtectedPath({ record, path: file }))
 
