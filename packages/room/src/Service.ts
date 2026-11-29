@@ -1,4 +1,5 @@
-import { request } from "node:http"
+import { request as httpRequest } from "node:http"
+import { request as httpsRequest } from "node:https"
 import { Predicate as P } from "effect"
 import * as Schema from "effect/Schema"
 import { alive } from "./run.ts"
@@ -95,31 +96,49 @@ export const probeHealth = (input: {
           ? { path, state: "unhealthy", detail, checkedAt: at }
           : { path, state: "unhealthy", status, detail, checkedAt: at },
       )
-    const call = request(
-      {
-        host: "127.0.0.1",
-        port: input.port,
-        path,
-        method: "GET",
-        // One connection per probe, closed with the answer.
-        agent: false,
-        timeout: timeoutMs,
-      },
-      (response) => {
-        const status = response.statusCode ?? 0
-        // The status line is the observation; the body is discarded unseen.
-        response.resume()
-        if (status >= 200 && status < 300) finish({ path, state: "healthy", status, checkedAt: at })
-        else unhealthy("answered " + status, status)
-      },
-    )
-    call.on("timeout", () => {
-      unhealthy("no answer in " + timeoutMs + "ms")
-      call.destroy()
-    })
-    // SAFETY: a refused or reset connection is the case this probe exists for; it is a finding.
-    call.on("error", (cause: Error) => unhealthy(cause.message))
-    call.end()
+    const probe = (secure: boolean): void => {
+      const call = (secure ? httpsRequest : httpRequest)(
+        {
+          host: "127.0.0.1",
+          port: input.port,
+          path,
+          method: "GET",
+          // One connection per probe, closed with the answer.
+          agent: false,
+          timeout: timeoutMs,
+          rejectUnauthorized: false,
+        },
+        (response) => {
+          const status = response.statusCode ?? 0
+          // The status line is the observation; the body is discarded unseen.
+          response.resume()
+          if (status >= 200 && status < 300)
+            finish({ path, state: "healthy", status, checkedAt: at })
+          else unhealthy("answered " + status, status)
+        },
+      )
+      call.on("timeout", () => {
+        if (!secure) {
+          call.destroy()
+          probe(true)
+          return
+        }
+        unhealthy("no answer in " + timeoutMs + "ms")
+        call.destroy()
+      })
+      // An HTTPS-only dev server answers a plain HTTP probe with a reset or hang-up. That is
+      // not a dead service; it is the wrong scheme. Retry once over TLS, never treating the
+      // first failure as the health verdict.
+      call.on("error", (cause: Error) => {
+        if (!secure) {
+          probe(true)
+          return
+        }
+        unhealthy(cause.message)
+      })
+      call.end()
+    }
+    probe(false)
   })
 }
 
