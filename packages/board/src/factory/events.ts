@@ -113,6 +113,26 @@ export const appendEvent = async (input: {
   return true
 }
 
+/** Append many events with one read and one write; a producer that queues a list does not reread per item. */
+export const appendEvents = async (input: {
+  readonly id: string
+  readonly events: ReadonlyArray<Event>
+  readonly home?: string | undefined
+}): Promise<ReadonlyArray<string>> => {
+  const existing = await readEvents(input)
+  const seen = new Set(existing.map((event) => event.id))
+  const keys = new Set(
+    existing.flatMap((event) => (event.provenance === undefined ? [] : [event.provenance.key])),
+  )
+  const fresh = input.events.filter(
+    (event) => !seen.has(event.id) && !keys.has(event.provenance?.key ?? ""),
+  )
+  if (fresh.length === 0) return []
+  await mkdir(workstreamDir(input.home), { recursive: true })
+  await appendFile(eventFile(input), fresh.map((event) => JSON.stringify(event)).join("\n") + "\n")
+  return fresh.map((event) => event.id)
+}
+
 /** Read the whole event log; a malformed line is a typed error, not a silent skip. */
 export const readEvents = async (input: {
   readonly id: string
