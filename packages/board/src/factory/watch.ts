@@ -8,6 +8,7 @@ import * as Schema from "effect/Schema"
 import { activityOf } from "./activity.ts"
 import {
   appendEvent,
+  appendEvents,
   consumeEvents,
   readEvents,
   reopenEvents,
@@ -557,12 +558,14 @@ export const queueOpenSet = async (input: {
 }): Promise<ReadonlyArray<string>> => {
   const record = await readWorkstream({ id: input.id, home: input.home })
   if (record === undefined || record.linearProjectId === undefined) return []
-  const open = openProjectIssues({ record, runLinear: input.runLinear })
-  if (open === undefined) return []
+  // Check the local queue before touching Linear. A pending task already owns the next pass;
+  // a network read that cannot change that decision is pure wall time.
   const pending = (await readEvents({ id: input.id, home: input.home })).some(
     (event) => event.status === "pending" && event.kind === "task",
   )
   if (pending) return []
+  const open = openProjectIssues({ record, runLinear: input.runLinear })
+  if (open === undefined) return []
   const candidates = open
     .filter((item) => !linearIssueHeld(item))
     .sort(
@@ -571,17 +574,7 @@ export const queueOpenSet = async (input: {
         Date.parse(left.updatedAt) - Date.parse(right.updatedAt),
     )
     .map((issue) => ({ ...issueEvent(issue), status: "pending" as const }))
-  const appended: Array<string> = []
-  for (const event of candidates) {
-    if (
-      await appendEvent({
-        id: input.id,
-        event,
-        ...(input.home === undefined ? {} : { home: input.home }),
-      })
-    )
-      appended.push(event.id)
-  }
+  const appended = await appendEvents({ id: input.id, events: candidates, home: input.home })
   // A Linear event id is stable for the issue's whole life. If a previous pass consumed it but
   // the issue is still open, appending is a no-op and the open set would stay invisible. Re-arm
   // the existing row instead; the log stays one event per issue.
@@ -780,7 +773,7 @@ export const watchOnce = async (input: {
   )
   // Read the project once: the open set is both the work to queue and the evidence that the
   // project is finished. `undefined` means the list could not be read, which is not "done".
-  const open = openProjectIssues({ record, runLinear: input.runLinear })
+  const open = pendingTask ? undefined : openProjectIssues({ record, runLinear: input.runLinear })
   const queueable = open?.filter((issue) => !linearIssueHeld(issue)) ?? undefined
   // `watchOnce` must re-arm its own open set too, not rely on the daemon's extra tick: a CLI
   // watch once has no tick. A consumed id whose issue is still open is pending again here.
