@@ -139,6 +139,8 @@ const resolveBoardSession = async (input: {
 }): Promise<string> => {
   const directory = join(input.home ?? factoryHome(), "extensions")
   const names = await readdir(directory).catch(() => [] as string[])
+  let exact: string | undefined
+  const prefixes = new Set<string>()
   for (const name of names) {
     if (!name.endsWith(".json")) continue
     const text = await readFile(join(directory, name), "utf8").catch(() => undefined)
@@ -146,12 +148,16 @@ const resolveBoardSession = async (input: {
     try {
       const beat = JSON.parse(text) as { readonly session?: unknown }
       if (typeof beat.session !== "string") continue
-      if (beat.session === input.session || beat.session.startsWith(input.session + "-"))
-        return beat.session
+      if (beat.session === input.session) exact = beat.session
+      else if (beat.session.startsWith(input.session + "-")) prefixes.add(beat.session)
     } catch {
       continue
     }
   }
+  if (exact !== undefined) return exact
+  // Guessing between two full ids that share the short prefix sends the notice where nobody
+  // watches and turns a real delivery into a timeout + intercom fallback. One match or none.
+  if (prefixes.size === 1) return [...prefixes][0]!
   return input.session
 }
 
