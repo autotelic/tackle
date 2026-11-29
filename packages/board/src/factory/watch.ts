@@ -574,7 +574,9 @@ export const queueOpenSet = async (input: {
         Date.parse(left.updatedAt) - Date.parse(right.updatedAt),
     )
     .map((issue) => ({ ...issueEvent(issue), status: "pending" as const }))
-  const appended = await appendEvents({ id: input.id, events: candidates, home: input.home })
+  const appended: Array<string> = [
+    ...(await appendEvents({ id: input.id, events: candidates, home: input.home })),
+  ]
   // A Linear event id is stable for the issue's whole life. If a previous pass consumed it but
   // the issue is still open, appending is a no-op and the open set would stay invisible. Re-arm
   // the existing row instead; the log stays one event per issue.
