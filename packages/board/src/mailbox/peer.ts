@@ -1,4 +1,7 @@
-import type { webcrypto } from "node:crypto"
+// A value import, not `import type`: `webcrypto` is a merged const+namespace, and the type-only
+// form binds the value's type (`webcrypto.Crypto`) instead of the namespace, so
+// `webcrypto.CryptoKey` and `webcrypto.JsonWebKey` vanish from the module's type environment.
+import { webcrypto } from "node:crypto"
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { didKeyFromEd25519 } from "./did.ts"
