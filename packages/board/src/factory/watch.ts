@@ -91,6 +91,7 @@ const LinearIssue = Schema.Struct({
     Schema.Array(Schema.Struct({ id: Schema.optional(Schema.String), name: Schema.String })),
   ),
   updatedAt: Schema.String,
+  priority: Schema.optional(Schema.Union([Schema.Finite, Schema.Null])),
   state: Schema.optional(LinearState),
   project: Schema.optional(Schema.Struct({ id: Schema.String, name: Schema.String })),
 })
@@ -111,6 +112,27 @@ export const linearIssueInScope = (issue: {
   const labels = issue.labels ?? []
   if (labels.some((label) => label.name.toLowerCase() === "external")) return false
   return !/\(external\)/iu.test(issue.title) && !/\(external\)/iu.test(issue.description ?? "")
+}
+
+/**
+ * Whether an issue is deliberately held out of the driver's queue.
+ *
+ * A hold is not a state change: the issue stays open, so the project is not retired, but the
+ * driver does not spend a pass on it. It is the chief's course-change lever and the durable
+ * record of "not in this wave", unlike retiring an event, which is reactive.
+ */
+export const linearIssueHeld = (issue: {
+  readonly labels?: ReadonlyArray<{ readonly name: string }> | undefined
+}): boolean =>
+  (issue.labels ?? []).some((label) => {
+    const name = label.name.trim().toLowerCase()
+    return name === "hold" || name === "queue: hold" || name === "queue:hold"
+  })
+
+/** Linear priority order for the driver: urgent, high, medium, low, then none. */
+const linearPriorityRank = (issue: { readonly priority?: number | null | undefined }): number => {
+  const priority = issue.priority
+  return typeof priority === "number" && priority >= 1 && priority <= 4 ? priority : 5
 }
 
 /**
@@ -478,7 +500,9 @@ const openProjectIssues = (input: {
   if (Result.isFailure(decoded)) return undefined
   return decoded.success.filter(
     (issue) =>
-      issue.project?.id === input.record.linearProjectId && !linearIssueClosed(issue.state),
+      issue.project?.id === input.record.linearProjectId &&
+      linearIssueInScope(issue) &&
+      !linearIssueClosed(issue.state),
   )
 }
 
@@ -486,7 +510,7 @@ const issueEvent = (issue: typeof LinearIssue.Type): WatchEvent => ({
   id: "linear:issue:" + issue.id,
   kind: "issue",
   at: issue.updatedAt,
-  payload: { identifier: issue.identifier, title: issue.title },
+  payload: { identifier: issue.identifier, title: issue.title, priority: issue.priority ?? 0 },
   provenance: provenanceOf({
     source: "linear",
     ref: issue.identifier,
@@ -513,7 +537,15 @@ export const linearEvents = (input: {
   if (open === undefined) return []
   const since = Date.parse(input.record.cursors.linear || "1970-01-01T00:00:00.000Z")
   return open
-    .filter((issue) => input.allOpen === true || Date.parse(issue.updatedAt) > since)
+    .filter(
+      (issue) =>
+        (input.allOpen === true || Date.parse(issue.updatedAt) > since) && !linearIssueHeld(issue),
+    )
+    .sort(
+      (left, right) =>
+        linearPriorityRank(left) - linearPriorityRank(right) ||
+        Date.parse(left.updatedAt) - Date.parse(right.updatedAt),
+    )
     .map(issueEvent)
 }
 
@@ -642,10 +674,11 @@ export const watchOnce = async (input: {
   // Read the project once: the open set is both the work to queue and the evidence that the
   // project is finished. `undefined` means the list could not be read, which is not "done".
   const open = openProjectIssues({ record, runLinear: input.runLinear })
+  const queueable = open?.filter((issue) => !linearIssueHeld(issue)) ?? undefined
   const polled = [
     ...githubEvents({ record, runGh: input.runGh, at: input.at }),
     ...baseEvents({ record, runGit: input.runGit }),
-    ...(pendingTask || open === undefined ? [] : open.map(issueEvent)),
+    ...(pendingTask || queueable === undefined ? [] : queueable.map(issueEvent)),
     ...(await reportEvents({ record })),
     ...(await deskEvents({ record, home: input.home })),
   ]
@@ -733,9 +766,17 @@ export const watchOnce = async (input: {
   const appended: Array<string> = []
   const passes: Array<PassOutcome> = []
   const priority = (kind: string): number => (kind === "review" ? 0 : kind === "comment" ? 1 : 2)
+  const issueRank = (event: WatchEvent): number => {
+    if (event.kind !== "issue") return 0
+    const payload = event.payload as { readonly priority?: unknown } | undefined
+    const value = payload?.priority
+    return typeof value === "number" ? linearPriorityRank({ priority: value }) : 5
+  }
   for (const event of [...queued.values()].sort(
     (left, right) =>
-      priority(left.kind) - priority(right.kind) || Date.parse(left.at) - Date.parse(right.at),
+      priority(left.kind) - priority(right.kind) ||
+      issueRank(left) - issueRank(right) ||
+      Date.parse(left.at) - Date.parse(right.at),
   )) {
     const previous = known.get(event.id)
     if (previous?.status === "consumed") continue

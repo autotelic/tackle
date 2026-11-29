@@ -556,7 +556,7 @@ test("Linear polling queues the project's open issues, never a closed one", () =
     "linear:issue:i5",
     "linear:issue:i6",
   ])
-  expect(events[0]?.payload).toEqual({ identifier: "AUT-1", title: "Issue AUT-1" })
+  expect(events[0]?.payload).toEqual({ identifier: "AUT-1", title: "Issue AUT-1", priority: 0 })
   // Every Linear issue carries where it came from, keyed by the issue id the event id uses.
   expect(events[0]?.provenance).toEqual({
     source: "linear",
@@ -565,6 +565,41 @@ test("Linear polling queues the project's open issues, never a closed one", () =
     evidence: "Linear issue AUT-1 updated 2026-11-21T08:00:00.000Z",
     key: "linear:issue:i1",
   })
+})
+
+test("Linear priority orders the queue and a hold label parks an issue without closing it", () => {
+  const record: Workstream = {
+    ...base(),
+    linearProjectId: "proj-tackle",
+    cursors: { ...base().cursors, linear: "2026-11-21T07:00:00.000Z" },
+  }
+  const issue = (id: string, priority: number, labels: ReadonlyArray<{ name: string }> = []) => ({
+    id,
+    identifier: "AUT-" + id,
+    title: "Issue " + id,
+    updatedAt: "2026-11-21T08:00:00.000Z",
+    priority,
+    labels,
+    project: { id: "proj-tackle", name: "Tackle" },
+    state: { name: "Todo", type: "unstarted" },
+  })
+  const events = linearEvents({
+    record,
+    runLinear: () =>
+      Result.succeed(
+        JSON.stringify([
+          issue("low", 4),
+          issue("urgent", 1),
+          issue("high", 2),
+          issue("held", 1, [{ name: "hold" }]),
+        ]),
+      ),
+  })
+  expect(events.map((event) => event.id)).toEqual([
+    "linear:issue:urgent",
+    "linear:issue:high",
+    "linear:issue:low",
+  ])
 })
 
 /**
