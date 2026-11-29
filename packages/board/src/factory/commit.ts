@@ -73,15 +73,21 @@ const isSourcePath = (path: string): boolean =>
   !basename(path).startsWith(".")
 
 const isTestSibling = (path: string, named: ReadonlySet<string>): boolean => {
+  const name = basename(path)
+  const inTestDirectory = path.includes("/test/") || path.includes("/tests/")
   for (const candidate of named) {
-    if (dirname(candidate) !== dirname(path)) continue
     const stem = basename(candidate).replace(/\.[^.]+$/u, "")
-    const name = basename(path)
-    if (name === stem + ".test.ts" || name === stem + ".test.tsx" || name === stem + ".test.js")
+    if (dirname(candidate) === dirname(path)) {
+      if (name === stem + ".test.ts" || name === stem + ".test.tsx" || name === stem + ".test.js")
+        return true
+      if (name === stem + ".spec.ts" || name === stem + ".spec.tsx" || name === stem + ".spec.js")
+        return true
+      if (path.startsWith(dirname(candidate) + "/__tests__/")) return true
+    }
+    // A package's tests live in `test/`, not beside `src/factory/limit.ts`; a test whose stem
+    // names a contract file is the same ticket even when the directory differs.
+    if (inTestDirectory && (name === stem + ".test.ts" || name === stem + ".test.tsx" || name === stem + ".test.js"))
       return true
-    if (name === stem + ".spec.ts" || name === stem + ".spec.tsx" || name === stem + ".spec.js")
-      return true
-    if (path.startsWith(dirname(candidate) + "/__tests__/")) return true
   }
   return false
 }
