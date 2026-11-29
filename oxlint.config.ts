@@ -90,6 +90,7 @@ const BOUNDARY_FILES = [
   "packages/protocol/src/patterns.ts",
   "packages/protocol/src/recipes.ts",
   "packages/protocol/src/baseline.ts",
+  "packages/protocol/src/doctrine.ts",
   "packages/cutlist/src/crawl.ts",
   // The palette policy reader parses the guardrail's own source: raw AST in, a typed
   // policy out. A missing declaration is a named problem, not a value.
@@ -103,6 +104,7 @@ const BOUNDARY_FILES = [
   // The conformance tests hold raw fixture bytes against a schema: the same crossing, in a
   // test. The cast is the test's subject.
   "packages/protocol/src/conformance.test.ts",
+  "packages/protocol/src/doctrine.test.ts",
   "packages/protocol/src/compat.test.ts",
   "packages/protocol/src/projections.test.ts",
   // The host's half of the same conformance: it reads the spec's fixture bytes and compares
@@ -157,6 +159,8 @@ const CONDITIONAL_SPREAD_FILES = [
   "packages/protocol/src/intent.ts",
   "packages/protocol/src/patterns.ts",
   "packages/protocol/src/recipes.ts",
+  "packages/protocol/src/doctrine.ts",
+  "packages/protocol/src/doctrine.test.ts",
   "packages/cutlist/src/catalog.ts",
   "packages/cutlist/src/crawl.ts",
   "packages/cutlist/src/features.ts",
@@ -267,6 +271,14 @@ export default {
     {
       files: CONDITIONAL_SPREAD_FILES,
       rules: { "plumb/no-conditional-empty-object-spread": "off" },
+    },
+    {
+      // `htmlAllowed` and `stateAllowed` are two independent permissions on one layer, not
+      // the two arms of one state: a route may allow HTML, state, both, or neither. A named
+      // union would need all four combinations and would still carry the same two facts; the
+      // schema and decoder keep the pair explicit instead.
+      files: ["packages/protocol/src/doctrine.ts"],
+      rules: { "plumb/no-boolean-field-signals": "off" },
     },
     {
       files: PURE_LOOKUP_FILES,
