@@ -1,5 +1,12 @@
 # @autotelic/joggle
 
+## 0.18.1
+
+### Patch Changes
+
+- Updated dependencies
+  - @autotelic/protocol@0.4.0
+
 ## 0.18.0
 
 ### Minor Changes

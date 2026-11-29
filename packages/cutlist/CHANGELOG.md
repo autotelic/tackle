@@ -1,5 +1,16 @@
 # @autotelic/cutlist
 
+## 0.2.0
+
+### Minor Changes
+
+- Protocol gains the UI-doctrine lexicon: Layer, a closed Role set, Registry, and Doctrine, with schema, decoder, and fixtures. Cutlist renders the palette policy in tokens.md from the configured guardrail source and emits the composed-component guide from patterns.composition. Plumb adds route-nested-requires-outlet and modal-route-renders-dialog.
+
+### Patch Changes
+
+- Updated dependencies
+  - @autotelic/protocol@0.4.0
+
 ## 0.1.2
 
 ### Patch Changes

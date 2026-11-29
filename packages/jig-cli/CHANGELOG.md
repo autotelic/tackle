@@ -1,5 +1,12 @@
 # @autotelic/jig-cli
 
+## 0.7.3
+
+### Patch Changes
+
+- Updated dependencies
+  - @autotelic/protocol@0.4.0
+
 ## 0.7.2
 
 ### Patch Changes

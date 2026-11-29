@@ -1,6 +1,6 @@
 {
   "name": "@autotelic/standin",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "private": true,
   "description": "A local stand-in behind joggle's judgement seam: answer from a registry of heads, or name the miss.",
   "bin": {
