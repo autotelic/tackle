@@ -17,16 +17,35 @@
  */
 
 import { spawn } from "node:child_process"
-import type { PortBroker, PortLease } from "./port-broker.ts"
+import type { PortBroker } from "./port-broker.ts"
+import {
+  SandboxProviderUnavailable,
+  sandboxProviderKind,
+  type ExecResult,
+  type Sandbox,
+  type SandboxNames,
+  type SandboxProvider,
+  type SandboxProviderKind,
+  type SandboxSpec,
+  type SandboxState,
+  type SandboxStatus,
+} from "./provider.ts"
 
-export interface DockerResult {
-  readonly code: number
-  readonly stdout: string
-  readonly stderr: string
+// The seam is `provider.ts`. These re-exports keep the Docker adapter's existing
+// consumers and tests reading through this module while they migrate.
+export type {
+  ExecResult as DockerResult,
+  Sandbox,
+  SandboxNames,
+  SandboxProvider,
+  SandboxProviderKind,
+  SandboxSpec,
+  SandboxState,
+  SandboxStatus,
 }
 
 /** Run one `docker` invocation. Injectable so tests assert argv without a daemon. */
-export type DockerRunner = (args: ReadonlyArray<string>) => Promise<DockerResult>
+export type DockerRunner = (args: ReadonlyArray<string>) => Promise<ExecResult>
 
 export const spawnDocker: DockerRunner = (args) =>
   new Promise((resolve, reject) => {
@@ -44,31 +63,6 @@ export const spawnDocker: DockerRunner = (args) =>
     child.once("error", reject)
     child.once("close", (code) => resolve({ code: code ?? 1, stdout, stderr }))
   })
-
-export interface SandboxSpec {
-  readonly id: string
-  /** The product image. A Shakti stack passes the repo's app image. */
-  readonly image: string
-  /** Host worktree mounted at `/workspace`; the sandbox edits the product here. */
-  readonly worktree: string
-  /** The app's port *inside* the sandbox. The host port is leased, never chosen. */
-  readonly guestPort: number
-  readonly command?: ReadonlyArray<string> | undefined
-  readonly env?: Readonly<Record<string, string>> | undefined
-  /** Database image and cache image, overridable for a different product. */
-  readonly postgresImage?: string | undefined
-  readonly redisImage?: string | undefined
-}
-
-export interface SandboxNames {
-  readonly app: string
-  readonly postgres: string
-  readonly redis: string
-  readonly network: string
-  readonly appVolume: string
-  readonly postgresVolume: string
-  readonly redisVolume: string
-}
 
 const slug = (id: string): string =>
   id
@@ -90,31 +84,6 @@ export const sandboxNames = (id: string): SandboxNames => {
   }
 }
 
-export type SandboxState = "absent" | "starting" | "running" | "unhealthy" | "stopped"
-
-export interface SandboxStatus {
-  readonly id: string
-  readonly state: SandboxState
-  readonly containers: Readonly<Record<string, string>>
-  readonly lease: PortLease | undefined
-  readonly observedAt: string
-}
-
-export interface Sandbox {
-  /** The lease for this sandbox, once it has started. */
-  readonly lease: PortLease
-  readonly names: SandboxNames
-  readonly state: SandboxState
-}
-
-export interface SandboxProvider {
-  start(spec: SandboxSpec): Promise<Sandbox>
-  exec(id: string, command: string): Promise<DockerResult>
-  status(id: string): Promise<SandboxStatus>
-  stop(id: string): Promise<void>
-  url(id: string): Promise<string>
-}
-
 export interface DockerSandboxOptions {
   readonly broker: PortBroker
   readonly docker?: DockerRunner | undefined
@@ -127,7 +96,7 @@ export interface DockerSandboxOptions {
 export class SandboxStartFailed extends Error {
   readonly step: string
 
-  constructor(step: string, result: DockerResult) {
+  constructor(step: string, result: ExecResult) {
     super(`${step} failed (${result.code}): ${result.stderr.trim() || result.stdout.trim()}`)
     this.step = step
     this.name = "SandboxStartFailed"
@@ -147,7 +116,7 @@ export const createDockerSandbox = (options: DockerSandboxOptions): SandboxProvi
   const databaseUser = options.databaseUser ?? "postgres"
   const databasePassword = options.databasePassword ?? "postgres"
 
-  const required = async (step: string, args: ReadonlyArray<string>): Promise<DockerResult> => {
+  const required = async (step: string, args: ReadonlyArray<string>): Promise<ExecResult> => {
     const result = await docker(args)
     if (result.code !== 0) throw new SandboxStartFailed(step, result)
     return result
@@ -293,5 +262,26 @@ export const createDockerSandbox = (options: DockerSandboxOptions): SandboxProvi
     status,
     stop,
     url,
+  }
+}
+
+export interface SandboxProviderOptions extends DockerSandboxOptions {
+  /** Overrides `FACTORY_SANDBOX_PROVIDER`; tests pass it directly. */
+  readonly kind?: string | undefined
+}
+
+/**
+ * The one entry point the factory uses. It resolves the substrate and hands back
+ * an adapter; callers never import `createDockerSandbox` themselves, which is
+ * what keeps a second provider from being a factory-wide edit.
+ */
+export const createSandboxProvider = (options: SandboxProviderOptions): SandboxProvider => {
+  const kind = sandboxProviderKind(options.kind)
+  switch (kind) {
+    case "docker":
+      return createDockerSandbox(options)
+    case "apple":
+    case "orb":
+      throw new SandboxProviderUnavailable(kind)
   }
 }

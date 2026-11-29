@@ -13,10 +13,17 @@ import {
 } from "../src/factory/port-broker.ts"
 import {
   createDockerSandbox,
+  createSandboxProvider,
   sandboxNames,
+  SandboxProviderUnavailable,
   type DockerResult,
   type DockerRunner,
 } from "../src/factory/sandbox.ts"
+import {
+  SANDBOX_PROVIDER_KINDS,
+  UnknownSandboxProvider,
+  sandboxProviderKind,
+} from "../src/factory/provider.ts"
 
 /**
  * Provider and broker, checked against argv rather than a Docker daemon.
@@ -231,6 +238,44 @@ test("the sandbox directory is created lazily, not at import", async () => {
   try {
     await mkdir(join(dir, "sandboxes"), { recursive: true })
     expect(await readLeases(dir)).toEqual([])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test("the provider kind is configuration: docker by default, a refusal when unknown", () => {
+  expect(SANDBOX_PROVIDER_KINDS).toEqual(["docker", "apple", "orb"])
+  expect(sandboxProviderKind(undefined)).toBe("docker")
+  expect(sandboxProviderKind("")).toBe("docker")
+  expect(sandboxProviderKind(" Docker ")).toBe("docker")
+  expect(sandboxProviderKind("apple")).toBe("apple")
+  expect(sandboxProviderKind("ORB")).toBe("orb")
+  expect(() => sandboxProviderKind("orbital")).toThrow(UnknownSandboxProvider)
+  // An unknown value must not fall back to Docker: that is a factory that only
+  // thinks it is isolated.
+  try {
+    sandboxProviderKind("orbital")
+  } catch (error) {
+    expect((error as UnknownSandboxProvider).kind).toBe("orbital")
+    expect((error as Error).message).toContain("docker, apple, orb")
+  }
+})
+
+test("the registry hands back the Docker adapter and refuses an unbuilt kind by name", async () => {
+  const dir = await home()
+  try {
+    const broker = createPortBroker({ home: dir, host: "127.0.0.1", probe: sequentialProbe(41000) })
+    const { runner } = recorder()
+    const docker = createSandboxProvider({ broker, docker: runner, kind: "docker" })
+    for (const method of ["start", "exec", "status", "stop", "url"] as const) {
+      expect(typeof docker[method]).toBe("function")
+    }
+
+    for (const kind of ["apple", "orb"] as const) {
+      expect(() => createSandboxProvider({ broker, docker: runner, kind })).toThrow(
+        SandboxProviderUnavailable,
+      )
+    }
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
