@@ -31,6 +31,8 @@ import {
   type SandboxStatus,
 } from "./provider.ts"
 
+export { SandboxProviderUnavailable }
+
 // The seam is `provider.ts`. These re-exports keep the Docker adapter's existing
 // consumers and tests reading through this module while they migrate.
 export type {
