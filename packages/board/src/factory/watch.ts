@@ -909,6 +909,32 @@ export const watchOnce = async (input: {
   )) {
     const previous = known.get(event.id)
     if (previous?.status === "consumed") continue
+    // A parent/conflict event whose base is already an ancestor of HEAD is satisfied by the
+    // tree. It is not work; consume it without spending a pass, and record the moved base.
+    if (event.kind === "parent" || event.kind === "merge-conflict") {
+      const payload = event.payload as { readonly baseRefOid?: unknown } | undefined
+      const base = typeof payload?.baseRefOid === "string" ? payload.baseRefOid : undefined
+      const git =
+        input.runGit ?? ((args) => run({ command: "git", args: ["-C", record.path, ...args] }))
+      if (
+        base !== undefined &&
+        Result.isSuccess(git(["merge-base", "--is-ancestor", base, "HEAD"]))
+      ) {
+        if (event.kind === "parent") {
+          record = { ...record, baseSha: base, updatedAt: input.at }
+          await writeWorkstream({ record, home: input.home })
+        }
+        if (previous === undefined)
+          await appendEvent({
+            id: input.id,
+            home: input.home,
+            event: { ...event, status: "consumed" },
+          })
+        else await consumeEvents({ id: input.id, ids: [event.id], home: input.home })
+        appended.push(event.id)
+        continue
+      }
+    }
     // A build pass forwards through tickets. CI is a landing gate; a red check is not work
     // until the workstream is ready to land, and a stale check-failed task is retired here.
     if (record.phase === "build" && event.kind === "check-failed") {
