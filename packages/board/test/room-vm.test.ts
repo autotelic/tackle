@@ -65,7 +65,7 @@ const adopted = (f: Fixture, overrides: Partial<AdoptInput> = {}) =>
     delivery: "trunk",
     pr: undefined,
     id: f.roomId,
-    phase: "build",
+    phase: "land",
     at: "2026-11-21T00:00:00.000Z",
     room: { id: f.roomId, root: f.roomRoot },
     home: f.home,
