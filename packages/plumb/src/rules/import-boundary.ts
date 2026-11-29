@@ -60,26 +60,33 @@ export function matchesModule(source: string, modules: ReadonlyArray<string>): b
  */
 function importedName(specifier: ESTree.ImportSpecifier | ESTree.ExportSpecifier): string {
 	const name = "imported" in specifier ? specifier.imported : specifier.local;
-	return typeof name === "string" ? name : name.name;
+	if (name.type === "Identifier") return name.name;
+	if (name.type === "Literal") return String(name.value);
+	return "";
+}
+
+/** The three declared boundary lists, after decoding. */
+interface BoundaryOptions {
+	readonly modules: ReadonlyArray<string>;
+	readonly allowed: ReadonlyArray<string>;
+	readonly bindings: ReadonlyArray<string>;
 }
 
 /** Decode the declared boundary, treating malformed entries as absent.
  *
  * @param {readonly unknown[] | undefined} options - The rule's raw options.
- * @returns {{ modules: ReadonlyArray<string>; allowed: ReadonlyArray<string>; bindings: ReadonlyArray<string> }} The declared modules, allowed paths and bindings.
+ * @returns {BoundaryOptions} The declared modules, allowed paths and bindings.
  */
-function boundaryOptions(options: readonly unknown[] | undefined): {
-	readonly modules: ReadonlyArray<string>;
-	readonly allowed: ReadonlyArray<string>;
-	readonly bindings: ReadonlyArray<string>;
-} {
+function boundaryOptions(options: readonly unknown[] | undefined): BoundaryOptions {
 	const record = firstOptionRecord(options);
-	const strings = (value: unknown): ReadonlyArray<string> =>
-		Array.isArray(value) ? value.filter((entry) => isString(entry) && entry.length > 0) : [];
+	const list = (key: string): ReadonlyArray<string> => {
+		const value = record[key];
+		return Array.isArray(value) ? value.filter((entry) => isString(entry) && entry.length > 0) : [];
+	};
 	return {
-		modules: strings(record["modules"]),
-		allowed: strings(record["allowed"]),
-		bindings: strings(record["bindings"]),
+		modules: list("modules"),
+		allowed: list("allowed"),
+		bindings: list("bindings"),
 	};
 }
 
@@ -118,10 +125,11 @@ export const importBoundaryRule = defineRule({
 		let allowed: ReadonlyArray<string> = [];
 		let bindings: ReadonlyArray<string> = [];
 		let inert = true;
+		let file = "";
 		const seen = new Set<string>();
 
 		function report(node: ESTree.Node, module: string, name: string): void {
-			const identity = `${context.filename}\u0000${module}\u0000${name}`;
+			const identity = `${file}\u0000${module}\u0000${name}`;
 			if (seen.has(identity)) return;
 			seen.add(identity);
 			context.report({
@@ -160,6 +168,7 @@ export const importBoundaryRule = defineRule({
 
 		return {
 			before() {
+				file = context.filename;
 				const boundary = boundaryOptions(context.options);
 				modules = boundary.modules;
 				allowed = boundary.allowed;
