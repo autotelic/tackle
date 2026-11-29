@@ -8,6 +8,7 @@ import { runChecks } from '../checks.ts'
 import type { LoopConfig } from '../config.ts'
 import { assertConfigCurrent } from '../config.ts'
 import type { HumanChannel } from '../human-channel.ts'
+import type { QuestionContext } from '../telepi.ts'
 import { buildSessionPrompt } from '../prompt.ts'
 import { type Receipt, renderReceipt } from '../receipt.ts'
 import type { CheckReport, FailureSetEntry } from '../report.ts'
@@ -100,6 +101,12 @@ export type IssueLoopDeps = {
   config: LoopConfig
   issue: Issue
   human: HumanChannel
+  /**
+   * Mutated per pass: the ask_human question files read this so the answer
+   * watcher can route the answer back to THIS issue. Without it the questions
+   * are anonymous and every late answer is dropped (2026-11-28: a 15 h hang).
+   */
+  issueContext?: { current?: QuestionContext }
   /** Telegram notices to Ed (pause/resume, PR ready, baseline trouble). */
   notify: (text: string) => Promise<void>
   /** Loop-wide nightly budget (#9 counts Passes; #18 makes it durable and adds dollars). */
@@ -285,7 +292,7 @@ export function sessionWithPause(args: {
 }
 
 export function runIssueLoop(deps: IssueLoopDeps): Effect.Effect<IssueLoopResult, Error> {
-  const { repoDir, config, issue, human, notify } = deps
+  const { repoDir, config, issue, human, issueContext, notify } = deps
   const runChecksFn = deps.runChecksFn ?? runChecks
   const configHash = deps.configHash
   const runSessionFn = deps.runSessionFn ?? runSession
@@ -511,6 +518,16 @@ export function runIssueLoop(deps: IssueLoopDeps): Effect.Effect<IssueLoopResult
     }
     let lastReport: CheckReport | null = null
     let lastReportDir: string | null = null
+    // The ask_human questions this pass may open must carry this issue's
+    // identity, or the answer watcher drops the answer and the issue parks
+    // forever (2026-11-28: 15 h).
+    if (issueContext) {
+      issueContext.current = {
+        issue: issue.number,
+        branch,
+        checkSummary: 'baseline checks passed',
+      }
+    }
     const tried: string[] = []
 
     for (;;) {
