@@ -57,6 +57,13 @@ import {
 import { runDaemon, startDaemon, stopDaemon } from "./daemon.ts"
 import { runReady } from "./ready.ts"
 import { readTelemetry } from "./telemetry.ts"
+import {
+  downHostServices,
+  environmentDir,
+  environmentLine,
+  parseServiceSpec,
+  upHostServices,
+} from "./services.ts"
 import { watchOnce } from "./watch.ts"
 
 const usage = [
@@ -113,6 +120,8 @@ const usage = [
   "  factory candidate list [--workstream <id>] [--json]",
   "  factory candidate promote --id <id>",
   "  factory candidate drop --id <id>",
+  "  factory up --id <id> --service ui|rest|db|proxy=<command> [--service ...] [--health <path>] [--json]",
+  "  factory down --id <id> [--json]",
   "",
   "FACTORY_HOME defaults to ~/.factory; records live outside the governed repository.",
 ].join("\n")
@@ -222,6 +231,43 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
   const command = argv[0]
   if (command === undefined || command === "--help" || command === "-h") {
     console.log(usage)
+    return
+  }
+
+  if (command === "up" || command === "down") {
+    const parsed = parseArgs({
+      args: argv.slice(1),
+      options: {
+        id: { type: "string" },
+        service: { type: "string", multiple: true, default: [] },
+        health: { type: "string" },
+        json: { type: "boolean", default: false },
+      },
+      allowPositionals: false,
+    })
+    if (parsed.values.id === undefined) return fail(command + " needs --id (see factory --help)")
+    const id = parsed.values.id
+    if (command === "down") {
+      const stopped = await downHostServices({ id })
+      if (stopped === undefined) return fail("no host services recorded for " + id)
+      console.log(
+        parsed.values.json
+          ? JSON.stringify(stopped, null, 2)
+          : "factory: " + environmentLine(stopped),
+      )
+      return
+    }
+    // Declarations are keyed by port field: the number always comes from the block the
+    // workstream reserved, so `up` cannot be talked into a port the workstream does not own.
+    const services = parsed.values.service.map(parseServiceSpec)
+    if (services.length === 0)
+      return fail("up needs at least one --service <field>=<command> (see factory --help)")
+    const record = await upHostServices({ id, services, healthPath: parsed.values.health })
+    console.log(
+      parsed.values.json
+        ? JSON.stringify(record, null, 2)
+        : "factory: " + environmentLine(record) + "  logs " + environmentDir(),
+    )
     return
   }
 
