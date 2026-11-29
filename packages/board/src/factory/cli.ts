@@ -38,6 +38,7 @@ import {
 import { attentionText, sendSession } from "./notify.ts"
 import { deliverReport, fingerprintOf, ReportKind, writeReport, type Report } from "./report.ts"
 import { answerDesk, listDesk, raiseDesk, readAnswer, withdrawDesk, type DeskItem } from "./desk.ts"
+import { appendSteer, readSteer, steerDir } from "./steer.ts"
 import {
   CandidateEnvironmentRefused,
   createCandidateEnvironment,
@@ -95,6 +96,9 @@ const usage = [
   "  factory desk answer --item <id> --choice <choice> --by <did-or-name>",
   "  factory desk raise --workstream <id> --title <text> [--body <text>] [--choices <a,b>] [--route live|github|slack]",
   "  factory desk withdraw --item <id> --by <did-or-name> --reason <text>",
+  "  factory steer --id <id> --text <text> [--by <did-or-name>] [--json]",
+  "  factory steer show --id <id>",
+  "  factory steer list",
   "  factory candidate new --workstream <id> [--label <text>] [--root .room]",
   "  factory candidate register --workstream <id> --label <text> --path <dir> --branch <branch> [--head <sha>] [--room <id>]",
   "  factory candidate list [--workstream <id>] [--json]",
@@ -663,6 +667,53 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       return
     }
     return fail("desk needs list, answer or raise")
+  }
+
+  if (command === "steer") {
+    const sub = argv[1]
+    if (sub === "list") {
+      const names = (await readdir(steerDir()).catch(() => [] as Array<string>)).filter((name) =>
+        name.endsWith(".md"),
+      )
+      if (names.length === 0) console.log("factory: no steering notes")
+      for (const name of names.sort((left, right) => left.localeCompare(right)))
+        console.log(name.slice(0, -3))
+      return
+    }
+    if (sub === "show") {
+      const parsed = parseArgs({
+        args: argv.slice(2),
+        options: { id: { type: "string" } },
+        allowPositionals: false,
+      })
+      const id = parsed.values.id
+      if (id === undefined) return fail("steer show needs --id")
+      const text = await readSteer({ id })
+      console.log(text === undefined ? "factory: no steering for " + id : text.trimEnd())
+      return
+    }
+    const parsed = parseArgs({
+      args: argv.slice(1),
+      options: {
+        id: { type: "string" },
+        text: { type: "string" },
+        by: { type: "string", default: process.env.USER ?? "human" },
+        json: { type: "boolean", default: false },
+      },
+      allowPositionals: false,
+    })
+    const id = parsed.values.id
+    const text = parsed.values.text
+    if (id === undefined || text === undefined)
+      return fail("steer needs --id and --text (or `steer show|list`)")
+    const record = await readWorkstream({ id })
+    const note = { at: new Date().toISOString(), by: parsed.values.by, text }
+    // The canonical note is under FACTORY_HOME; a bound workstream also gets the room's
+    // projection so the guest worker reads the same words while it runs.
+    await appendSteer({ id, note, room: record?.room })
+    if (parsed.values.json) console.log(JSON.stringify({ id, ...note }, null, 2))
+    else console.log("factory: steered " + id + " at " + note.at)
+    return
   }
 
   if (command === "guard") {

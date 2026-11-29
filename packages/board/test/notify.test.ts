@@ -111,7 +111,7 @@ test("a board-transport workstream falls back to intercom without a live extensi
     await taskEvent(f)
     const result = await runPass({
       id: "permissions-1862",
-      worker: "true",
+      worker: "echo done > pass.txt",
       at: "2026-11-23T00:02:00.000Z",
       home: f.home,
     })
@@ -137,7 +137,7 @@ test("a live board extension suppresses the intercom fallback", async () => {
     await taskEvent(f)
     const result = await runPass({
       id: "permissions-1862",
-      worker: "true",
+      worker: "echo done > pass.txt",
       at: "2026-11-23T00:02:00.000Z",
       home: f.home,
     })
@@ -159,7 +159,7 @@ test("a done pass tells the session once, with the truth fields", async () => {
 
     const result = await runPass({
       id: "permissions-1862",
-      worker: "true",
+      worker: "echo done > pass.txt",
       at: "2026-11-23T00:02:00.000Z",
       home: f.home,
     })
@@ -245,7 +245,7 @@ test("a failed pass is attention, not a completion", async () => {
 
     const done = await runPass({
       id: "permissions-1862",
-      worker: "true",
+      worker: "echo done > pass.txt",
       at: "2026-11-23T00:03:00.000Z",
       home: f.home,
     })
@@ -288,7 +288,7 @@ test("an unreachable session is recorded on the receipt, not fatal", async () =>
 
     const result = await runPass({
       id: "permissions-1862",
-      worker: "true",
+      worker: "echo done > pass.txt",
       at: "2026-11-23T00:02:00.000Z",
       home: f.home,
     })

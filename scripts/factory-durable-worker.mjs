@@ -31,7 +31,7 @@
  */
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { mkdir } from "node:fs/promises"
+import { mkdir, readFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
@@ -141,14 +141,32 @@ harness.resume()
 // kernel (a receipt summary, not a transcript) and bounded again here, because the env is not
 // the only way this can be set.
 const handoff = (process.env.FACTORY_PASS_HANDOFF ?? "").trim().slice(0, 1200)
-const content =
-  handoff === ""
-    ? prompt
-    : "Continuity checkpoint from the pass before this one (the earlier transcript is not " +
+// Steering is additive and mid-pass: a human appends to this file while the worker runs, and
+// the Harness delivers each new note at a turn boundary (`whenBusy: "steer"`), never as a
+// queued factory event. The first turn gets whatever the file already held.
+const steerPath = (process.env.FACTORY_STEER ?? "").trim()
+const readSteer = async () => {
+  if (steerPath === "") return ""
+  try {
+    return await readFile(steerPath, "utf8")
+  } catch {
+    return ""
+  }
+}
+let deliveredSteer = 0
+const parts = []
+if (handoff !== "")
+  parts.push(
+    "Continuity checkpoint from the pass before this one (the earlier transcript is not " +
       "carried; open the worktree and the receipts for detail):\n" +
-      handoff +
-      "\n\n" +
-      prompt
+      handoff,
+  )
+const firstSteer = await readSteer()
+deliveredSteer = firstSteer.length
+if (firstSteer.trim() !== "")
+  parts.push("Steering notes from a human (obey these before your own plan):\n" + firstSteer.trim())
+parts.push(prompt)
+const content = parts.join("\n\n")
 // The request id names the journal as well as the prompt: the same pass replayed after a crash
 // reuses its submission in its own journal, and a new pass can never match an older one.
 const requestId = createHash("sha256")
@@ -156,9 +174,51 @@ const requestId = createHash("sha256")
   .digest("hex")
   .slice(0, 24)
 const submission = await root.submit({ type: "input", content, requestId }, context)
-const settled = await submission.wait(context)
-if (settled.status !== "done") {
-  console.error("factory-durable-worker: " + settled.status + " " + JSON.stringify(settled))
+// Re-read the steer file while the pass runs. A new note is delivered as a steer submission,
+// which the Harness places at the next post-tools boundary, so it lands before the assistant's
+// next turn rather than after the pass. `whenIdle: "reject"` keeps a late note from starting a
+// run of its own after the main submission settled.
+let settled = false
+let steering = false
+const steerTimer =
+  steerPath === ""
+    ? undefined
+    : setInterval(async () => {
+        if (settled || steering) return
+        steering = true
+        try {
+          const now = await readSteer()
+          if (now.length > deliveredSteer) {
+            const addition = now.slice(deliveredSteer).trim()
+            deliveredSteer = now.length
+            if (addition !== "")
+              await root.submit(
+                {
+                  type: "input",
+                  content: "Steering update from a human (obey it before your plan):\n" + addition,
+                  whenBusy: "steer",
+                  whenIdle: "reject",
+                  requestId: createHash("sha256")
+                    .update(journalName + "\u0000steer\u0000" + String(now.length))
+                    .digest("hex")
+                    .slice(0, 24),
+                },
+                context,
+              )
+          }
+        } catch (cause) {
+          console.error("factory-durable-worker: steering not delivered: " + String(cause))
+        } finally {
+          steering = false
+        }
+      }, 1500)
+const settledResult = await submission.wait(context)
+settled = true
+if (steerTimer !== undefined) clearInterval(steerTimer)
+if (settledResult.status !== "done") {
+  console.error(
+    "factory-durable-worker: " + settledResult.status + " " + JSON.stringify(settledResult),
+  )
   await close(1)
 }
 console.log(

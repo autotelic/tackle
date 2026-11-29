@@ -164,6 +164,7 @@ export const supervisorGuest: RoomGuest = {
             FACTORY_DURABLE_STORAGE: "jsonl",
             FACTORY_CONTINUITY:
               "/room/continuity/" + (input.env.FACTORY_WORKSTREAM ?? "unknown") + ".md",
+            FACTORY_STEER: "/room/steer/" + (input.env.FACTORY_WORKSTREAM ?? "unknown") + ".md",
             TACKLE_ROOM_SESSION: "/room/session.sqlite",
           },
         },

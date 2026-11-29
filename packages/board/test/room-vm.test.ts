@@ -103,16 +103,22 @@ const fakeGuest = (
 } => {
   const starts: Array<GuestStartInput> = []
   const runs: Array<GuestRunInput> = []
+  // The guest writes to the mounted worktree, so a successful default run produces the diff a
+  // real pass would; the no-work contract refuses a pass that leaves the tree untouched.
+  let worktree: string | undefined
   return {
     starts,
     runs,
     start: async (input) => {
       starts.push(input)
+      worktree = input.worktree
       return options.start ?? { ok: true, socket: "/tmp/room-vm.sock", pid: 4242, started: true }
     },
     run: async (input) => {
       runs.push(input)
-      return options.run?.(input) ?? { ok: true, status: 0, stdout: "", stderr: "" }
+      if (options.run !== undefined) return options.run(input)
+      if (worktree !== undefined) writeFileSync(join(worktree, "guest-work.txt"), "done\n")
+      return { ok: true, status: 0, stdout: "", stderr: "" }
     },
   }
 }
@@ -167,6 +173,8 @@ test("a bound pass boots the room's VM and runs the worker in the guest", async 
     expect(run?.env.FACTORY_PASS_JOURNAL).toBe(f.roomId + ".pass-1")
     // A first pass has no earlier receipt, so there is nothing to hand over.
     expect(run?.env.FACTORY_PASS_HANDOFF).toBeUndefined()
+    // Steering is the live channel; the guest reads the room projection, not the host path.
+    expect(run?.env.FACTORY_STEER).toBe("/room/steer/" + f.roomId + ".md")
 
     // Nothing ran on the host: the only process was the guest's.
     expect(existsSync(hostWitness)).toBe(false)
@@ -347,7 +355,7 @@ test("an unbound pass stays on the host and asks for no guest", async () => {
 
     const result = await runPass({
       id: f.roomId,
-      worker: "printf host > " + hostWitness,
+      worker: "printf host > host.txt",
       at: "2026-11-21T00:02:00.000Z",
       home: f.home,
       guest,
@@ -355,7 +363,7 @@ test("an unbound pass stays on the host and asks for no guest", async () => {
     expect(result.ok).toBe(true)
     expect(guest.starts).toHaveLength(0)
     expect(guest.runs).toHaveLength(0)
-    expect(readFileSync(hostWitness, "utf8")).toBe("host")
+    expect(readFileSync(join(f.worktree, "host.txt"), "utf8")).toBe("host")
   } finally {
     rmSync(f.root, { recursive: true, force: true })
   }

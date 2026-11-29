@@ -11,14 +11,17 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { captureCheckpoint, ensurePullRequestLabel } from "./adopt.ts"
 import { branchGuard } from "./branch.ts"
-import { raiseDesk } from "./desk.ts"
+import { seedContinuity } from "./continuity.ts"
+import { listDesk, raiseDesk } from "./desk.ts"
 import { appendEvent, consumeEvents, readEvents, type Event } from "./events.ts"
 import { baseWorkerEnv, prepareWorkstreamCredentials, resolveCredentialEnv } from "./executor.ts"
 import { snapshotJournal } from "./journal.ts"
 import { notifyPass, type Notice } from "./notify.ts"
 import { passHandoff, passJournalKey } from "./pass-journal.ts"
+import { listReports } from "./report.ts"
 import { resolveRoom } from "./room-binding.ts"
 import { guestEnv, supervisorGuest, type RoomGuest } from "./room-vm.ts"
+import { steerFile } from "./steer.ts"
 import {
   factoryHome,
   landingLock,
@@ -265,6 +268,8 @@ export interface Receipt {
   readonly pushed?: boolean | undefined
   readonly pushedAt?: string | undefined
   readonly exit: number | undefined
+  /** The pass produced no commit, diff, desk item or report; the event stays pending. */
+  readonly noWork?: boolean | undefined
   readonly pid?: number | undefined
   readonly quality?: {
     readonly before: Quality
@@ -399,6 +404,51 @@ const priorPassHandoff = async (input: {
   const decoded = Schema.decodeResult(Schema.fromJsonString(PriorReceipt))(text)
   if (Result.isFailure(decoded)) return undefined
   return passHandoff(decoded.success)
+}
+
+/** The part of a receipt the no-work check needs: whether the pass before this one did nothing. */
+const PriorNoWork = Schema.Struct({
+  status: Schema.String,
+  noWork: Schema.optional(Schema.Boolean),
+})
+
+/** Whether the receipt for `pass` records a no-work pass; a missing one is no claim. */
+const priorNoWork = async (input: {
+  readonly id: string
+  readonly pass: number
+  readonly home?: string | undefined
+}): Promise<boolean> => {
+  if (input.pass < 1) return false
+  const text = await readFile(
+    receiptFile({ id: input.id, pass: input.pass, home: input.home }),
+    "utf8",
+  ).catch(() => undefined)
+  if (text === undefined) return false
+  const decoded = Schema.decodeResult(Schema.fromJsonString(PriorNoWork))(text)
+  return (
+    Result.isSuccess(decoded) &&
+    decoded.success.status === "failed" &&
+    decoded.success.noWork === true
+  )
+}
+
+/**
+ * Whether the pass left a decision or evidence instead of code.
+ *
+ * A read-only pass (reconcile) writes its evidence outside the repo, and a pass that stops for
+ * a human raises a desk item or a blocked report. All are work even when `git status` is clean,
+ * so they are the exception the no-work contract allows (`docs/workstream.md` invariant 4).
+ */
+export const producedDecision = async (input: {
+  readonly id: string
+  readonly since: string
+  readonly home?: string | undefined
+}): Promise<boolean> => {
+  const since = Date.parse(input.since)
+  const desk = await listDesk({ home: input.home })
+  if (desk.some((item) => item.workstream === input.id && Date.parse(item.at) >= since)) return true
+  const reports = await listReports({ home: input.home })
+  return reports.some((report) => report.workstream === input.id && Date.parse(report.at) >= since)
 }
 
 const writeReceipt = async (input: {
@@ -569,7 +619,9 @@ const promptOf = (input: {
           "Before pushing, stage every new and modified file; use `git status --porcelain` as well as the committed diff.",
           "Do not run recursive secret scans over /home, /opt, /room, or the filesystem root: the room mounts the Pi runtime and its own journal there. To check tracked files for credentials, use `git ls-files -z | xargs -0 grep -l ...` from /workspace, never a recursive scan of the whole guest.",
           "In a bound room, /workspace is the git checkout and git is on PATH with the linked worktree's gitdir mounted. Run `git status` and `git log` there; do not search the filesystem for .git, do not look for a JavaScript git library, and do not install git.",
-          "The durable conversation is fresh for this pass. Read `$FACTORY_CONTINUITY` first if it exists; it is the compact note from the previous pass. Before you stop, write that file with what you learned, the files you inspected, and the exact next edit. Keep it small. A pass that only reads must leave that note; a pass with an edit or commit should update it too.",
+          "The durable conversation is fresh for this pass. Read `$FACTORY_CONTINUITY` first if it exists; the harness seeds it from this ticket, the last commit and the previous receipt. Before you stop, update that file with what you learned, the files you inspected, and the exact next edit. Keep it small. A pass that only reads must leave that note; a pass with an edit or commit should update it too.",
+          "Read only `$FACTORY_CONTINUITY` and the worktree for continuity. Do not read /tmp pass dumps or /room/durable transcripts; they are the transcript the note replaces.",
+          "A human may append to `$FACTORY_STEER` while you work. The harness hands each new note to you before your next turn; obey it before your own plan. Do not use a slash command for steering, and do not wait for a new event.",
         ]),
     "If a commit is already pushed and a mechanical gate failed afterward, do not redo the work. Report the gate with the commit, and resolve the stale event explicitly instead of replaying the committed change.",
     "Handle only these events, then stop. The kernel writes the pass receipt; do not write one yourself.",
@@ -939,11 +991,21 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
       : 2_147_000_000
   const compressReport = join(factoryHome(), "compress", record.id + "-" + pass + ".json")
   await mkdir(join(factoryHome(), "compress"), { recursive: true, mode: 0o700 })
-  await mkdir(join(factoryHome(), "continuity"), { recursive: true, mode: 0o700 })
   // A fresh durable journal per pass, keyed by the pass number: one journal per workstream
   // replays every earlier turn into this pass's model request, and in a room that transcript is
   // what exhausts the guest's CPU budget. The pass record stays the receipt (ADR 0009, ADR 0017).
   const handoff = await priorPassHandoff({ id: record.id, pass: used, home: input.home })
+  // The harness owns the note a fresh conversation starts from: seed it before the worker can
+  // read it, from the ticket, the last commit and the previous receipt. A note the worker wrote
+  // in an earlier pass is left alone.
+  const continuity = await seedContinuity({
+    record,
+    events,
+    handoff,
+    pass,
+    path: cwd,
+    home: input.home,
+  })
   const workerEnv: NodeJS.ProcessEnv = {
     ...workerBase,
     // The room's own contract: root, id and the absolute session path. A restarted pass
@@ -962,7 +1024,8 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     FACTORY_PHASE: record.phase,
     FACTORY_EVENTS: JSON.stringify(events),
     FACTORY_REPORT_DIR: join(factoryHome(), "reports"),
-    FACTORY_CONTINUITY: join(factoryHome(), "continuity", record.id + ".md"),
+    FACTORY_CONTINUITY: continuity,
+    FACTORY_STEER: steerFile({ id: record.id, home: input.home }),
     FACTORY_COMPRESS_REPORT: compressReport,
     FACTORY_PROMPT: promptOf({ record, events }),
   }
@@ -1133,6 +1196,69 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
       if (line.length > 3) files.add(line.slice(3).trim())
     return [...files]
   })()
+
+  // Invariant 4 (`docs/workstream.md`): a worker pass ends in a checkpoint or a desk item. A
+  // pass that changed nothing and left no decision is not a pass that finished; consuming its
+  // event would lose the ticket to a no-op. Fail it as no-work, keep the event pending, and tell
+  // the human. Two in a row parks the workstream instead of spending a third pass.
+  const noWork =
+    currentHead === startHead &&
+    changed.length === 0 &&
+    !(await producedDecision({ id: record.id, since: receipt.at, home: input.home }))
+  if (noWork) {
+    const journal = await snapshotJournal({
+      id: record.id,
+      pass,
+      at: input.at,
+      status: "failed",
+      home: input.home,
+    })
+    const failed: Receipt = { ...receipt, status: "failed", exit: 0, noWork: true, journal }
+    await writeReceipt({ id: record.id, receipt: failed, home: input.home })
+    if (await priorNoWork({ id: record.id, pass: pass - 1, home: input.home })) {
+      await writeWorkstream({
+        record: { ...record, phase: "blocked", updatedAt: input.at },
+        home: input.home,
+      })
+      await raiseDesk({
+        item: {
+          id: "desk-" + record.id + "-parked-" + pass,
+          workstream: record.id,
+          kind: "decision",
+          title: "Two passes produced no work",
+          body:
+            "Passes #" +
+            (pass - 1) +
+            " and #" +
+            pass +
+            " both ended with status 0 and left no commit, diff, desk item or report. The event is still pending and the workstream is parked. Resume to spend another pass, or defer to leave it parked.",
+          choices: ["resume", "defer"],
+          route: "live",
+          at: input.at,
+        },
+        home: input.home,
+      })
+      return {
+        ok: false,
+        reason: "no-work: two consecutive passes produced nothing; workstream parked",
+        receipt: failed,
+      }
+    }
+    await raiseDesk({
+      item: {
+        id: "desk-" + record.id + "-no-work-" + pass,
+        workstream: record.id,
+        kind: "decision",
+        title: "Pass #" + pass + " produced no work",
+        body: "The pass ended with status 0 but left no commit, diff, desk item or report. Its event was left pending, not consumed. One more no-work pass parks the workstream.",
+        choices: ["resume", "defer"],
+        route: "live",
+        at: input.at,
+      },
+      home: input.home,
+    })
+    return { ok: false, reason: "no-work", receipt: failed }
+  }
   const protectedTouched = changed.filter((file) => isProtectedPath({ record, path: file }))
 
   const captured = captureCheckpoint({
