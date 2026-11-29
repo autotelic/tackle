@@ -260,6 +260,8 @@ export const upHostServices = async (
     throw new ServiceCollision(existing.services[0]?.port ?? existing.ports.ui)
 
   const ports = workstream.ports
+  if (ports === undefined)
+    throw new Error(`workstream ${options.id} has no reserved port block after reservation`)
   const claims = await claimedPorts({ id: options.id, home: options.home })
   for (const declaration of options.services) {
     const port = ports[declaration.field]
