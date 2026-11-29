@@ -116,6 +116,42 @@ test("the phase gate accepts the gate card's resume answer", () => {
   }
 })
 
+test("queue takes a chat bullet list in one action and re-runs clean", () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-queue-"))
+  try {
+    const home = join(root, "home")
+    mkdirSync(join(home, "workstreams"), { recursive: true })
+    const run = () =>
+      execFileSync(
+        process.execPath,
+        [
+          "--conditions=development",
+          cli,
+          "queue",
+          "--id",
+          record.id,
+          "--text",
+          "- halve the slow query\n- fix the retry backoff\n",
+        ],
+        { encoding: "utf8", env: { ...process.env, FACTORY_HOME: home } },
+      )
+    expect(run()).toContain("queued 2 of 2 item(s)")
+    expect(run()).toContain("already queued")
+    const events = readFileSync(join(home, "workstreams", record.id + ".events.jsonl"), "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line))
+    expect(events.map((event: { id: string }) => event.id)).toEqual([
+      "chat:halve-the-slow-query",
+      "chat:fix-the-retry-backoff",
+    ])
+    expect(events[0].kind).toBe("task")
+    expect(events[0].provenance.source).toBe("chat")
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test("retire turns a workstream off without deleting its record", () => {
   const root = mkdtempSync(join(tmpdir(), "factory-retire-"))
   try {
