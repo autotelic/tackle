@@ -88,7 +88,7 @@ const usage = [
   "factory — adopt in-flight work as durable workstreams",
   "",
   "Usage:",
-  "  factory adopt --path <worktree> --project <linear> --label <label> [--pr <n> | --delivery trunk] [--reports <dir>] [--repo <owner/name>] [--room <id> --room-root <path>] [--notify <session> [--notify-outcomes done,blocked,gate,failed] [--notify-transport intercom|board]] [--phase reconcile|build|compress|land] [--id <id>] [--worker <command>]",
+  "  factory adopt --path <worktree> --project <linear> --label <label> [--pr <n> | --delivery trunk] [--reports <dir>] [--repo <owner/name>] --room <id> --room-root <path> [--notify <session> [--notify-outcomes done,blocked,gate,failed] [--notify-transport intercom|board]] [--phase reconcile|build|compress|land] [--id <id>] [--worker <command>] [--unbound]",
   "  factory status [--json] [--wait <seconds>]",
   "  factory credentials list [--json]",
   "  factory credentials set --id <id> --kind github|opencode|mcp|service|generic --env NAME[=HOST] [--env ...] [--description <text>]",
@@ -1896,6 +1896,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       repo: { type: "string" },
       room: { type: "string" },
       "room-root": { type: "string" },
+      unbound: { type: "boolean", default: false },
       notify: { type: "string" },
       "notify-outcomes": { type: "string" },
       "notify-transport": { type: "string" },
@@ -1935,6 +1936,12 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     return fail("--room and --room-root go together")
   const room =
     roomId === undefined || roomRoot === undefined ? undefined : { id: roomId, root: roomRoot }
+  // A chief conversation becomes a room-bound workstream. An unbound adoption is only an
+  // explicit internal choice; the default cannot silently recreate the host-worker mistake.
+  if (room === undefined && parsed.values.unbound !== true)
+    return fail(
+      "adopt needs --room and --room-root; use --unbound only for a host-only internal workstream",
+    )
   const notifySession = parsed.values.notify
   const outcomes = parsed.values["notify-outcomes"]
   const transport = parsed.values["notify-transport"]
