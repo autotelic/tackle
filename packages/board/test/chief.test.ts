@@ -4,17 +4,22 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, expect, test } from "vitest"
 import {
+  ATTENTION_STATUS,
+  attentionHeartbeat,
   attentionLine,
   chiefDir,
   chiefImport,
+  chiefMailWake,
   chiefWake,
   decodeChiefCheckpoint,
   emptyChiefCheckpoint,
+  envelopeRef,
   firstTicket,
   handoffApply,
   handoffFile,
   handoffPlan,
   handoffRecord,
+  heartbeatReport,
   readTranscript,
   type Row,
 } from "../src/factory/chief.ts"
@@ -155,7 +160,80 @@ test("a torn or older checkpoint degrades to printing once, never to a wrong lin
       announcements: "many",
       at: 7,
     }),
-  ).toEqual({ printed: { kept: "a line" }, imported: 0, announcements: 0, at: "" })
+  ).toEqual({
+    printed: { kept: "a line" },
+    imported: 0,
+    announcements: 0,
+    seen: [],
+    at: "",
+  })
+})
+
+/* ---------------------------------------------------------------- the attention heartbeat */
+
+test("a session publishes attention.status for its workstreams, and a dead one is explicit", () => {
+  const beat = attentionHeartbeat({
+    host: "bench.local",
+    actor: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+    workstreams: ["tech-seams", "board"],
+    ttl: 60,
+    at,
+  })
+  expect(beat.$type).toBe(ATTENTION_STATUS)
+  expect(beat.workstreams).toEqual(["tech-seams", "board"])
+
+  const fresh = heartbeatReport({ heartbeat: beat, now: Date.parse(at) + 5_000 })
+  expect(fresh.state).toBe("alive")
+
+  // A stopped task says so; it does not become an absence the chief has to infer.
+  expect(
+    heartbeatReport({
+      heartbeat: { ...beat, stopped: true },
+      now: Date.parse(at) + 5_000,
+    }),
+  ).toMatchObject({ state: "stopped", reason: "the attention task reported stopped" })
+
+  // Silence past the ttl is stale, and the reason names the age and the ttl.
+  const stale = heartbeatReport({ heartbeat: beat, now: Date.parse(at) + 90_000 })
+  expect(stale.state).toBe("stale")
+  expect(stale.reason).toContain("90s old")
+  expect(stale.reason).toContain("60s ttl")
+
+  // A missing or torn file is not a quiet "alive": it is a stopped task with a reason.
+  expect(heartbeatReport({ heartbeat: undefined, now: Date.parse(at) }).state).toBe("stopped")
+  expect(heartbeatReport({ heartbeat: { at: "not a time" }, now: 0 }).state).toBe("stale")
+})
+
+/* ---------------------------------------------------------------- one wake per envelope */
+
+const arrival = (messageId: string, state?: string): Record<string, unknown> => ({
+  receipt: {
+    message: { senderDid: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", messageId },
+    ...(state === undefined ? {} : { state }),
+  },
+})
+
+test("one wake per envelope, whether the duplicate is in the page or the last process", () => {
+  const checkpoint = emptyChiefCheckpoint(at)
+  const first = chiefMailWake({
+    arrivals: [arrival("m1"), arrival("m1"), arrival("m2"), arrival("m3", "acked")],
+    checkpoint,
+  })
+  expect(first.woke).toEqual([
+    envelopeRef({ senderDid: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", messageId: "m1" }),
+    envelopeRef({ senderDid: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", messageId: "m2" }),
+  ])
+
+  // A restarted task reads the same page again: the checkpoint, not process memory, suppresses
+  // the second turn, and one genuinely new envelope is still news.
+  const second = chiefMailWake({
+    arrivals: [arrival("m1"), arrival("m2"), arrival("m4")],
+    checkpoint: first.checkpoint,
+  })
+  expect(second.woke).toEqual([
+    envelopeRef({ senderDid: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", messageId: "m4" }),
+  ])
+  expect(second.checkpoint.seen).toHaveLength(3)
 })
 
 /* ---------------------------------------------------------------- the imported conversation */

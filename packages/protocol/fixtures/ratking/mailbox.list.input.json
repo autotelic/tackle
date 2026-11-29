@@ -1,0 +1,6 @@
+{
+  "$type": "sh.mschf.ratking.mailbox.list",
+  "recipientDid": "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
+  "afterSeq": 0,
+  "limit": 50
+}

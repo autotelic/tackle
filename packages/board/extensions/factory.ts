@@ -24,7 +24,7 @@
  */
 import { existsSync } from "node:fs"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
-import { homedir } from "node:os"
+import { homedir, hostname } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent"
@@ -101,6 +101,8 @@ export default function (pi: ExtensionAPI): void {
   let sessionId: string | undefined
   let ctx: ExtensionContext | undefined
   let heartbeat: ReturnType<typeof setInterval> | undefined
+  /** The workstreams this session speaks for, refreshed on each attention wake. */
+  let heartbeatWorkstreams: ReadonlyArray<string> = []
   /** The Harness this session's chief runs on, opened once per session. */
   let harness: any
   let context: any
@@ -127,13 +129,33 @@ export default function (pi: ExtensionAPI): void {
   ): Promise<{ readonly code: number; readonly stdout: string; readonly stderr: string }> =>
     await pi.exec(process.execPath, [...argv], { cwd: at, timeout: 600_000 })
 
-  const writeHeartbeat = async (): Promise<void> => {
+  /**
+   * Publish this session's presence: one `attention.status` record per wake, with the
+   * workstreams it speaks for. The record, not a bare timestamp, is what a reader classifies;
+   * a shutdown writes the explicit stopped marker so a dead chief is never a silent absence.
+   */
+  const writeHeartbeat = async (input?: {
+    readonly stopped?: boolean | undefined
+  }): Promise<void> => {
     if (sessionId === undefined) return
+    const chief = await chiefModule()
+    const beat = chief.attentionHeartbeat({
+      host: hostname(),
+      actor: sessionId,
+      workstreams: heartbeatWorkstreams,
+      ttl: 60,
+      at: new Date().toISOString(),
+    })
     const directory = join(factoryHome(), "extensions")
     await mkdir(directory, { recursive: true })
     await writeFile(
       join(directory, encodeURIComponent(sessionId) + ".json"),
-      JSON.stringify({ session: sessionId, at: new Date().toISOString(), pid: process.pid }) + "\n",
+      JSON.stringify({
+        ...beat,
+        session: sessionId,
+        pid: process.pid,
+        stopped: input?.stopped === true,
+      }) + "\n",
     )
   }
 
@@ -205,6 +227,10 @@ export default function (pi: ExtensionAPI): void {
           }
           try {
             const rows = await read()
+            heartbeatWorkstreams = (rows as ReadonlyArray<any>)
+              .filter((row) => row.notify?.session === session)
+              .map((row) => String(row.id))
+            await writeHeartbeat().catch(() => undefined)
             const imported = await importTranscript(chief, checkpoint.imported)
             wake = chief.chiefWake({
               rows,
@@ -355,6 +381,9 @@ export default function (pi: ExtensionAPI): void {
 
   pi.on("session_shutdown", async () => {
     shuttingDown = true
+    // The explicit stopped marker is the difference between "no heartbeat yet" and "this chief
+    // shut down", which is the fact a chief's peer needs to route around it.
+    await writeHeartbeat({ stopped: true }).catch(() => undefined)
     if (armTimer !== undefined) clearTimeout(armTimer)
     armTimer = undefined
     if (heartbeat !== undefined) clearInterval(heartbeat)
