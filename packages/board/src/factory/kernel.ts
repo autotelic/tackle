@@ -1309,6 +1309,7 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
       const selection = await selectShipPaths({
         id: record.id,
         status: dirty.stdout ?? "",
+        repository: record.path,
         home: input.home,
       })
       for (const path of selection.scratch)

@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process"
 import { dirname, basename } from "node:path"
 import { readEvents, type Event } from "./events.ts"
 
@@ -72,7 +73,11 @@ const isSourcePath = (path: string): boolean =>
   !basename(path).startsWith("__") &&
   !basename(path).startsWith(".")
 
-const isTestSibling = (path: string, named: ReadonlySet<string>): boolean => {
+const isTestSibling = (
+  path: string,
+  named: ReadonlySet<string>,
+  trackedStems: ReadonlySet<string>,
+): boolean => {
   const name = basename(path)
   const inTestDirectory = path.includes("/test/") || path.includes("/tests/")
   for (const candidate of named) {
@@ -143,6 +148,7 @@ export const subjectFor = async (input: {
 export const selectShipPaths = async (input: {
   readonly id: string
   readonly status: string
+  readonly repository?: string | undefined
   readonly home?: string | undefined
 }): Promise<{ readonly paths: ReadonlyArray<string>; readonly scratch: ReadonlyArray<string> }> => {
   const entries = input.status
@@ -159,6 +165,13 @@ export const selectShipPaths = async (input: {
   const events = await readEvents({ id: input.id, home: input.home })
   const named = new Set(events.flatMap((event) => contractPaths(textOf(event.payload))))
   const namedDirectories = new Set([...named].map((path) => dirname(path)))
+  const tracked =
+    input.repository === undefined
+      ? []
+      : (spawnSync("git", ["-C", input.repository, "ls-files"], { encoding: "utf8" }).stdout ?? "")
+          .split("\n")
+          .filter(Boolean)
+  const trackedStems = new Set(tracked.map((path) => basename(path).replace(/\.[^.]+$/u, "")))
   const paths: Array<string> = []
   const scratch: Array<string> = []
   for (const entry of entries) {
@@ -166,7 +179,7 @@ export const selectShipPaths = async (input: {
       const allowed =
         !entry.untracked ||
         named.has(path) ||
-        isTestSibling(path, named) ||
+        isTestSibling(path, named, trackedStems) ||
         ([...namedDirectories].some(
           (directory) => dirname(path) === directory || dirname(path).startsWith(directory + "/"),
         ) &&

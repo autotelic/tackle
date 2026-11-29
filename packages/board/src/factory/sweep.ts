@@ -44,6 +44,7 @@ export const sweepDirty = async (input: {
   const selection = await selectShipPaths({
     id: input.id,
     status: status.stdout ?? "",
+    repository: record.path,
     home: input.home,
   })
   const scratchFile = join(workstreamDir(input.home), input.id + ".scratch.json")
