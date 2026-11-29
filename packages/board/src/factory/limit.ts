@@ -57,7 +57,7 @@ export const acquireFleetSlot = async (input: {
     const text = await readFile(path, "utf8").catch(() => undefined)
     const holder = text === undefined ? Number.NaN : Number(text)
     // Read defensively: an unreadable slot is reclaimed, never trusted as a live holder.
-    if (Number.isFinite(holder) && holder !== pid && alive(holder)) continue
+    if (Number.isFinite(holder) && alive(holder)) continue
     await rm(path, { force: true })
     const reclaimed = await writeFile(path, String(pid), { flag: "wx" }).then(
       () => true,

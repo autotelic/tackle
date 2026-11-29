@@ -1,6 +1,8 @@
 /* oxlint-disable plumb/prefer-property-tests -- one meter decode plus one command-boundary fixture. */
 import { expect, test } from "vitest"
+import { execFile } from "node:child_process"
 import { createServer } from "node:http"
+import { promisify } from "node:util"
 import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import {
@@ -81,14 +83,18 @@ test("factory usage --json reads a served fixture", async () => {
   try {
     const address = server.address()
     if (address === null || typeof address === "string") throw new Error("no server address")
-    const run = spawnSync(process.execPath, ["--conditions=development", cli, "usage", "--json"], {
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        OPENCODE_API_KEY: "fixture-key",
-        FACTORY_USAGE_URL: `http://127.0.0.1:${address.port}/usage`,
+    const run = await promisify(execFile)(
+      process.execPath,
+      ["--conditions=development", cli, "usage", "--json"],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          OPENCODE_API_KEY: "fixture-key",
+          FACTORY_USAGE_URL: `http://127.0.0.1:${address.port}/usage`,
+        },
       },
-    })
+    )
     expect(run.stderr).toBe("")
     const printed = JSON.parse(run.stdout) as { error: string | null; usage: Usage }
     expect(printed.error).toBeNull()
