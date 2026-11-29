@@ -759,6 +759,13 @@ export const watchOnce = async (input: {
   readonly at: string
   readonly home?: string | undefined
   readonly events?: ReadonlyArray<WatchEvent>
+  /**
+   * Whether this poll may start a pass directly. The daemon polls with `false` and lets the
+   * fleet dispatcher choose across workstreams; a CLI watch and the dispatcher pass `true`.
+   */
+  readonly startPass?: boolean | undefined
+  /** Skip the source pollers; used when the caller already supplied `events`. */
+  readonly poll?: boolean | undefined
   readonly runGh?: ((args: ReadonlyArray<string>) => Result.Result<string, string>) | undefined
   readonly runGit?: ((args: ReadonlyArray<string>) => Result.Result<string, string>) | undefined
   readonly runLinear?: ((args: ReadonlyArray<string>) => Result.Result<string, string>) | undefined
@@ -775,7 +782,10 @@ export const watchOnce = async (input: {
   )
   // Read the project once: the open set is both the work to queue and the evidence that the
   // project is finished. `undefined` means the list could not be read, which is not "done".
-  const open = pendingTask ? undefined : openProjectIssues({ record, runLinear: input.runLinear })
+  const open =
+    pendingTask || input.poll === false
+      ? undefined
+      : openProjectIssues({ record, runLinear: input.runLinear })
   const queueable = open?.filter((issue) => !linearIssueHeld(issue)) ?? undefined
   // `watchOnce` must re-arm its own open set too, not rely on the daemon's extra tick: a CLI
   // watch once has no tick. A consumed id whose issue is still open is pending again here.
@@ -790,13 +800,16 @@ export const watchOnce = async (input: {
     })
     readExisting = await readEvents({ id: input.id, home: input.home })
   }
-  const polled = [
-    ...githubEvents({ record, runGh: input.runGh, at: input.at }),
-    ...baseEvents({ record, runGit: input.runGit }),
-    ...(pendingTask || queueable === undefined ? [] : queueable.map(issueEvent)),
-    ...(await reportEvents({ record })),
-    ...(await deskEvents({ record, home: input.home })),
-  ]
+  const polled =
+    input.poll === false
+      ? []
+      : [
+          ...githubEvents({ record, runGh: input.runGh, at: input.at }),
+          ...baseEvents({ record, runGit: input.runGit }),
+          ...(pendingTask || queueable === undefined ? [] : queueable.map(issueEvent)),
+          ...(await reportEvents({ record })),
+          ...(await deskEvents({ record, home: input.home })),
+        ]
   const candidates = input.events ?? polled
   const staleDesk = readExisting
     .filter(
@@ -1034,7 +1047,7 @@ export const watchOnce = async (input: {
           })
         else await consumeEvents({ id: input.id, ids: [event.id], home: input.home })
         appended.push(event.id)
-        if (!knownTask) {
+        if (!knownTask && input.startPass !== false) {
           const pass = await runPass({
             id: input.id,
             worker: input.worker,
@@ -1109,7 +1122,7 @@ export const watchOnce = async (input: {
     }
     // Append every candidate in this poll, but start at most one pass. The remaining events
     // are pending for the next poll, with that poll's own timestamp.
-    if (!decision.wake || started) continue
+    if (input.startPass === false || !decision.wake || started) continue
     started = true
     const pass = await runPass({
       id: input.id,
