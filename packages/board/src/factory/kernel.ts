@@ -1546,7 +1546,25 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
       status: "failed",
       home: input.home,
     })
-    const failed: Receipt = { ...receipt, status: "failed", exit: 0, noWork: true, journal }
+    // A proof-only compress pass touches no repo files, but its sidecar is the proof the
+    // ready gate needs. Do not drop the compress block just because the tree was unchanged.
+    const compressProof =
+      record.phase === "compress"
+        ? await compressionOf({
+            path: record.path,
+            startHead,
+            currentHead,
+            report: compressReport,
+          })
+        : undefined
+    const failed: Receipt = {
+      ...receipt,
+      status: "failed",
+      exit: 0,
+      noWork: true,
+      journal,
+      ...(compressProof === undefined ? {} : { compress: compressProof }),
+    }
     await writeReceipt({ id: record.id, receipt: failed, home: input.home })
     const stalled = await priorNoWork({ id: record.id, pass: pass - 1, home: input.home })
     await raiseDesk({
