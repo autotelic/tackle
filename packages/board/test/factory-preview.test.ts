@@ -126,12 +126,12 @@ test("the generator is the app's own, run in the worktree with the ui port, and 
       mint: spy,
       tokenCommand: "app token",
     })
+    // A refresh without the flag must reuse the generator persisted by the first create.
     const second = await createPreview({
       id: "one",
       home,
       host: "host.ts.net",
       mint: spy,
-      tokenCommand: "app token",
     })
     expect(seen).toEqual([
       { command: "app token", path: join(home, "trees", "one"), port: environment.ports.ui },

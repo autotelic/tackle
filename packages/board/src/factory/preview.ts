@@ -68,6 +68,8 @@ export interface Preview {
   readonly pinned: boolean
   /** `null` when pinned. */
   readonly expiresAt: string | null
+  /** The generator that minted the token, persisted for the next refresh. */
+  readonly tokenCommand?: string
 }
 
 /** Default idle TTL: a preview nobody opens for fifteen minutes stops its stack. */
@@ -228,8 +230,12 @@ export const createPreview = async (options: PreviewOptions): Promise<Preview> =
   if (host === undefined || host === "")
     throw new PreviewRefused("no tailnet address for this machine; is tailscale up?")
 
+  const previous = await readPreview({ id: options.id, home: options.home })
   const command =
-    options.tokenCommand ?? process.env["FACTORY_TOKEN_COMMAND"] ?? DEFAULT_TOKEN_COMMAND
+    options.tokenCommand ??
+    previous?.tokenCommand ??
+    process.env["FACTORY_TOKEN_COMMAND"] ??
+    DEFAULT_TOKEN_COMMAND
   const mint = options.mint ?? mintWith
   const token = await mint({
     id: options.id,
@@ -262,6 +268,7 @@ export const createPreview = async (options: PreviewOptions): Promise<Preview> =
       idleTtlSeconds,
       pinned,
       expiresAt: pinned ? null : expiryOf({ lastActivityAt: now, idleTtlSeconds }),
+      ...(options.tokenCommand === undefined ? {} : { tokenCommand: command }),
     },
   })
 }

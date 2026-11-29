@@ -286,6 +286,7 @@ export const upHostServices = async (
         env: {
           ...process.env,
           PORT: String(port),
+          CONSTRAINT_PORT: String(port),
           [`PORT_${declaration.field.toUpperCase()}`]: String(port),
           FACTORY_WORKSTREAM: options.id,
           FACTORY_DATABASE: databaseNameOf(options.id),

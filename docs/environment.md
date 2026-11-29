@@ -77,7 +77,7 @@ the workstream's `ui` port and carries a fresh dev token
    `http://<host>:<ui-port>/?token=<token>` into the preview record
    (`<home>/environments/<id>.preview.json`). A refresh always mints a new
    token: reusing a stale one is how a working URL turns into a 401.
-4. `factory down` marks the environment `state: "down"`; the preview record
+4. `factory down` marks the environment `state: "down"` and the URL stops resolving; a human with the tab open gets a dead page, not a "branch broke" page. The preview record
    keeps the URL for history but it no longer resolves.
 
 The URL is written to the record, never only to a terminal log. A second tab
