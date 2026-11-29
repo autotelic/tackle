@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process"
 import { readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { alive } from "@autotelic/room/run"
-import { selectShipPaths, subjectFor } from "./commit.ts"
+import { selectShipPaths, stageShipPaths, subjectFor } from "./commit.ts"
 import { passesUsed, runningPass } from "./kernel.ts"
 import { readWorkstream, workstreamDir, writeWorkstream } from "./store.ts"
 
@@ -71,9 +71,8 @@ export const sweepDirty = async (input: {
     pass: used + 1,
     home: input.home,
   })
-  const added = git(record.path, ["add", "-A", "--ignore-errors", "--", ...selection.paths])
-  if (added.status !== 0)
-    return { ok: false, reason: "SweepAddFailed: " + (added.stderr ?? "").trim() }
+  const added = stageShipPaths({ path: record.path, scratch: selection.scratch })
+  if (added.status !== 0) return { ok: false, reason: "SweepAddFailed: " + added.stderr }
   const committed = git(record.path, ["commit", "--no-verify", "-m", subject])
   if (committed.status !== 0)
     return { ok: false, reason: "SweepCommitFailed: " + (committed.stderr ?? "").trim() }

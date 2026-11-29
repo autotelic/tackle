@@ -14,7 +14,7 @@ import { branchGuard } from "./branch.ts"
 import { seedContinuity } from "./continuity.ts"
 import { listDesk, raiseDesk, readAnswer, readDesk } from "./desk.ts"
 import { appendEvent, consumeEvents, readEvents, type Event } from "./events.ts"
-import { selectShipPaths, subjectFor } from "./commit.ts"
+import { selectShipPaths, stageShipPaths, subjectFor } from "./commit.ts"
 import { baseWorkerEnv, prepareWorkstreamCredentials, resolveCredentialEnv } from "./executor.ts"
 import { snapshotJournal } from "./journal.ts"
 import { observeUsage, recordObservation } from "./ledger.ts"
@@ -1444,13 +1444,7 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
           pass,
           home: input.home,
         })
-        const added = spawnSync(
-          "git",
-          ["-C", record.path, "add", "-A", "--ignore-errors", "--", ...selection.paths],
-          {
-            encoding: "utf8",
-          },
-        )
+        const added = stageShipPaths({ path: record.path, scratch: selection.scratch })
         // Build may commit code that does not compile. The repo's pre-commit hook runs the whole
         // typecheck, so letting it fire here turns a correct in-progress edit into a lost pass.
         // Landing runs the gates; the build-phase ship is a checkpoint, not the gate.

@@ -68,6 +68,29 @@ const contractPaths = (text: string): ReadonlyArray<string> => {
   return [...new Set(found)]
 }
 
+/**
+ * Stage the selection without passing pathspecs to `git add`.
+ *
+ * A contract can name a path that has since moved or vanished. `git add -- <that path>` fails
+ * before `--ignore-errors` can help, which froze sweeps across workstreams. Stage the tree once,
+ * then unstage the scratch entries the filter rejected.
+ */
+export const stageShipPaths = (input: {
+  readonly path: string
+  readonly scratch: ReadonlyArray<string>
+}): { readonly status: number; readonly stderr: string } => {
+  const added = spawnSync("git", ["-C", input.path, "add", "-A"], { encoding: "utf8" })
+  if (added.status !== 0) return { status: added.status ?? 1, stderr: (added.stderr ?? "").trim() }
+  if (input.scratch.length > 0) {
+    const reset = spawnSync("git", ["-C", input.path, "reset", "--", ...input.scratch], {
+      encoding: "utf8",
+    })
+    if (reset.status !== 0)
+      return { status: reset.status ?? 1, stderr: (reset.stderr ?? "").trim() }
+  }
+  return { status: 0, stderr: "" }
+}
+
 const isSourcePath = (path: string): boolean =>
   SOURCE_EXTENSIONS.has(path.slice(path.lastIndexOf("."))) &&
   !basename(path).startsWith("__") &&
