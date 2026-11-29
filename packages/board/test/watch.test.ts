@@ -12,6 +12,7 @@ import {
   deskEvents,
   githubEvents,
   linearEvents,
+  queueOpenSet,
   reopenFor,
   shouldWake,
   watchOnce,
@@ -621,6 +622,37 @@ const openIssue = (id: string, identifier: string, updatedAt: string) => ({
   updatedAt,
   project: { id: "proj-tackle", name: "Tackle" },
   state: { name: "Todo", type: "unstarted" },
+})
+
+test("a consumed open issue is re-armed by the open-set driver", async () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-linear-rearm-"))
+  try {
+    const record = { ...linearProjectRecord(), phase: "build" as const }
+    await writeWorkstream({ record, home: root })
+    const eventId = "linear:issue:i1"
+    await appendEvent({
+      id: record.id,
+      home: root,
+      event: {
+        id: eventId,
+        kind: "issue",
+        at: "2026-11-21T08:00:00.000Z",
+        payload: { identifier: "AUT-1", title: "Issue AUT-1" },
+        status: "consumed",
+      },
+    })
+    const appended = await queueOpenSet({
+      id: record.id,
+      home: root,
+      at: "2026-11-21T09:00:00.000Z",
+      runLinear: () =>
+        Result.succeed(JSON.stringify([openIssue("i1", "AUT-1", "2026-11-21T08:00:00.000Z")])),
+    })
+    expect(appended).toEqual([eventId])
+    expect((await readEvents({ id: record.id, home: root }))[0]?.status).toBe("pending")
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })
 
 test("the pass boundary queues every open project issue, past the cursor too", async () => {

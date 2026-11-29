@@ -132,6 +132,42 @@ export const readEvents = async (input: {
   return events
 }
 
+/**
+ * Re-arm events that are still open work but were consumed by an earlier pass.
+ *
+ * A Linear issue keeps one event id for its whole life (`linear:issue:<uuid>`); consuming that
+ * event does not mean the issue is Done. Without reopening, the id is permanently invisible to
+ * every later poll and the open-set driver cannot queue it again. The log stays one row per
+ * event; only the status and timestamp move.
+ */
+export const reopenEvents = async (input: {
+  readonly id: string
+  readonly ids: ReadonlyArray<string>
+  readonly at: string
+  readonly home?: string | undefined
+}): Promise<ReadonlyArray<string>> => {
+  if (input.ids.length === 0) return []
+  const events = await readEvents(input)
+  const reopened = new Set(input.ids)
+  let changed = false
+  const text = events
+    .map((event) => {
+      if (!reopened.has(event.id) || event.status !== "consumed") return event
+      changed = true
+      return { ...event, status: "pending" as const, at: input.at }
+    })
+    .map((event) => JSON.stringify(event))
+    .join("\n")
+  if (!changed) return []
+  const path = eventFile(input)
+  const temporary = path + ".tmp"
+  await writeFile(temporary, text + (text === "" ? "" : "\n"))
+  await rename(temporary, path)
+  return events
+    .filter((event) => reopened.has(event.id) && event.status === "consumed")
+    .map((event) => event.id)
+}
+
 /** Mark exactly these events consumed; a crash before this replays them. */
 export const consumeEvents = async (input: {
   readonly id: string

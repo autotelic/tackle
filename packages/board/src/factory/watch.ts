@@ -10,6 +10,7 @@ import {
   appendEvent,
   consumeEvents,
   readEvents,
+  reopenEvents,
   provenanceOf,
   Provenance,
   type Event,
@@ -552,15 +553,16 @@ export const queueOpenSet = async (input: {
     (event) => event.status === "pending" && event.kind === "task",
   )
   if (pending) return []
-  const appended: Array<string> = []
-  for (const issue of open
+  const candidates = open
     .filter((item) => !linearIssueHeld(item))
     .sort(
       (left, right) =>
         linearPriorityRank(left) - linearPriorityRank(right) ||
         Date.parse(left.updatedAt) - Date.parse(right.updatedAt),
-    )) {
-    const event = { ...issueEvent(issue), status: "pending" as const }
+    )
+    .map((issue) => ({ ...issueEvent(issue), status: "pending" as const }))
+  const appended: Array<string> = []
+  for (const event of candidates) {
     if (
       await appendEvent({
         id: input.id,
@@ -570,6 +572,16 @@ export const queueOpenSet = async (input: {
     )
       appended.push(event.id)
   }
+  // A Linear event id is stable for the issue's whole life. If a previous pass consumed it but
+  // the issue is still open, appending is a no-op and the open set would stay invisible. Re-arm
+  // the existing row instead; the log stays one event per issue.
+  const existing = await readEvents({ id: input.id, home: input.home })
+  const consumed = candidates
+    .filter((event) => existing.some((row) => row.id === event.id && row.status === "consumed"))
+    .map((event) => event.id)
+  appended.push(
+    ...(await reopenEvents({ id: input.id, ids: consumed, at: input.at, home: input.home })),
+  )
   return appended
 }
 
@@ -709,7 +721,7 @@ export const watchOnce = async (input: {
   const found = await readWorkstream({ id: input.id, home: input.home })
   if (found === undefined) return { appended: [], passes: [] }
   let record = found
-  const readExisting = await readEvents({ id: input.id, home: input.home })
+  let readExisting = await readEvents({ id: input.id, home: input.home })
   // A pending task is the work this pass runs. Queueing the project's open issues beside it
   // would start a second pass on the same turn and split the effort; the open set waits until
   // the task is consumed, then the next boundary queues it.
@@ -720,6 +732,20 @@ export const watchOnce = async (input: {
   // project is finished. `undefined` means the list could not be read, which is not "done".
   const open = openProjectIssues({ record, runLinear: input.runLinear })
   const queueable = open?.filter((issue) => !linearIssueHeld(issue)) ?? undefined
+  // `watchOnce` must re-arm its own open set too, not rely on the daemon's extra tick: a CLI
+  // watch once has no tick. A consumed id whose issue is still open is pending again here.
+  if (queueable !== undefined) {
+    const consumed = queueable
+      .map(issueEvent)
+      .filter((event) =>
+        readExisting.some((row) => row.id === event.id && row.status === "consumed"),
+      )
+      .map((event) => event.id)
+    if (consumed.length > 0) {
+      await reopenEvents({ id: input.id, ids: consumed, at: input.at, home: input.home })
+      readExisting = await readEvents({ id: input.id, home: input.home })
+    }
+  }
   const polled = [
     ...githubEvents({ record, runGh: input.runGh, at: input.at }),
     ...baseEvents({ record, runGit: input.runGit }),
