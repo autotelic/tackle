@@ -1,6 +1,11 @@
+import type { webcrypto } from "node:crypto"
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { didKeyFromEd25519 } from "./did.ts"
+
+// The board's tsconfig loads no DOM lib, so these are the only WebCrypto types in scope.
+type CryptoKey = webcrypto.CryptoKey
+type JsonWebKey = webcrypto.JsonWebKey
 
 /*
  * Peers are resolved, not configured.
