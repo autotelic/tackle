@@ -23,10 +23,12 @@ const stream = (input: {
   readonly priority: "normal" | "high"
   readonly events: ReadonlyArray<{ readonly id: string; readonly seconds: number }>
   readonly phase?: string
+  readonly running?: boolean
 }): SchedulerWorkstream => ({
   id: input.id,
   priority: input.priority,
   phase: input.phase ?? "build",
+  ...(input.running === true ? { running: true } : {}),
   pending: input.events.map((event) => ({
     id: event.id,
     at: at(event.seconds),
@@ -75,6 +77,27 @@ test("a large queue cannot starve a small one indefinitely", () => {
   }
   // The single small event is served despite the larger queue holding older work.
   expect(served).toContain("small")
+})
+
+test("a running workstream does not keep an idle slot from a queued one", () => {
+  const running = stream({
+    id: "running",
+    priority: "high",
+    events: [{ id: "old", seconds: 0 }],
+    running: true,
+  })
+  const queued = stream({
+    id: "queued",
+    priority: "normal",
+    events: [{ id: "new", seconds: 30 }],
+  })
+  const choice = choosePass({
+    workstreams: [running, queued],
+    now: 60_000,
+    lastStarted: {},
+    slots: { held: 1, limit: 2 },
+  })
+  expect(choice?.workstream).toBe("queued")
 })
 
 test("a high-priority parent is scheduled before an older normal child", () => {

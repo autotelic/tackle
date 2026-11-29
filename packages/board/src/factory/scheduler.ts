@@ -44,6 +44,8 @@ export interface SchedulerWorkstream {
   readonly id: string
   readonly priority: SchedulingPriority
   readonly phase: string
+  /** A live pass already holds this workstream; a second pass would only bounce off its lock. */
+  readonly running?: boolean | undefined
   readonly pending: ReadonlyArray<PendingWork>
 }
 
@@ -64,6 +66,7 @@ const resumable = (event: PendingWork): boolean => {
  * it — a pending review must not run a pass behind a human's unanswered hold.
  */
 export const eligibleWorkstream = (workstream: SchedulerWorkstream): boolean => {
+  if (workstream.running === true) return false
   if (workstream.phase === "done") return false
   if (workstream.pending.length === 0) return false
   if (workstream.phase === "blocked") return workstream.pending.some(resumable)

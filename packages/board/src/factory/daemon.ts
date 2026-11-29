@@ -234,6 +234,9 @@ export const runDaemon = async (input: {
           id: record.id,
           priority: schedulingPriorityOf(record),
           phase: record.phase,
+          // A running pass must not be chosen again: its lock refuses the pass, and choosing it
+          // on every tick starves the other workstreams while a fleet slot sits idle.
+          running: (await runningPass({ id: record.id, home })) !== undefined,
           pending: log.filter((event) => event.status === "pending"),
         })
       }
