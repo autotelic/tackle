@@ -720,13 +720,18 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     const text =
       parsed.values.text ??
       (parsed.values.file === undefined ? "" : await readFile(parsed.values.file, "utf8"))
-    const items = parseBullets(text)
+    // A file is a brief: one event whose text is the whole file. A bullet list in --text still
+    // means one event per item. The old behavior split an eleven-line brief into eleven tasks,
+    // and the driver picked a prose line with no work in it.
+    const whole = parsed.values.file !== undefined && parsed.values.text === undefined
+    const items = whole ? [text] : parseBullets(text)
     if (items.length === 0) return fail("queue needs a bullet list in --text or --file")
     const at = parsed.values.at ?? new Date().toISOString()
     const { queued, known } = await queueTasks({
       id: parsed.values.id,
       at,
       items,
+      whole,
       source: parsed.values.source,
     })
     console.log(

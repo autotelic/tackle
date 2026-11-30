@@ -33,6 +33,27 @@ test("the item's words are its identity, not its position", () => {
   expect(slugOf("x".repeat(200))).toHaveLength(80)
 })
 
+test("a file brief queues as one event, not one per line", async () => {
+  const home = mkdtempSync(join(tmpdir(), "factory-brief-"))
+  try {
+    const brief =
+      "AUT-529 role editor\n\nRules: build packages you touch\nAcceptance: open the page"
+    const queued = await queueTasks({
+      id: "ws",
+      home,
+      at: "2026-11-29T00:00:00.000Z",
+      items: [brief],
+      whole: true,
+    })
+    expect(queued.queued).toHaveLength(1)
+    const events = await readEvents({ id: "ws", home })
+    expect(events).toHaveLength(1)
+    expect(events[0]?.payload).toMatchObject({ task: brief })
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
 test("a chat list queues each item once, with source and ref", async () => {
   const home = mkdtempSync(join(tmpdir(), "factory-intake-"))
   try {

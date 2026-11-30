@@ -39,6 +39,8 @@ export const queueTasks = async (input: {
   readonly id: string
   readonly at: string
   readonly items: ReadonlyArray<string>
+  /** A brief from --file is one event, not one event per line. */
+  readonly whole?: boolean | undefined
   readonly source?: Provenance["source"] | undefined
   readonly home?: string | undefined
 }): Promise<{ readonly queued: ReadonlyArray<string>; readonly known: ReadonlyArray<string> }> => {
@@ -48,7 +50,8 @@ export const queueTasks = async (input: {
   for (const raw of input.items) {
     // The caller may pass a list line rather than a bare title. The marker is prose, so it is
     // removed here as well as in `parseBullets`; a line given twice in one item queues once.
-    for (const item of parseBullets(raw)) {
+    const pieces = input.whole === true ? [raw] : parseBullets(raw)
+    for (const item of pieces) {
       const title = bounded(item)
       if (title === "") continue
       const ref = slugOf(title)
