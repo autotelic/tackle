@@ -594,6 +594,23 @@ export const queueOpenSet = async (input: {
   return appended
 }
 
+/**
+ * Whether a desk answer lifts a blocked workstream.
+ *
+ * A gate card asks resume/defer, so `defer` keeps the hold. A card raised beside a blocked
+ * report asks for a fact (a credential, a window, a name), and that answer -- not the word
+ * resume -- is what the replay needs. A completed retirement is handled before this point.
+ */
+export const resumesHold = (input: {
+  readonly phase: string
+  readonly kind: string
+  readonly choice?: string | undefined
+}): boolean =>
+  input.phase === "blocked" &&
+  input.kind === "desk" &&
+  input.choice !== undefined &&
+  input.choice !== "defer"
+
 export const linearEvents = (input: {
   readonly record: Workstream
   readonly allOpen?: boolean | undefined
@@ -1057,7 +1074,7 @@ export const watchOnce = async (input: {
       appended.push(event.id)
       continue
     }
-    if (event.kind === "desk" && record.phase === "blocked" && choice === "resume") {
+    if (resumesHold({ phase: record.phase, kind: event.kind, choice })) {
       record = { ...record, phase: "build", updatedAt: event.at }
       await writeWorkstream({ record, home: input.home })
     }

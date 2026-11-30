@@ -13,6 +13,7 @@ import { captureCheckpoint, ensurePullRequestLabel } from "./adopt.ts"
 import { branchGuard } from "./branch.ts"
 import { seedContinuity } from "./continuity.ts"
 import { listDesk, raiseDesk, readAnswer, readDesk } from "./desk.ts"
+import { newestDesk } from "./truth.ts"
 import { appendEvent, consumeEvents, readEvents, type Event } from "./events.ts"
 import { selectShipPaths, subjectFor } from "./commit.ts"
 import { baseWorkerEnv, prepareWorkstreamCredentials, resolveCredentialEnv } from "./executor.ts"
@@ -569,6 +570,32 @@ export const producedDecision = async (input: {
   if (desk.some((item) => item.workstream === input.id && after(item.at))) return true
   const reports = await listReports({ home: input.home })
   return reports.some((report) => report.workstream === input.id && after(report.at))
+}
+
+/**
+ * Whether a pass's blocked report parks its workstream on the newest open desk card.
+ *
+ * The worker's blocked report says the next step needs a human, and the card is the question it
+ * is blocked on. Without the park the queue re-arms the same open Linear issue every poll and
+ * spends a pass proving it cannot move; the answer to the card resumes it. A report older than
+ * the newest card is not a hold: that card is a later question. A card with no such report is
+ * not a hold either -- a question raised while the workstream still works does not stop it.
+ *
+ * @param input - the workstream id and optional home.
+ * @returns true when the newest open card is answered by a blocked report at or after it.
+ */
+export const reportHolds = async (input: {
+  readonly id: string
+  readonly home?: string | undefined
+}): Promise<boolean> => {
+  const card = newestDesk(
+    (await listDesk({ home: input.home })).filter((item) => item.workstream === input.id),
+  )
+  if (card === null) return false
+  const cardAt = Date.parse(card.at)
+  return (await listReports({ home: input.home })).some(
+    (report) => report.workstream === input.id && report.blocked && Date.parse(report.at) >= cardAt,
+  )
 }
 
 const writeReceipt = async (input: {
@@ -1521,8 +1548,11 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   // event would lose the ticket to a no-op. Fail it as no-work, keep the event pending, and tell
   // the human on one card (a stable id, so a streak refreshes a card instead of stacking them).
   // Two in a row means the event is larger than a pass can move: the card asks the owner to halve
-  // it and the queue keeps going. The workstream is not parked — only a desk answer (`done`) or
-  // the hard pass ceiling stops it.
+  // it and the queue keeps going. Only a desk answer (`done`) or a blocked report that names an
+  // open card parks the workstream; the hard pass ceiling remains the other stop.
+  // A blocked report at or after the newest card is a hold even when this pass left nothing:
+  // the event is the same open issue, and its answer is the card, not another retry.
+  const parked = await reportHolds({ id: record.id, home: input.home })
   const noWork =
     currentHead === startHead &&
     changed.length === 0 &&
@@ -1537,6 +1567,14 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     })
     const failed: Receipt = { ...receipt, status: "failed", exit: 0, noWork: true, journal }
     await writeReceipt({ id: record.id, receipt: failed, home: input.home })
+    if (parked) {
+      // Do not stack a no-work card on the hold that already explains the silence.
+      await writeWorkstream({
+        record: { ...record, phase: "blocked", updatedAt: input.at },
+        home: input.home,
+      })
+      return { ok: false, reason: "blocked-on-desk", receipt: failed }
+    }
     const stalled = await priorNoWork({ id: record.id, pass: pass - 1, home: input.home })
     await raiseDesk({
       item: {
@@ -1693,6 +1731,7 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   await writeWorkstream({
     record: {
       ...record,
+      ...(parked ? { phase: "blocked" as const } : {}),
       head: currentHead,
       prHead: nextPrHead,
       diverged: currentHead !== nextPrHead,

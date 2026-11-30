@@ -14,6 +14,7 @@ import {
   linearEvents,
   queueOpenSet,
   reopenFor,
+  resumesHold,
   shouldWake,
   watchOnce,
   type WatchEvent,
@@ -508,6 +509,15 @@ test("a done workstream reopens for a conflict or a moved parent, and only those
   expect(reopenFor({ ...base(), phase: "blocked" }, event("review"))?.phase).toBe("build")
   expect(reopenFor({ ...base(), phase: "blocked" }, event("review"), true)).toBeUndefined()
   expect(reopenFor({ ...base(), phase: "blocked" }, event("merge-conflict"))).toBeUndefined()
+})
+
+test("a blocked workstream resumes on a card's own answer, not only on the word resume", () => {
+  expect(resumesHold({ phase: "blocked", kind: "desk", choice: "resume" })).toBe(true)
+  expect(resumesHold({ phase: "blocked", kind: "desk", choice: "a:supply credential" })).toBe(true)
+  expect(resumesHold({ phase: "blocked", kind: "desk", choice: "defer" })).toBe(false)
+  expect(resumesHold({ phase: "blocked", kind: "desk" })).toBe(false)
+  expect(resumesHold({ phase: "build", kind: "desk", choice: "resume" })).toBe(false)
+  expect(resumesHold({ phase: "blocked", kind: "comment", choice: "resume" })).toBe(false)
 })
 
 test("the six wake cases agree with the decision", () => {

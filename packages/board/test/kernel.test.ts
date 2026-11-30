@@ -19,10 +19,12 @@ import {
   passesUsed,
   producedDecision,
   readyForHuman,
+  reportHolds,
   runPass,
   type Receipt,
 } from "../src/factory/kernel.ts"
 import { readWorkstream, writeWorkstream } from "../src/factory/store.ts"
+import { writeReport } from "../src/factory/report.ts"
 import { appendSteer } from "../src/factory/steer.ts"
 
 /* oxlint-disable plumb/prefer-property-tests, plumb/no-known-value-widening -- fixed scratch repo and fixture builder. */
@@ -612,6 +614,71 @@ test("a desk item or report raised during the pass counts as work", async () => 
         home: f.home,
       }),
     ).toBe(true)
+  } finally {
+    rmSync(f.root, { recursive: true, force: true })
+  }
+}, 20_000)
+
+test("a blocked report parks the workstream only when a desk card can answer it", async () => {
+  const f = fixture()
+  try {
+    await adoptBuild(f)
+    const report = (input: {
+      readonly id: string
+      readonly at: string
+      readonly blocked: boolean
+    }) => ({
+      id: input.id,
+      workstream: "permissions-1862",
+      kind: "blocker" as const,
+      at: input.at,
+      command: "linearis issues read AUT-218",
+      expected: "the event is parked",
+      actual: "the event re-dispatches",
+      output: "no credential",
+      blocked: input.blocked,
+      fingerprint: "blocker:read:" + input.id,
+    })
+    const card = (id: string) => ({
+      id,
+      workstream: "permissions-1862",
+      kind: "decision" as const,
+      title: "Supply the read credential",
+      body: "The loop cannot read staging without it.",
+      choices: ["a:supply credential", "b:hand over windows"],
+      route: "live" as const,
+      at: "2026-11-21T00:03:00.000Z",
+    })
+    // No report yet: the queue keeps moving.
+    expect(await reportHolds({ id: "permissions-1862", home: f.home })).toBe(false)
+    // A report with no card: nothing could answer the hold, so it is not one.
+    await writeReport({
+      report: report({ id: "r-no-card", at: "2026-11-21T00:02:00.000Z", blocked: true }),
+      home: f.home,
+    })
+    expect(await reportHolds({ id: "permissions-1862", home: f.home })).toBe(false)
+    // A card alone (a question raised while the workstream still works) does not park it,
+    // and the report before it is a superseded statement, not the current hold.
+    await raiseDesk({ item: card("desk-hold"), home: f.home })
+    expect(await reportHolds({ id: "permissions-1862", home: f.home })).toBe(false)
+    // A blocked report at or after the newest card: park.
+    await writeReport({
+      report: report({ id: "r-blocked", at: "2026-11-21T00:04:00.000Z", blocked: true }),
+      home: f.home,
+    })
+    expect(await reportHolds({ id: "permissions-1862", home: f.home })).toBe(true)
+    // A later card is a new question; the older blocked report does not answer it.
+    await raiseDesk({
+      item: { ...card("desk-later"), at: "2026-11-21T00:05:00.000Z" },
+      home: f.home,
+    })
+    expect(await reportHolds({ id: "permissions-1862", home: f.home })).toBe(false)
+    // A non-blocking report is not a hold, even with a card open.
+    await writeReport({
+      report: report({ id: "r-quality", at: "2026-11-21T00:06:00.000Z", blocked: false }),
+      home: f.home,
+    })
+    expect(await reportHolds({ id: "permissions-1862", home: f.home })).toBe(false)
   } finally {
     rmSync(f.root, { recursive: true, force: true })
   }
