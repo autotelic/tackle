@@ -426,6 +426,7 @@ const RunningReceipt = Schema.Struct({
   pass: Schema.Finite,
   status: Schema.String,
   pid: Schema.optional(Schema.Finite),
+  at: Schema.optional(Schema.String),
 })
 
 /**
@@ -451,9 +452,25 @@ export const runningPass = async (input: {
     if (text === undefined) continue
     const decoded = Schema.decodeResult(Schema.fromJsonString(RunningReceipt))(text)
     if (Result.isFailure(decoded) || decoded.success.status !== "running") continue
-    if (decoded.success.pid !== undefined && alive(decoded.success.pid)) return decoded.success.pass
+    const pid = decoded.success.pid
+    if (pid === undefined || !alive(pid)) continue
+    // A recycled pid is alive but is not this pass. Compare the process start with the receipt:
+    // a process that started well after the pass began cannot be its worker.
+    const receiptAt = Date.parse(decoded.success.at ?? "")
+    const started = processStartedAt(pid)
+    if (Number.isFinite(receiptAt) && started !== undefined && started > receiptAt + 120_000)
+      continue
+    return decoded.success.pass
   }
   return undefined
+}
+
+/** The OS start time of a pid, when `ps` can answer; undefined is unknown, not stale. */
+const processStartedAt = (pid: number): number | undefined => {
+  const started = spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8" })
+  if (started.status !== 0) return undefined
+  const parsed = Date.parse(started.stdout.trim())
+  return Number.isFinite(parsed) ? parsed : undefined
 }
 
 /** The part of an earlier receipt a fresh conversation is told, decoded defensively. */
