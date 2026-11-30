@@ -744,6 +744,7 @@ const promptOf = (input: {
     "If a ticket's done-when requires a resource or credential this workstream does not have (bucket access, an external environment, a human decision), raise one desk card naming the exact resource when you claim it. Do not leave the ticket silently open.",
     "Before raising a desk item, decide from the written record: the Linear project and issue body/done-when first, then repository convention and existing code. If those resolve it, write a short ADR with the passages and code paths, withdraw any stale desk item with `factory desk withdraw --item <id> --by factory --reason <derivation>`, and continue. Escalate only if both are silent or genuinely contradictory; the card must name what was checked, the options left open, and the missing fact.",
     "Do not run git commit or git push. The factory ships the dirty tree at pass end; a worker commit only runs the repo's pre-commit typecheck and can lose an in-progress pass. Leave the files changed.",
+    "Never run `git bisect`, `git checkout <sha>`, or `git reset` in the shared worktree. Those commands silently discard another writer's uncommitted work. Inspect history with `git show <sha>:<path>`; if a checkout is unavoidable, add a separate worktree.",
     "Format every touched file with `pnpm exec oxfmt <files>` before committing. A green build with unformatted changes becomes a red lint gate.",
     ...(input.record.phase === "compress"
       ? [
