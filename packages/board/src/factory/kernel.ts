@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from "node:child_process"
 import { existsSync } from "node:fs"
 import { homedir } from "node:os"
-import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises"
+import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { alive } from "@autotelic/room/run"
 import { Match } from "effect"
@@ -979,6 +979,9 @@ interface RunPassInput {
 const passLock = (input: { readonly id: string; readonly home?: string | undefined }): string =>
   join(workstreamDir(input.home), input.id + ".pass.lock")
 
+/** A pass lock older than the largest allowed pass is stale even if its pid is alive. */
+const PASS_LOCK_STALE_MS = 35 * 60_000
+
 /** Acquire the per-workstream pass lock; a live holder is a refusal, a dead one is stale. */
 const acquirePassLock = async (input: {
   readonly id: string
@@ -994,7 +997,17 @@ const acquirePassLock = async (input: {
     if (acquired) return undefined
     const text = await readFile(path, "utf8").catch(() => undefined)
     const pid = text === undefined ? NaN : Number(text)
-    if (Number.isFinite(pid) && alive(pid)) return pid
+    if (Number.isFinite(pid) && alive(pid)) {
+      const age = await stat(path)
+        .then((info) => Date.now() - info.mtimeMs)
+        .catch(() => 0)
+      // A daemon pid is long-lived: pid liveness alone cannot tell a wedged pass from a live
+      // one. The lock's age can. A legitimate pass never exceeds its wall budget.
+      if (age <= PASS_LOCK_STALE_MS) return pid
+      console.log("factory: cleared expired pass lock for " + input.id + " (pid " + pid + ")")
+      await rm(path, { force: true })
+      continue
+    }
     console.log(
       "factory: cleared stale pass lock for " +
         input.id +
