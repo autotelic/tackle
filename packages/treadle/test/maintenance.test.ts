@@ -800,6 +800,55 @@ describe('maintenance', () => {
     expect(nags()).toBe(1)
   })
 
+  it('auto-merge: a red PR whose issue is stateless goes back to the queue once per head', async () => {
+    notifyMessages.length = 0
+    const { repoDir, trackerDir } = await makeShiftWorld()
+    await writeIssue(trackerDir, '001-a.md', '')
+    const handlers = {
+      'pr list --state open': [
+        loopPr(11, 'loop/1', 'feature/x', {
+          mergeStateStatus: 'UNSTABLE',
+          mergeable: 'MERGEABLE',
+        }),
+      ],
+      'pr view 11 --json headRefOid,statusCheckRollup': {
+        headRefOid: 'abc123',
+        statusCheckRollup: [
+          { name: 'test-rest (1) / test-rest', conclusion: 'FAILURE' },
+          { name: 'lint / lint', conclusion: 'SUCCESS' },
+        ],
+      },
+      'pr list --state merged': [],
+      'pr list --state closed': [],
+      'pr list --state all --head feature/x': [],
+    }
+    const first = await maintenance({
+      repoDir,
+      config: shiftConfig(trackerDir),
+      withLock: false,
+      deps: fakeGh(handlers).deps,
+      notify,
+    })
+    expect(first.requeued).toEqual([1])
+    // The ticket is back in the queue, and CI's words are in its log.
+    const state = git(trackerDir, 'show', 'HEAD:issues/001-a.md')
+    expect(state).toContain('state: ready')
+    const logFile = git(trackerDir, 'ls-tree', '--name-only', '-r', 'HEAD', 'log/001')
+      .split('\n')
+      .filter((line) => line.endsWith('.md'))
+      .pop()
+    expect(git(trackerDir, 'show', `HEAD:${logFile}`)).toContain('test-rest (1)')
+    // The same head is not sent back twice: that is the cycle guard.
+    const second = await maintenance({
+      repoDir,
+      config: shiftConfig(trackerDir),
+      withLock: false,
+      deps: fakeGh(handlers).deps,
+      notify,
+    })
+    expect(second.requeued).toEqual([])
+  })
+
   it('auto-merge: a hand branch (no tracker linkage) merges on green alone, branch cleaned up', async () => {
     const { repoDir, originDir, trackerDir } = await makeShiftWorld()
     await writeIssue(trackerDir, '001-a.md', '')

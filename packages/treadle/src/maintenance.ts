@@ -31,7 +31,7 @@ import { branchExists, gh, ghJson, git } from './loop/git-exec.ts'
 import { commitAndPush, type IssueFile, readIssueFiles } from './loop/markdown-tracker.ts'
 import { rebaseResolvingScratch } from './loop/rebase.ts'
 import { takeLock } from './loop/reconcile.ts'
-import { parseBaseFromBody, relabel, resolveBaseRef } from './loop/tracker.ts'
+import { comment, parseBaseFromBody, relabel, resolveBaseRef } from './loop/tracker.ts'
 import { loadTelePiConfig, sendTelegramMessage } from './telepi.ts'
 
 export type MaintenanceReport = {
@@ -45,6 +45,8 @@ export type MaintenanceReport = {
   skippedWorking: number[]
   skippedMissing: number[]
   conflicts: string[]
+  /** Issues sent back to the queue because their open PR is red. */
+  requeued: number[]
   errors: string[]
 }
 
@@ -60,6 +62,7 @@ function emptyReport(): MaintenanceReport {
     skippedWorking: [],
     skippedMissing: [],
     conflicts: [],
+    requeued: [],
     errors: [],
   }
 }
@@ -122,6 +125,47 @@ function watermarkPath(repoDir: string, config: LoopConfig): string {
  * per line. A branch pages a person the first pass it is seen conflicted;
  * repeats stay silent until it resolves and conflicts again.
  */
+/**
+ * Re-queue state: the head commit an issue was last sent back for, and how many
+ * times. Without it a red PR would cycle: the pass re-pushes the same commit and
+ * the ticket returns forever.
+ */
+function requeuesPath(repoDir: string, config: LoopConfig): string {
+  return config.issues.tracker === 'markdown'
+    ? join(config.issues.dir as string, '.treadle-requeues.json')
+    : join(repoDir, '.treadle', 'requeues.json')
+}
+
+/** How many times one issue may be sent back for red checks before it is left. */
+const MAX_RED_REQUEUES = 3
+
+type RequeueRecord = { sha: string; count: number }
+
+async function readRequeues(
+  repoDir: string,
+  config: LoopConfig,
+): Promise<Record<string, RequeueRecord>> {
+  try {
+    return JSON.parse(await readFile(requeuesPath(repoDir, config), 'utf8')) as Record<
+      string,
+      RequeueRecord
+    >
+  } catch {
+    return {}
+  }
+}
+
+async function writeRequeues(
+  repoDir: string,
+  config: LoopConfig,
+  state: Record<string, RequeueRecord>,
+): Promise<void> {
+  await writeFile(requeuesPath(repoDir, config), `${JSON.stringify(state, null, 1)}\n`)
+  if (config.issues.tracker === 'markdown') {
+    await commitAndPush(config.issues.dir as string, 'treadle: requeue state')
+  }
+}
+
 function conflictsPath(repoDir: string, config: LoopConfig): string {
   return config.issues.tracker === 'markdown'
     ? join(config.issues.dir as string, '.treadle-maintenance-conflicts')
@@ -304,8 +348,12 @@ export async function maintenance(options: {
       } catch {
         // Capture the conflict list BEFORE the abort: the worktree's unmerged
         // paths are the session's to-do list.
-        const conflictFiles = await git(tmpWorktree, 'diff', '--name-only', '--diff-filter=U')
-          .catch(() => '')
+        const conflictFiles = await git(
+          tmpWorktree,
+          'diff',
+          '--name-only',
+          '--diff-filter=U',
+        ).catch(() => '')
         await git(tmpWorktree, 'rebase', '--abort').catch(() => undefined)
         conflicted.add(issue)
         report.conflicts.push(branch)
@@ -578,6 +626,60 @@ export async function maintenance(options: {
             )
           }
         }
+        // A red PR whose issue is stateless would otherwise rot: the open PR is
+        // the "done" marker, so nothing returns the ticket to the queue and its
+        // failing checks wait for a person. Send it back once per head commit,
+        // with CI's own words, and stop after MAX_RED_REQUEUES so a branch that
+        // cannot pass is left for a human instead of looping.
+        const requeues = await readRequeues(repoDir, config)
+        for (const { pr, issue } of candidates) {
+          if (issue === null) continue
+          if (pr.mergeStateStatus !== 'UNSTABLE' && pr.mergeStateStatus !== 'FAILURE') continue
+          try {
+            // A pass, the queue, or a park already owns it.
+            if ((await stateOf(issue)) !== null) continue
+            const view = await deps.ghJsonFn<{
+              headRefOid: string
+              statusCheckRollup?: { name?: string; conclusion?: string }[]
+            }>(repoDir, 'pr', 'view', String(pr.number), '--json', 'headRefOid,statusCheckRollup')
+            const record = requeues[String(issue)]
+            if (record !== undefined && record.sha === view.headRefOid) continue
+            const count = record?.count ?? 0
+            if (count >= MAX_RED_REQUEUES) continue
+            const failing = [
+              ...new Set(
+                (view.statusCheckRollup ?? [])
+                  .filter((check) => check.conclusion === 'FAILURE')
+                  .map((check) => (check.name ?? '').split(' / ')[0]),
+              ),
+            ]
+            await comment(
+              repoDir,
+              config,
+              issue,
+              `**Back to the queue (maintenance): PR #${pr.number} is open and red.**\n\n` +
+                `${failing.map((name) => `- \`${name}\``).join('\n')}\n\n` +
+                'The open PR is the done marker only when its checks are green; this one is not, so ' +
+                `the issue is ready again with CI's own words. Re-queue ${count + 1} of ` +
+                `${MAX_RED_REQUEUES}.`,
+            )
+            await relabel(repoDir, config, issue, '', config.issues.ready)
+            requeues[String(issue)] = { sha: view.headRefOid, count: count + 1 }
+            await writeRequeues(repoDir, config, requeues)
+            report.requeued.push(issue)
+            await notify(
+              `Treadle requeued #${issue}: PR #${pr.number} is red` +
+                (failing.length > 0 ? ` (${failing.join(', ')})` : '') +
+                '.',
+            )
+          } catch (error) {
+            report.errors.push(
+              `${pr.headRefName}: requeue check failed: ` +
+                (error instanceof Error ? error.message : String(error)),
+            )
+          }
+        }
+
         // The human review PR: opened once, on the first merge into the
         // branch. Closing or merging it never re-opens it.
         if (mergedCount > 0) {
@@ -820,6 +922,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     `parked: [${report.parked.join(', ')}]`,
     `skipped working: [${report.skippedWorking.join(', ')}]`,
     `skipped missing: [${report.skippedMissing.join(', ')}]`,
+    `requeued: [${report.requeued.join(', ')}]`,
     `conflicts: [${report.conflicts.join(', ')}]`,
     `errors: [${report.errors.join(' | ')}]`,
   ]
@@ -829,6 +932,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     report.markedDone.length > 0 ||
     report.rebased.length > 0 ||
     report.parked.length > 0 ||
+    report.requeued.length > 0 ||
     report.conflicts.length > 0 ||
     report.errors.length > 0
   ) {
