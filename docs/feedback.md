@@ -73,6 +73,7 @@ reporter read the artefact it had, and the artefact was wrong for it.
 | `report-permissions-1862-1795367455336` | `conformance:node -e "require('./packages/domain/dist/permissions/conditions.js')" and grep -rn shared_with_my_company:52d5f75b7746`                       | conformance | `owner-repo`  | permissions-1862: its `packages/domain` conditions catalogue — one declared key, no body; queued behind `desk-r1862a`                                         |
 | `report-permissions-1862-1795381355167` | `ergonomics:read this session's 69 user messages and categorise the ones a guardrail should have caught:243cf011696f`                                      | ergonomics  | `gate-defect` | `desk-tackle-factory-branch-guard`: one `symbolic-ref` call from `runPass`; four mechanisms already ship, one shipped in this pass, the rest classified below |
 | `report-enterprise-1854-1795985146010`  | `blocker:linearis issues update AUT-239 --labels hold --label-by adding:4dbe68467e49`                                                                      | blocker     | `waiting`     | `desk-enterprise-1854-1795909222915` — credential path for a live revision in `forest-builder-demo-437619`; AUT-239 held, queue advanced to AUT-242           |
+| `report-enterprise-1854-1796073235887`  | `blocker:linearis issues read AUT-218; factory desk list --json:dbf19bbfd640`                                                                              | blocker     | `waiting`     | `desk-enterprise-1854-1796011948420` — Error Reporting/Logging read access (or three exported windows) plus three human-merged loop PRs; AUT-218 held         |
 
 ### Case: the REST shard that named no test
 
@@ -558,6 +559,19 @@ workstream's tickets.
 **What would change it:** the desk item answered with a credential path, after which the live revision is
 the enterprise workstream's to run; or the same event re-arming after consumption, which is a
 `factory-defect` in `packages/board/src/factory/**` and a protected-path ask rather than a trunk edit.
+
+### Case: the hold that re-dispatched the same ticket
+
+`report-enterprise-1854-1796073235887` says AUT-218 re-enters the build queue every pass although its
+offline work is done and the desk card that would unblock it — `desk-enterprise-1854-1796011948420` —
+is unanswered. The reporter is right about the symptom: the pass had no repo change to make and no
+blocked report to file, so `producedDecision` stayed false and the linear event stayed pending. But
+the card was already filed in the previous pass and the missing facts are exactly its two halves: a
+read-only Error Reporting + Logging grant on staging and production (or three
+`scripts/export-error-window.mjs` windows exported by a human who holds it), and human merges of the
+three loop PRs the done-when names. Neither is a repo artefact, so no edit in this workstream
+unblocks it. Verdict `waiting`: the queue entry is correct until the card is answered; a report like
+this one is the hold being recorded, not a second defect.
 
 ## 4. What a verdict is not
 
