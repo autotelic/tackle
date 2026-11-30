@@ -666,6 +666,7 @@ export function runIssueLoop(deps: IssueLoopDeps): Effect.Effect<IssueLoopResult
           worktreeDir,
           branch,
           `treadle: pass ${passNumber} checkpoint for #${issue.number} (${outcome.terminal})`,
+          config.integrationBranch,
         ),
       )
       if (sha === null) {
@@ -963,6 +964,7 @@ async function checkpoint(
   worktreeDir: string,
   branch: string,
   message: string,
+  integrationBranch?: string,
 ): Promise<string | null> {
   // Guardrail (#16): the Loop only ever pushes loop/* branches.
   if (!branch.startsWith('loop/')) throw new Error(`refusing to push non-loop branch: ${branch}`)
@@ -994,7 +996,7 @@ async function checkpoint(
   let conflicted = false
   await git(worktreeDir, 'push', '-u', 'origin', branch).catch(async () => {
     await git(worktreeDir, 'fetch', 'origin', branch)
-    const integration = config.integrationBranch
+    const integration = integrationBranch
     const tipBased =
       integration !== undefined &&
       await git(worktreeDir, 'merge-base', '--is-ancestor', `origin/${integration}`, 'HEAD')
