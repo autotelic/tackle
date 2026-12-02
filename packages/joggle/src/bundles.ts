@@ -86,10 +86,14 @@ const declares = (file: SourceFile): ReadonlyArray<string> =>
 /** The object literal that looks like the index's dot-notation export. */
 const dotExport = (file: SourceFile | undefined): ReadonlyArray<string> => {
   if (file === undefined) return []
-  for (const keys of file.facts.objects.map((site) => site.keys)) {
-    if (keys.includes("Provider")) return keys
-  }
-  return []
+  const literals = file.facts.objects.map((site) => site.keys)
+  const provider = literals.find((keys) => keys.includes("Provider"))
+  if (provider !== undefined) return provider
+  // A namespace that has lost its Provider still attempts dot notation, and
+  // the composition rule has to see it to report the single member it has
+  // left. Without this the export reads as "named symbols", which is a
+  // different (and less useful) diagnosis.
+  return literals.find((keys) => keys.length > 0 && keys.every((key) => isBlockName(key))) ?? []
 }
 
 /**

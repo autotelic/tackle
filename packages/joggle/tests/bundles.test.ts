@@ -33,6 +33,14 @@ it.effect("a bundle that follows the pattern produces nothing", () =>
   }),
 )
 
+it.effect("a composition export with one member is reported", () =>
+  Effect.gen(function* () {
+    const byRule = yield* runAll("tests/fixtures/bundle/single-member")
+    expect(byRule.get("joggle/bundle-dot-notation")?.length).toBe(1)
+    expect(byRule.get("joggle/bundle-dot-notation")?.[0]).toContain("only Actions")
+  }),
+)
+
 it.effect("each deviation is reported by its own rule", () =>
   Effect.gen(function* () {
     const byRule = yield* runAll("tests/fixtures/bundle/bad")

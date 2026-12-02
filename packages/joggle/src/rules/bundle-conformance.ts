@@ -235,6 +235,15 @@ export const dotNotationExport = ruleFor({
         `index exports named symbols instead of one object; the pattern wants \`export const ${bundle.name} = { Provider, ... }\``,
       ]
     }
+    // A namespace that holds one member is the pattern's residue, not its
+    // shape: `DocumentationPage = { Actions }` outlived the provider it was
+    // invented beside (compress pass 157). The page-level judged rule counts
+    // the page's parts, so nothing read the namespace's part count.
+    if (bundle.dotExportKeys.length === 1) {
+      return [
+        `index exports only ${bundle.dotExportKeys[0]}; a composition export needs the Provider and at least one block`,
+      ]
+    }
     const missing = unexportedBlocks(bundle)
     const orphans = orphanBlocks(bundle)
     const problems: Array<string> = []
