@@ -97,13 +97,8 @@ export const sweepDirty = async (input: {
 }): Promise<SweepResult> => {
   const record = await readWorkstream({ id: input.id, home: input.home })
   if (record === undefined) return { ok: true }
-  const phaseRefusal = sweepRefusal({
-    phase: record.phase,
-    strict: record.strictDirty === true,
-    allowDirty: process.env["FACTORY_ALLOW_DIRTY"] === "1",
-    unexplained: [],
-  })
-  if (phaseRefusal !== undefined) return { ok: true }
+  // A retired workstream has nothing to sweep and nothing to explain.
+  if (record.phase === "done" || record.phase === "reconcile") return { ok: true }
   const running = await runningPass({ id: input.id, home: input.home })
   if (running !== undefined) return { ok: true }
   const lock = join(workstreamDir(input.home), input.id + ".pass.lock")
@@ -116,6 +111,20 @@ export const sweepDirty = async (input: {
     // A clean tree is the refusal resolved: leaving the note behind would keep telling a reader
     // that a guard fired long after it stopped having anything to guard.
     await rm(sweepFile(input), { force: true })
+    return { ok: true }
+  }
+  // Dirt exists, so a sweep *would* run. If the phase refuses it, record why: a blocked
+  // workstream with litter must not be indistinguishable from one that was never swept. The note
+  // is written only when there is something to explain, which is what keeps it honest.
+  const phaseRefusal = sweepRefusal({
+    phase: record.phase,
+    strict: record.strictDirty === true,
+    allowDirty: process.env["FACTORY_ALLOW_DIRTY"] === "1",
+    unexplained: [],
+  })
+  if (phaseRefusal !== undefined) {
+    await writeFile(sweepFile(input), JSON.stringify({ at: input.at, reason: phaseRefusal }) + "\n")
+    console.log("factory daemon: " + input.id + " not swept — " + phaseRefusal)
     return { ok: true }
   }
   const usedBefore = await passesUsed({ id: input.id, home: input.home })

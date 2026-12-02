@@ -69,6 +69,25 @@ const fixture = (named: ReadonlyArray<string>) => {
   return { root, home, repo, file }
 }
 
+test("a blocked workstream with litter records why nothing was swept", async () => {
+  // enterprise-1854's probe: the guard held, but `sweep` stayed null, so from outside the
+  // daemon a blocked tree with litter looked like a tree nobody had looked at.
+  const f = fixture([])
+  try {
+    const record = JSON.parse(readFileSync(join(f.home, "workstreams", "ws.json"), "utf8"))
+    writeFileSync(
+      join(f.home, "workstreams", "ws.json"),
+      JSON.stringify({ ...record, phase: "blocked" }),
+    )
+    const result = await sweepDirty({ id: "ws", at: "2026-12-02T01:00:00.000Z", home: f.home })
+    expect(result.ok).toBe(true)
+    const note = JSON.parse(readFileSync(sweepFile({ id: "ws", home: f.home }), "utf8"))
+    expect(note.reason).toContain("blocked")
+  } finally {
+    rmSync(f.root, { recursive: true, force: true })
+  }
+})
+
 test("a file the newest receipt names is not refused", async () => {
   // The case that failed in production: the receipt named the path, the sweeper read one past it.
   const f = fixture(["packages/domain/src/permissions/policy.ts"])
