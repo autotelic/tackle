@@ -200,6 +200,70 @@ test("--split is the explicit way back to one event per bullet", () => {
   }
 })
 
+test("ignore records why a kind is suppressed, and --off clears it", () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-ignore-"))
+  try {
+    const home = join(root, "home")
+    mkdirSync(join(home, "workstreams"), { recursive: true })
+    const file = join(home, "workstreams", record.id + ".json")
+    writeFileSync(file, JSON.stringify(record, null, 2) + "\n")
+    const run = (args: ReadonlyArray<string>) =>
+      execFileSync(process.execPath, ["--conditions=development", cli, ...args], {
+        encoding: "utf8",
+        env: { ...process.env, FACTORY_HOME: home },
+      })
+    expect(
+      run([
+        "ignore",
+        "--id",
+        record.id,
+        "--reason",
+        "a third of the queue was ours",
+        "--by",
+        "permissions-1862",
+      ]),
+    ).toContain("suppresses linear:issue:*")
+    const set = JSON.parse(readFileSync(file, "utf8"))
+    expect(set.ignore).toMatchObject({
+      kind: "linear:issue:*",
+      reason: "a third of the queue was ours",
+      by: "permissions-1862",
+    })
+    expect(typeof set.ignore.at).toBe("string")
+    expect(run(["ignore", "--id", record.id, "--off"])).toContain("ignore cleared")
+    expect(JSON.parse(readFileSync(file, "utf8")).ignore).toBeUndefined()
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("a brief naming two tickets is refused before it becomes two passes", () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-brief-"))
+  try {
+    const home = join(root, "home")
+    mkdirSync(join(home, "workstreams"), { recursive: true })
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--conditions=development",
+        cli,
+        "queue",
+        "--id",
+        record.id,
+        "--text",
+        "Close AUT-524 and decide AUT-531 in the same sweep: both ceilings.",
+      ],
+      { encoding: "utf8", env: { ...process.env, FACTORY_HOME: home } },
+    )
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain(
+      "A brief names one ticket. This one names AUT-524, AUT-531; split it before queueing.",
+    )
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test("retiring a Linear event advances that cursor, so the poll cannot re-emit it", async () => {
   const root = mkdtempSync(join(tmpdir(), "factory-retire-event-"))
   try {

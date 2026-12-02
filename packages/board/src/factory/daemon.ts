@@ -196,9 +196,20 @@ export const runDaemon = async (input: {
             console.error("factory daemon: " + record.id + " sweep " + (swept.reason ?? "failed"))
         })
         .then(() => queueOpenSet({ id: record.id, at, home: input.home }))
-        .then((appended) => {
-          if (appended.length > 0)
-            console.log("factory daemon: " + record.id + " open-set queued " + appended.length)
+        .then((result) => {
+          if (result.queued.length > 0)
+            console.log("factory daemon: " + record.id + " open-set queued " + result.queued.length)
+          // Printed, never stored: the count is read once, by whoever is watching the log.
+          if (result.suppressed > 0)
+            console.log(
+              "factory daemon: " +
+                record.id +
+                " suppressed " +
+                result.suppressed +
+                " linear events (kind=" +
+                (result.kind ?? "") +
+                ")",
+            )
         })
         .catch((cause: unknown) => {
           console.error("factory daemon: " + record.id + " open-set " + String(cause))

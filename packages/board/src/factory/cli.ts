@@ -119,6 +119,7 @@ const usage = [
   "  factory attention --id <id> [--session <session>] [--once] [--heartbeat] [--interval <ms>] [--max-interval <ms>]",
   "  factory conventions --id <id> [--path AGENTS.md]",
   "  factory retire --id <id> [--close-pr]",
+  "  factory ignore --id <id> [--kind linear:issue:*] [--reason <text>] [--by <who>] [--off]",
   "  factory daemon start --worker <command> [--interval <ms>]",
   "  factory daemon run --worker <command> [--interval <ms>]",
   "  factory daemon stop",
@@ -748,6 +749,18 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     // to one event per bullet, for the case where the list really is several jobs.
     const whole = parsed.values.split !== true
     if (text.trim() === "") return fail("queue needs a brief in --text or --file")
+    // Two tickets in one brief is two passes' worth of work in one pass's budget: the pass re-derives
+    // both, commits neither, and the wall clock is spent. Refuse it where the brief enters, and name
+    // the ids so the author can split without reading the event log.
+    if (whole) {
+      const named = [...new Set(text.match(/\b[A-Z][A-Z0-9]*-[0-9]+\b/gu) ?? [])]
+      if (named.length > 1)
+        return fail(
+          "A brief names one ticket. This one names " +
+            named.join(", ") +
+            "; split it before queueing.",
+        )
+    }
     const items = whole ? [text] : parseBullets(text)
     if (items.length === 0) return fail("queue needs a bullet list when --split is given")
     const at = parsed.values.at ?? new Date().toISOString()
@@ -1197,6 +1210,40 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
         " retired" +
         (record.pr === undefined ? "" : " (PR #" + record.pr + ")"),
     )
+    return
+  }
+
+  if (command === "ignore") {
+    const parsed = parseArgs({
+      args: argv.slice(1),
+      options: {
+        id: { type: "string" },
+        kind: { type: "string", default: "linear:issue:*" },
+        reason: { type: "string" },
+        by: { type: "string" },
+        off: { type: "boolean", default: false },
+      },
+      allowPositionals: false,
+    })
+    if (parsed.values.id === undefined) return fail("ignore needs --id")
+    const record = await readWorkstream({ id: parsed.values.id })
+    if (record === undefined) return fail("WorkstreamNotFound")
+    if (parsed.values.off) {
+      const { ignore: _cleared, ...rest } = record
+      await writeWorkstream({ record: rest })
+      console.log("factory: " + record.id + " ignore cleared")
+      return
+    }
+    if (parsed.values.reason === undefined)
+      return fail("ignore needs --reason, so the next reader knows why")
+    const ignore = {
+      kind: parsed.values.kind,
+      reason: parsed.values.reason,
+      by: parsed.values.by ?? process.env["EXECUTOR_WORKSTREAM"] ?? "unknown",
+      at: new Date().toISOString(),
+    }
+    await writeWorkstream({ record: { ...record, ignore } })
+    console.log("factory: " + record.id + " suppresses " + ignore.kind + " (" + ignore.reason + ")")
     return
   }
 

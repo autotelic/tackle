@@ -181,6 +181,20 @@ export const Workstream = Schema.Struct({
     Schema.Array(Schema.Struct({ kind: Schema.Literal("reports"), dir: Schema.String })),
   ),
   protectedPaths: Schema.optional(Schema.Array(Schema.String)),
+  /**
+   * Kinds whose events are not queued for this workstream, with the reason and who set it.
+   *
+   * A workstream whose queue was a third its own Linear writes needs this. It is a pattern, not a
+   * mute: the suppression is counted and reported at every poll, and the record carries why.
+   */
+  ignore: Schema.optional(
+    Schema.Struct({
+      kind: Schema.String,
+      reason: Schema.String,
+      by: Schema.String,
+      at: Schema.String,
+    }),
+  ),
   checkpoint: Schema.Struct({
     sha: Schema.String,
     ref: Schema.String,

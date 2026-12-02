@@ -548,34 +548,58 @@ const issueEvent = (issue: typeof LinearIssue.Type): WatchEvent => ({
  * independently so "there is work but no event" cannot wait for a pass to notice it.
  *
  * @param input - the workstream, timestamp, and optional Linear reader.
- * @returns the ids appended by this read.
+ * @returns what this read queued, and how much the ignore pattern suppressed.
  */
+/**
+ * What a poll queued, and how much it suppressed under the workstream's ignore pattern.
+ *
+ * The count is returned rather than stored: a poll-time write to make a counter look tidy is the
+ * wrong trade, and the number has one reader at one moment.
+ */
+export interface OpenSetQueued {
+  readonly queued: ReadonlyArray<string>
+  readonly suppressed: number
+  readonly kind: string | null
+}
+
 export const queueOpenSet = async (input: {
   readonly id: string
   readonly at: string
   readonly home?: string | undefined
   readonly runLinear?: ((args: ReadonlyArray<string>) => Result.Result<string, string>) | undefined
-}): Promise<ReadonlyArray<string>> => {
+}): Promise<OpenSetQueued> => {
   const record = await readWorkstream({ id: input.id, home: input.home })
-  if (record === undefined || record.linearProjectId === undefined) return []
+  if (record === undefined || record.linearProjectId === undefined)
+    return { queued: [], suppressed: 0, kind: null }
   // Check the local queue before touching Linear. A pending task already owns the next pass;
   // a network read that cannot change that decision is pure wall time.
   const pending = (await readEvents({ id: input.id, home: input.home })).some(
     (event) => event.status === "pending" && event.kind === "task",
   )
-  if (pending) return []
+  if (pending) return { queued: [], suppressed: 0, kind: null }
   const open = openProjectIssues({ record, runLinear: input.runLinear })
-  if (open === undefined) return []
-  const candidates = open
-    .filter((item) => !linearIssueHeld(item))
+  if (open === undefined) return { queued: [], suppressed: 0, kind: null }
+  // The cursor is dropped on purpose: every open issue is work until Done, which is not the same
+  // as "this issue was updated since the last poll". Retiring an event therefore needs the cursor
+  // moved by hand (`factory event retire` does it) and, when a workstream's own Linear writes are
+  // what refills the queue, the ignore pattern below. Without that pattern nothing filters an
+  // already-dismissed open issue, because `linearEvents` — the function that applies the cursor —
+  // is not the path this poll takes.
+  const pattern = record.ignore?.kind
+  const eligible = open.filter((item) => !linearIssueHeld(item))
+  const candidates = eligible
     .sort(
       (left, right) =>
         linearPriorityRank(left) - linearPriorityRank(right) ||
         Date.parse(left.updatedAt) - Date.parse(right.updatedAt),
     )
     .map((issue) => ({ ...issueEvent(issue), status: "pending" as const }))
+  const matched =
+    pattern === undefined
+      ? candidates
+      : candidates.filter((event) => !ignoredKind(pattern, event.id))
   const appended: Array<string> = [
-    ...(await appendEvents({ id: input.id, events: candidates, home: input.home })),
+    ...(await appendEvents({ id: input.id, events: matched, home: input.home })),
   ]
   // A Linear event id is stable for the issue's whole life. If a previous pass consumed it but
   // the issue is still open, appending is a no-op and the open set would stay invisible. Re-arm
@@ -585,13 +609,17 @@ export const queueOpenSet = async (input: {
   appended.push(
     ...(await reopenEvents({
       id: input.id,
-      ids: candidates.map((event) => event.id),
-      events: candidates,
+      ids: matched.map((event) => event.id),
+      events: matched,
       at: input.at,
       home: input.home,
     })),
   )
-  return appended
+  return {
+    queued: appended,
+    suppressed: candidates.length - matched.length,
+    kind: pattern ?? null,
+  }
 }
 
 /**
@@ -611,6 +639,17 @@ export const resumesHold = (input: {
   input.choice !== undefined &&
   input.choice !== "defer"
 
+/**
+ * Whether an event id falls under an ignore pattern (`linear:issue:*`), or matches it exactly.
+ *
+ * One trailing `*` is the whole language: a pattern that cannot be reasoned about by eye is a
+ * mute with extra steps, and the failure mode of a mute is a lost ticket nobody can see.
+ */
+export const ignoredKind = (pattern: string, id: string): boolean => {
+  const trimmed = pattern.trim()
+  return trimmed.endsWith("*") ? id.startsWith(trimmed.slice(0, -1)) : id === trimmed
+}
+
 export const linearEvents = (input: {
   readonly record: Workstream
   readonly allOpen?: boolean | undefined
@@ -619,10 +658,13 @@ export const linearEvents = (input: {
   const open = openProjectIssues(input)
   if (open === undefined) return []
   const since = Date.parse(input.record.cursors.linear || "1970-01-01T00:00:00.000Z")
+  const pattern = input.record.ignore?.kind
   return open
     .filter(
       (issue) =>
-        (input.allOpen === true || Date.parse(issue.updatedAt) > since) && !linearIssueHeld(issue),
+        (input.allOpen === true || Date.parse(issue.updatedAt) > since) &&
+        !linearIssueHeld(issue) &&
+        (pattern === undefined || !ignoredKind(pattern, "linear:issue:" + issue.id)),
     )
     .sort(
       (left, right) =>

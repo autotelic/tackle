@@ -701,10 +701,48 @@ test("a consumed open issue is re-armed by the open-set driver", async () => {
           ]),
         ),
     })
-    expect(appended).toEqual([eventId])
+    expect(appended.queued).toEqual([eventId])
+    expect(appended.suppressed).toBe(0)
     const [rearmed] = await readEvents({ id: record.id, home: root })
     expect(rearmed?.status).toBe("pending")
     expect(rearmed?.payload).toMatchObject({ description: "write the context file" })
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("an ignored kind is suppressed, counted, and named", async () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-linear-ignore-"))
+  try {
+    const record = {
+      ...linearProjectRecord(),
+      phase: "build" as const,
+      ignore: {
+        kind: "linear:issue:*",
+        reason: "the queue was a third our own writes",
+        by: "permissions-1862",
+        at: "2026-11-21T08:30:00.000Z",
+      },
+    }
+    await writeWorkstream({ record, home: root })
+    const outcome = await queueOpenSet({
+      id: record.id,
+      home: root,
+      at: "2026-11-21T09:00:00.000Z",
+      runLinear: () =>
+        Result.succeed(
+          JSON.stringify([
+            openIssue("i1", "AUT-1", "2026-11-21T08:00:00.000Z"),
+            openIssue("i2", "AUT-2", "2026-11-21T06:00:00.000Z"),
+          ]),
+        ),
+    })
+    expect(outcome.queued).toEqual([])
+    expect(outcome.suppressed).toBe(2)
+    expect(outcome.kind).toBe("linear:issue:*")
+    // Suppressed is not deleted: the events were never written, so clearing the pattern
+    // queues them on the next poll rather than losing them.
+    expect(await readEvents({ id: record.id, home: root })).toEqual([])
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
