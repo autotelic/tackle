@@ -3,8 +3,24 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, test } from "vitest"
-import { selectShipPaths, subjectFor } from "../src/factory/commit.ts"
+import { selectShipPaths, subjectFor, testFilesOf } from "../src/factory/commit.ts"
 import { appendEvent } from "../src/factory/events.ts"
+
+test("the receipt names the test files a pass shipped, without claiming they ran", () => {
+  expect(
+    testFilesOf([
+      "services/rest/test/specXAuth.test.js",
+      "packages/domain/src/documentation/scan.ts",
+      "packages/domain/test/documentation/scan.test.ts",
+      "ui/__tests__/frame.tsx",
+      "docs/scan.md",
+    ]),
+  ).toEqual([
+    "services/rest/test/specXAuth.test.js",
+    "packages/domain/test/documentation/scan.test.ts",
+    "ui/__tests__/frame.tsx",
+  ])
+})
 
 test("a chat task is attributed to the workstream, never to its prompt", async () => {
   const home = mkdtempSync(join(tmpdir(), "factory-subject-task-"))

@@ -10,6 +10,20 @@ export const changedPaths = (status: string): ReadonlyArray<string> =>
     .filter((line) => line.length > 3)
     .map((line) => line.slice(3).trim())
 
+/**
+ * The test files a pass shipped, by path.
+ *
+ * A pass that ships a test it never ran and a pass that ships a green test both end 'done', and
+ * the receipt could not tell them apart. This is not a claim that anything ran: it is the list of
+ * files whose claim the chief still has to check.
+ */
+export const testFilesOf = (paths: ReadonlyArray<string>): ReadonlyArray<string> =>
+  paths.filter(
+    (path) =>
+      /(?:^|\/)(?:test|tests|__tests__)\//u.test(path) ||
+      /\.(?:test|spec)\.[cm]?[jt]sx?$/u.test(path),
+  )
+
 /** Linear escapes underscores in prose; git paths do not. Match the same string. */
 export const normalizeContractText = (text: string): string =>
   text.replaceAll("\\\\_", "_").replaceAll("\\_", "_")

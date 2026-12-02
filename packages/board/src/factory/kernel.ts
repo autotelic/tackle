@@ -15,7 +15,7 @@ import { seedContinuity } from "./continuity.ts"
 import { listDesk, raiseDesk, readAnswer, readDesk } from "./desk.ts"
 import { newestDesk } from "./truth.ts"
 import { appendEvent, consumeEvents, readEvents, type Event } from "./events.ts"
-import { selectShipPaths, stageShipPaths, subjectFor } from "./commit.ts"
+import { selectShipPaths, stageShipPaths, subjectFor, testFilesOf } from "./commit.ts"
 import { baseWorkerEnv, prepareWorkstreamCredentials, resolveCredentialEnv } from "./executor.ts"
 import { snapshotJournal } from "./journal.ts"
 import { observeUsage, recordObservation } from "./ledger.ts"
@@ -295,6 +295,8 @@ export interface Receipt {
   readonly durationMs?: number | undefined
   /** The pass produced no commit, diff, desk item or report; the event stays pending. */
   readonly noWork?: boolean | undefined
+  /** Test files this pass shipped, by path. Not a claim that they ran: the claim to check. */
+  readonly testsShipped?: ReadonlyArray<string> | undefined
   readonly pid?: number | undefined
   readonly quality?: {
     readonly before: Quality
@@ -1790,6 +1792,7 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     pushedAt: pushed ? commitAt : undefined,
     quality: { before, after, regressed },
     journal,
+    testsShipped: testFilesOf(changed),
     ...(compress === undefined ? {} : { compress }),
   }
   await writeReceipt({ id: record.id, receipt: done, home: input.home })
