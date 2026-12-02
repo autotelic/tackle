@@ -1,4 +1,5 @@
 import { pageNeedsComposition } from "../rules/page-needs-composition.ts"
+import { compositionIndexWithoutProvider } from "../rules/composition-index-without-provider.ts"
 import { bundleRules } from "../rules/bundle-conformance.ts"
 import type { JoggleConfig } from "../config.ts"
 import type { PlannedRule, Rule } from "../rule.ts"
@@ -23,7 +24,11 @@ import type { PlannedRule, Rule } from "../rule.ts"
  * evidence -- local state and inline markup -- rather than on a file being under
  * `routes/`.
  */
-export const rules: ReadonlyArray<Rule | PlannedRule> = [...bundleRules, pageNeedsComposition]
+export const rules: ReadonlyArray<Rule | PlannedRule> = [
+  ...bundleRules,
+  compositionIndexWithoutProvider,
+  pageNeedsComposition,
+]
 
 export const config: JoggleConfig = {
   rules: {
@@ -31,6 +36,7 @@ export const config: JoggleConfig = {
     "joggle/bundle-tripartite-value": "warn",
     "joggle/bundle-one-file-per-block": "warn",
     "joggle/bundle-context-hook": "warn",
+    "joggle/composition-index-without-provider": "warn",
     "joggle/page-needs-composition": "warn",
   },
 }

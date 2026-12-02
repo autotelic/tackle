@@ -13,6 +13,7 @@ import { nameAsAddress } from "./name-as-address.ts"
 import { moduleDirection } from "./module-direction.ts"
 import { objectShape } from "./object-shape.ts"
 import { composeTypes } from "./compose-types.ts"
+import { compositionIndexWithoutProvider } from "./composition-index-without-provider.ts"
 import { nameThePrimitive } from "./name-the-primitive.ts"
 import { ruleJudgment } from "./rule-judgment.ts"
 import { shallowModule } from "./shallow-module.ts"
@@ -61,6 +62,7 @@ import type { PlannedRule, Rule } from "../rule.ts"
 export const allRules: ReadonlyArray<Rule | PlannedRule> = [
   ...importArchitectureRules,
   composeTypes,
+  compositionIndexWithoutProvider,
   callPattern,
   moduleDirection,
   nameAsAddress,
