@@ -304,6 +304,10 @@ export interface Receipt {
   readonly durationMs?: number | undefined
   /** The pass produced no commit, diff, desk item or report; the event stays pending. */
   readonly noWork?: boolean | undefined
+  /** Why the pre-commit hook did not run, when it did not. `skipped-merge` is the only reason. */
+  readonly hook?: "skipped-merge" | undefined
+  /** Paths this pass shipped that no event's contract text names. Visible, not refused. */
+  readonly unnamedPaths?: ReadonlyArray<string> | undefined
   /** Test files this pass shipped, by path. Not a claim that they ran: the claim to check. */
   readonly testsShipped?: ReadonlyArray<string> | undefined
   /** Every path this pass shipped. The explanation the next pass's dirty-tree guard reads. */
@@ -1401,6 +1405,26 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
       ok: false,
       reason: dirtyRefusal({ unexplained, prior }),
     }
+  // A merge commit is the one commit whose staged set is the parent's backlog: the hook's
+  // changed-set is the worktree against HEAD, so `lint-errors:changed` says nothing changed while
+  // lint-staged flags the parent's files, and the merge can never conclude. Skip the hook for a
+  // merge, and record that it was skipped rather than leaving a reader to guess.
+  // The wide half of the ownership rule, observed rather than enforced: every path the ship takes
+  // that no event's contract names, so a pass that wanders into another surface leaves a list
+  // rather than a surprise in `git log`. Refusing on it needs a per-workstream switch first — the
+  // fleet's chat-task passes legitimately create files their briefs do not enumerate.
+  let unnamedPaths: ReadonlyArray<string> = []
+  const merging = (() => {
+    const head = spawnSync("git", ["-C", record.path, "rev-parse", "--git-path", "MERGE_HEAD"], {
+      encoding: "utf8",
+    })
+    const path = (head.stdout ?? "").trim()
+    return (
+      head.status === 0 &&
+      path !== "" &&
+      existsSync(path.startsWith("/") ? path : join(record.path, path))
+    )
+  })()
   const startHeadResult = spawnSync("git", ["-C", record.path, "rev-parse", "HEAD"], {
     encoding: "utf8",
   })
@@ -1660,6 +1684,17 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
         preexisting: dirtyAtStart,
         home: input.home,
       })
+      unnamedPaths = selection.unnamed
+      if (selection.unnamed.length > 0)
+        console.log(
+          "factory: " +
+            record.id +
+            " shipped " +
+            selection.unnamed.length +
+            " path(s) no contract names: " +
+            selection.unnamed.slice(0, 6).join(", ") +
+            (selection.unnamed.length > 6 ? "…" : ""),
+        )
       for (const path of selection.scratch)
         console.log("factory: " + record.id + " left untracked and unnamed: " + path)
       if (selection.paths.length > 0) {
@@ -1695,10 +1730,15 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
           await writeReceipt({ id: input.id, receipt: failed, home: input.home })
           return { ok: false, reason: "ConflictMarkers: " + conflicts.join(", "), receipt: failed }
         }
-        const commitArgs =
-          record.phase === "build"
-            ? ["-C", record.path, "commit", "--no-verify", "-m", subject]
-            : ["-C", record.path, "commit", "-m", subject]
+        const skipHook = record.phase === "build" || merging
+        const commitArgs = [
+          "-C",
+          record.path,
+          "commit",
+          ...(skipHook ? ["--no-verify"] : []),
+          "-m",
+          subject,
+        ]
         const committed =
           added.status === 0 ? spawnSync("git", commitArgs, { encoding: "utf8" }) : added
         if (committed.status !== 0) {
@@ -1991,11 +2031,13 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     checkpoint: captured.value.sha,
     commit: currentHead,
     commitAt,
+    ...(merging ? { hook: "skipped-merge" as const } : {}),
     pushed,
     pushedAt: pushed ? commitAt : undefined,
     quality: { before, after, regressed },
     journal,
     filesTouched: changed,
+    ...(unnamedPaths.length === 0 ? {} : { unnamedPaths }),
     testsShipped: testFilesOf(changed),
     ...(dirtyAtStart.length === 0 ? {} : { dirtyAtStart }),
     ...(compress === undefined ? {} : { compress }),

@@ -311,7 +311,12 @@ export const selectShipPaths = async (input: {
    */
   readonly preexisting?: ReadonlyArray<string> | undefined
   readonly home?: string | undefined
-}): Promise<{ readonly paths: ReadonlyArray<string>; readonly scratch: ReadonlyArray<string> }> => {
+}): Promise<{
+  readonly paths: ReadonlyArray<string>
+  readonly scratch: ReadonlyArray<string>
+  /** Shipped paths no event's contract text names: visible on the receipt, never refused. */
+  readonly unnamed: ReadonlyArray<string>
+}> => {
   const entries = input.status
     .split("\n")
     .map((line) => line.trimEnd())
@@ -361,5 +366,6 @@ export const selectShipPaths = async (input: {
       else scratch.push(path)
     }
   }
-  return { paths, scratch }
+  const unnamed = paths.filter((path) => !named.has(path))
+  return { paths, scratch, unnamed }
 }
