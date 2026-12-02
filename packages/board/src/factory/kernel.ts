@@ -309,6 +309,12 @@ export interface Receipt {
    * hook's changed-set is the worktree against HEAD, so `lint-errors:changed` reports nothing while
    * lint-staged flags the parent's whole backlog, and the merge can never conclude. A reader who
    * sees this field should read it as a worktree-semantics exception, not a bypass.
+   *
+   * It stays until the parent's lint debt is retired, and that was measured rather than assumed:
+   * scoping the lint run to the first parent, to MERGE_HEAD, to the merge base or to the index all
+   * still include the parent's files, because our own merge-resolution commits carry parent content
+   * as our diff. No diff-based range separates 'our lint debt' from 'the parent's content we
+   * brought in' — only path ownership would, and that rule is declined for good reasons.
    */
   readonly hook?: "skipped-merge" | undefined
   /** Paths this pass shipped that no event's contract text names. Visible, not refused. */
