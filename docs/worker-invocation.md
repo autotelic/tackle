@@ -161,6 +161,11 @@ exec /Users/togmund/autotelic/tackle/scripts/factory-pi-worker.sh
 
 A boot that fails exits non-zero: the pass is charged and recorded as failed, which is the
 honest outcome — a pass that could not build its own tree should not be reported as done.
+A wrapper may deliberately continue after a failed boot (log the tail, run the pass anyway),
+but then the pass's suite is broken by construction: anything it closes is closed on a suite
+that could not start. That is the same failure as closing a ticket on an unbuildable tree,
+moved one layer earlier, so a tolerant boot should be an explicit choice per repo and never the
+shape the next repo copies by accident.
 
 Build what the loader needs, not only what `tsc` needs. One workstream measured five builds
 before its REST suite would start: two failed at `tsc` (a missing workspace package), one was
