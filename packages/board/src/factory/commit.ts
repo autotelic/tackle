@@ -167,6 +167,44 @@ const labelOf = (event: Event): string | undefined => {
  * human's uncommitted work, and shipping it under this pass's subject has already put a planted
  * comment into a ticket's history once.
  */
+/**
+ * The refusal a dirty tree earns, naming the pass that left it.
+ *
+ * 'uncommitted paths no pass explains: 3' sends a human hunting. 'left by pass 4 (status:
+ * running, started 13:47)' tells them whether to wait for the reaper or commit the paths — the
+ * difference between a crashed pass's mess and a human's mid-edit is invisible in the paths alone.
+ */
+export const dirtyRefusal = (input: {
+  readonly unexplained: ReadonlyArray<string>
+  readonly prior:
+    | { readonly pass: number; readonly status: string; readonly at: string }
+    | undefined
+}): string => {
+  const count = input.unexplained.length
+  const paths = input.unexplained.join(", ")
+  const origin =
+    input.prior === undefined
+      ? "no earlier pass explains them"
+      : "left by pass " +
+        input.prior.pass +
+        " (status: " +
+        input.prior.status +
+        ", started " +
+        input.prior.at +
+        ")"
+  return (
+    "DirtyWorktree: " +
+    count +
+    " uncommitted " +
+    (count === 1 ? "path" : "paths") +
+    " no completed pass explains — " +
+    origin +
+    ": " +
+    paths +
+    " (commit them, or set FACTORY_ALLOW_DIRTY=1 to ship them with this pass)"
+  )
+}
+
 export const unexplainedPaths = (
   dirty: ReadonlyArray<string>,
   explained: ReadonlyArray<string>,

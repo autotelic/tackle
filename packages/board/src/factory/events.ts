@@ -87,6 +87,92 @@ export const eventFile = (input: {
 }): string => join(workstreamDir(input.home), input.id + ".events.jsonl")
 
 /**
+ * How long a manual runner may hold an event before the daemon may take it.
+ *
+ * The daemon scans every minute, so a claim has to outlive the gap between a human queueing
+ * work and starting it, and be short enough that a crash costs one expiry rather than a queue.
+ */
+export const CLAIM_TTL_MS = 10 * 60 * 1000
+
+export interface Claim {
+  readonly eventId: string
+  readonly by: string
+  readonly at: string
+  readonly until: string
+}
+
+const claimsFile = (input: { readonly id: string; readonly home?: string | undefined }): string =>
+  join(workstreamDir(input.home), input.id + ".claims.json")
+
+/** Claims in the sidecar file; a malformed file claims nothing rather than blocking work. */
+export const readClaims = async (input: {
+  readonly id: string
+  readonly home?: string | undefined
+}): Promise<ReadonlyArray<Claim>> => {
+  const text = await readFile(claimsFile(input), "utf8").catch(() => undefined)
+  if (text === undefined) return []
+  // oxlint-disable-next-line plumb-effect/no-try-catch -- a corrupt claim file claims nothing
+  try {
+    const decoded: unknown = JSON.parse(text)
+    if (!Array.isArray(decoded)) return []
+    return decoded.filter(
+      (entry): entry is Claim =>
+        typeof entry === "object" &&
+        entry !== null &&
+        typeof entry.eventId === "string" &&
+        typeof entry.by === "string" &&
+        typeof entry.at === "string" &&
+        typeof entry.until === "string",
+    )
+  } catch {
+    return []
+  }
+}
+
+/** Whether a live claim holds this event, so the daemon must skip it rather than race it. */
+export const claimedLive = (
+  claims: ReadonlyArray<Claim>,
+  eventId: string,
+  now: number,
+): Claim | undefined =>
+  claims.find((claim) => claim.eventId === eventId && Date.parse(claim.until) > now)
+
+/**
+ * Claim a pending event for a manual runner.
+ *
+ * The daemon takes pending work every minute; a human who queues an event and then starts it by
+ * hand loses the race silently, and 'NoPendingEvents' reads like their mistake. A claim makes the
+ * window explicit: the daemon skips it, and a second runner is refused by name.
+ */
+export const claimEvent = async (input: {
+  readonly id: string
+  readonly eventId: string
+  readonly by: string
+  readonly at: string
+  readonly ttlMs?: number | undefined
+  readonly home?: string | undefined
+}): Promise<"claimed" | "live-claim" | "not-pending"> => {
+  const events = await readEvents(input)
+  const event = events.find((candidate) => candidate.id === input.eventId)
+  if (event === undefined || event.status !== "pending") return "not-pending"
+  const now = Date.parse(input.at)
+  const claims = (await readClaims(input)).filter((claim) => Date.parse(claim.until) > now)
+  const held = claimedLive(claims, input.eventId, now)
+  if (held !== undefined && held.by !== input.by) return "live-claim"
+  const until = new Date(now + (input.ttlMs ?? CLAIM_TTL_MS)).toISOString()
+  const next = [
+    ...claims.filter((claim) => claim.eventId !== input.eventId),
+    { eventId: input.eventId, by: input.by, at: input.at, until },
+  ]
+  const path = claimsFile(input)
+  await mkdir(workstreamDir(input.home), { recursive: true })
+  const temporary = path + ".tmp-" + process.pid
+  await writeFile(temporary, JSON.stringify(next) + "\n")
+  await rename(temporary, path)
+  return "claimed"
+}
+
+/**
  * Append one event; the log is the clock, so it is never rewritten on append.
  *
  * Several sources observe the same work — a Linear poll, a chat list, a signal report — so the
@@ -99,18 +185,8 @@ export const appendEvent = async (input: {
   readonly event: Event
   readonly home?: string | undefined
 }): Promise<boolean> => {
-  const key = input.event.provenance?.key
-  const existing = await readEvents(input)
-  if (
-    existing.some(
-      (event) =>
-        event.id === input.event.id || (key !== undefined && event.provenance?.key === key),
-    )
-  )
-    return false
-  await mkdir(workstreamDir(input.home), { recursive: true })
-  await appendFile(eventFile(input), JSON.stringify(input.event) + "\n")
-  return true
+  const appended = await appendEvents({ id: input.id, events: [input.event], home: input.home })
+  return appended.length > 0
 }
 
 /** Append many events with one read and one write; a producer that queues a list does not reread per item. */
@@ -120,17 +196,51 @@ export const appendEvents = async (input: {
   readonly home?: string | undefined
 }): Promise<ReadonlyArray<string>> => {
   const existing = await readEvents(input)
-  const seen = new Set(existing.map((event) => event.id))
-  const keys = new Set(
-    existing.flatMap((event) => (event.provenance === undefined ? [] : [event.provenance.key])),
+  const byId = new Map(existing.map((event) => [event.id, event] as const))
+  const byKey = new Map(
+    existing.flatMap((event) =>
+      event.provenance === undefined ? [] : [[event.provenance.key, event] as const],
+    ),
   )
-  const fresh = input.events.filter(
-    (event) => !seen.has(event.id) && !keys.has(event.provenance?.key ?? ""),
-  )
-  if (fresh.length === 0) return []
+  const added: Array<Event> = []
+  const revived: Array<Event> = []
+  for (const event of input.events) {
+    const key = event.provenance?.key
+    const match = byId.get(event.id) ?? (key === undefined ? undefined : byKey.get(key))
+    if (match === undefined) {
+      added.push(event)
+      continue
+    }
+    // A retired event is not a duplicate: the human asked for the work again. The row is
+    // replaced by the new request (new id, new at, new payload) so the log stays one row per
+    // item and the pass has the text it was asked to work on.
+    if (match.status === "consumed") revived.push(event)
+  }
+  if (added.length === 0 && revived.length === 0) return []
   await mkdir(workstreamDir(input.home), { recursive: true })
-  await appendFile(eventFile(input), fresh.map((event) => JSON.stringify(event)).join("\n") + "\n")
-  return fresh.map((event) => event.id)
+  if (revived.length > 0) {
+    const replacement = new Map(revived.map((event) => [event.id, event] as const))
+    const byOldId = new Map(
+      revived.flatMap((event) => {
+        const key = event.provenance?.key
+        const match = byId.get(event.id) ?? (key === undefined ? undefined : byKey.get(key))
+        return match === undefined ? [] : [[match.id, event] as const]
+      }),
+    )
+    const text = existing
+      .map((event) => JSON.stringify(replacement.get(event.id) ?? byOldId.get(event.id) ?? event))
+      .join("\n")
+    const path = eventFile(input)
+    const temporary = path + ".tmp-" + process.pid
+    await writeFile(temporary, text + "\n")
+    await rename(temporary, path)
+  }
+  if (added.length > 0)
+    await appendFile(
+      eventFile(input),
+      added.map((event) => JSON.stringify(event)).join("\n") + "\n",
+    )
+  return [...revived.map((event) => event.id), ...added.map((event) => event.id)]
 }
 
 /** Read the whole event log; a malformed line is a typed error, not a silent skip. */

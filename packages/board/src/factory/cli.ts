@@ -23,6 +23,7 @@ import { branchGuard } from "./branch.ts"
 import { servedStatus, waitForAttention, type Served } from "./attention.ts"
 import {
   appendEvent,
+  claimEvent,
   consumeEvents,
   isSource,
   provenanceOf,
@@ -107,7 +108,7 @@ const usage = [
   "  factory event retire --id <id> --event <event-id>",
   "  factory event resolve --id <id> --event <event-id> --reason <text>",
   "  factory adopt-commits --id <id> --from <ref> --commits <sha,sha> [--policy keep-parent|prefer-source] --expected-head <sha>",
-  "  factory run --id <id> --worker <command> [--at <iso>]",
+  "  factory run --id <id> --worker <command> [--event <event-id>] [--at <iso>]",
   "  factory watch --id <id> --worker <command> [--once] [--interval <ms>]",
   "  factory report --workstream <id> --kind <kind> --command <cmd> --expected <text> --actual <text> [--output <text>] [--blocked] [--deliver <session>]",
   "  factory phase --id <id> --set reconcile|build|compress|land|blocked|done [--answer <desk-answer.json>]",
@@ -678,7 +679,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       options: {
         id: { type: "string" },
         kind: { type: "string" },
-        payload: { type: "string", default: "{}" },
+        payload: { type: "string" },
         at: { type: "string" },
         source: { type: "string" },
         ref: { type: "string" },
@@ -696,6 +697,24 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       return fail("--source needs --ref, so the same item queues once")
     const at = parsed.values.at ?? new Date().toISOString()
     const id = parsed.values.kind + "-" + Date.parse(at)
+    // A source names the item and its title is the contract the pass reads. An empty payload is
+    // an event with no work in it: the runner consumes it, the pass has nothing to do, and the
+    // work disappears into a "done". `--payload` still wins when a caller has a richer shape.
+    const payload = (() => {
+      if (parsed.values.payload !== undefined) {
+        // oxlint-disable-next-line plumb-effect/no-try-catch -- a bad payload is a refusal
+        try {
+          return JSON.parse(parsed.values.payload) as unknown
+        } catch {
+          return fail("--payload is not JSON")
+        }
+      }
+      if (parsed.values.title === undefined) return {}
+      return {
+        task: parsed.values.title,
+        ...(parsed.values.evidence === undefined ? {} : { evidence: parsed.values.evidence }),
+      }
+    })()
     const provenance: Provenance | undefined =
       source === undefined
         ? undefined
@@ -711,7 +730,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
         id,
         kind: parsed.values.kind,
         at,
-        payload: JSON.parse(parsed.values.payload),
+        payload,
         status: "pending",
         ...(provenance === undefined ? {} : { provenance }),
       },
@@ -832,6 +851,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       options: {
         id: { type: "string" },
         worker: { type: "string" },
+        event: { type: "string" },
         at: { type: "string" },
       },
       allowPositionals: false,
@@ -840,9 +860,36 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     const at = parsed.values.at ?? new Date().toISOString()
     // One manual pass works one event. Selecting no eventIds lets runPass consume the whole
     // pending queue, which is how eight Linear tickets disappeared into one durable answer.
-    const [next] = (await readEvents({ id: parsed.values.id })).filter(
-      (event) => event.status === "pending",
-    )
+    const log = await readEvents({ id: parsed.values.id })
+    const pending = log.filter((event) => event.status === "pending")
+    const chosen =
+      parsed.values.event === undefined
+        ? pending
+        : pending.filter((event) => event.id === parsed.values.event)
+    const [next] = chosen
+    // The daemon scans every minute, so queueing an event and starting it by hand is a race the
+    // human loses silently. A claim makes the window explicit: the pass takes the event by name,
+    // and a stolen one says so instead of reading like a mistake.
+    if (parsed.values.event !== undefined && next === undefined) {
+      const prior = log.find((event) => event.id === parsed.values.event)
+      return fail(
+        "NoPendingEvents: " +
+          parsed.values.event +
+          " is " +
+          (prior === undefined ? "not in this workstream's log" : prior.status) +
+          " — a poll or another runner took it; `factory status` lists what is pending",
+      )
+    }
+    if (next !== undefined) {
+      const claimed = await claimEvent({
+        id: parsed.values.id,
+        eventId: next.id,
+        by: "manual",
+        at,
+      })
+      if (claimed === "live-claim")
+        return fail("Claimed: " + next.id + " is claimed by another runner")
+    }
     const result = await runPass({
       id: parsed.values.id,
       worker: parsed.values.worker,

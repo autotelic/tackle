@@ -19,6 +19,7 @@ import {
 import { alive } from "@autotelic/room/run"
 import { runningPass } from "./kernel.ts"
 import { sweepDirty } from "./sweep.ts"
+import { claimedLive, readClaims } from "./events.ts"
 import { queueOpenSet, watchOnce } from "./watch.ts"
 
 /** A daemon start that cannot proceed. */
@@ -241,6 +242,7 @@ export const runDaemon = async (input: {
       const events = new Map<string, Event>()
       for (const record of records) {
         const log = await readEvents({ id: record.id, home }).catch(() => [] as Array<Event>)
+        const claims = await readClaims({ id: record.id, home })
         for (const event of log) events.set(record.id + "\u0000" + event.id, event)
         workstreams.push({
           id: record.id,
@@ -251,7 +253,12 @@ export const runDaemon = async (input: {
           running:
             dispatching.has(record.id) ||
             (await runningPass({ id: record.id, home })) !== undefined,
-          pending: log.filter((event) => event.status === "pending"),
+          // A claim is a manual runner's window: skipping it here is what stops the daemon
+          // stealing the event a human queued for themselves a second earlier.
+          pending: log.filter(
+            (event) =>
+              event.status === "pending" && claimedLive(claims, event.id, Date.now()) === undefined,
+          ),
         })
       }
       const state = await readScheduleState({ home })

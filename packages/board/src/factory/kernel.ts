@@ -17,6 +17,7 @@ import { newestDesk } from "./truth.ts"
 import { appendEvent, consumeEvents, readEvents, type Event } from "./events.ts"
 import {
   changedPaths,
+  dirtyRefusal,
   selectShipPaths,
   stageShipPaths,
   subjectFor,
@@ -380,23 +381,46 @@ const receiptFile = (input: {
  * Only a completed pass explains a dirty tree; a missing, malformed or older receipt explains
  * nothing, so the guard refuses rather than guessing that the leftovers are the factory's.
  */
-const priorFilesTouched = async (input: {
+type PriorReceipt = {
+  readonly pass: number
+  readonly status: string
+  readonly at: string
+  readonly filesTouched: ReadonlyArray<string>
+}
+
+const priorReceipt = async (input: {
   readonly id: string
   readonly pass: number
   readonly home?: string | undefined
-}): Promise<ReadonlyArray<string>> => {
+}): Promise<PriorReceipt | undefined> => {
   const text = await readFile(receiptFile(input), "utf8").catch(() => undefined)
-  if (text === undefined) return []
+  if (text === undefined) return undefined
   // oxlint-disable-next-line plumb-effect/no-try-catch -- a stale receipt explains nothing
   try {
     const decoded: unknown = JSON.parse(text)
-    if (typeof decoded !== "object" || decoded === null) return []
-    const value = (decoded as { readonly filesTouched?: unknown }).filesTouched
-    return Array.isArray(value)
-      ? value.filter((path): path is string => typeof path === "string")
-      : []
+    if (typeof decoded !== "object" || decoded === null) return undefined
+    const value = decoded as {
+      readonly pass?: unknown
+      readonly status?: unknown
+      readonly at?: unknown
+      readonly filesTouched?: unknown
+    }
+    if (
+      typeof value.pass !== "number" ||
+      typeof value.status !== "string" ||
+      typeof value.at !== "string"
+    )
+      return undefined
+    return {
+      pass: value.pass,
+      status: value.status,
+      at: value.at,
+      filesTouched: Array.isArray(value.filesTouched)
+        ? value.filesTouched.filter((path): path is string => typeof path === "string")
+        : [],
+    }
   } catch {
-    return []
+    return undefined
   }
 }
 
@@ -1276,25 +1300,27 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
 
   const pass = used + 1
   // A pass starts on a clean tree or on the previous pass's own leftovers. A tree dirty by
-  // anything else is someone's uncommitted work: shipping it under this pass's subject is how a
-  // human edit gets reviewed as a pass's (AUT-613 pass 4 committed a planted comment under the
-  // pass's own subject while the pass reported it "left as found"). Refuse, name the paths, and
-  // let a human either commit them or set FACTORY_ALLOW_DIRTY=1 to ship them deliberately.
+  // anything else is someone's uncommitted work, and shipping it under this pass's subject does
+  // not merely mislabel an edit: pass 4 swept a planted comment into a ticket's history while
+  // reporting it "left as found", and pass 5 committed a 30-file staged checkout of another
+  // branch's module into an open PR (+2550/-80, no ticket in the subject) where it would have
+  // merged looking like the workstream's own. Refuse, name the paths and the pass that left them,
+  // and leave FACTORY_ALLOW_DIRTY=1 as the deliberate override.
   const dirtyAtStart = (() => {
     const status = spawnSync("git", ["-C", record.path, "status", "--porcelain"], {
       encoding: "utf8",
     })
     return status.status === 0 ? changedPaths(status.stdout ?? "") : []
   })()
-  const explained =
-    pass > 1 ? await priorFilesTouched({ id: record.id, pass: pass - 1, home: input.home }) : []
-  const unexplained = unexplainedPaths(dirtyAtStart, explained)
+  const prior =
+    pass > 1 ? await priorReceipt({ id: record.id, pass: pass - 1, home: input.home }) : undefined
+  const unexplained = unexplainedPaths(dirtyAtStart, prior?.filesTouched ?? [])
   if (unexplained.length > 0 && process.env["FACTORY_ALLOW_DIRTY"] !== "1")
     return {
       ok: false,
       reason:
-        "DirtyWorktree: uncommitted paths no pass explains: " +
-        unexplained.join(", ") +
+        dirtyRefusal({ unexplained, prior }) +
+        " " +
         " (commit them, or set FACTORY_ALLOW_DIRTY=1 to ship them with this pass)",
     }
   const startHeadResult = spawnSync("git", ["-C", record.path, "rev-parse", "HEAD"], {
