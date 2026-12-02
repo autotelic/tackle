@@ -304,7 +304,12 @@ export interface Receipt {
   readonly durationMs?: number | undefined
   /** The pass produced no commit, diff, desk item or report; the event stays pending. */
   readonly noWork?: boolean | undefined
-  /** Why the pre-commit hook did not run, when it did not. `skipped-merge` is the only reason. */
+  /**
+   * Why the pre-commit hook did not run. `skipped-merge` is not laziness: for a merge commit the
+   * hook's changed-set is the worktree against HEAD, so `lint-errors:changed` reports nothing while
+   * lint-staged flags the parent's whole backlog, and the merge can never conclude. A reader who
+   * sees this field should read it as a worktree-semantics exception, not a bypass.
+   */
   readonly hook?: "skipped-merge" | undefined
   /** Paths this pass shipped that no event's contract text names. Visible, not refused. */
   readonly unnamedPaths?: ReadonlyArray<string> | undefined
