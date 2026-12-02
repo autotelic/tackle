@@ -3,8 +3,66 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, test } from "vitest"
-import { selectShipPaths } from "../src/factory/commit.ts"
+import { selectShipPaths, subjectFor } from "../src/factory/commit.ts"
 import { appendEvent } from "../src/factory/events.ts"
+
+test("a chat task is attributed to the workstream, never to its prompt", async () => {
+  const home = mkdtempSync(join(tmpdir(), "factory-subject-task-"))
+  try {
+    await appendEvent({
+      id: "ws",
+      home,
+      event: {
+        id: "chat:limiter",
+        kind: "task",
+        at: "2026-11-29T00:00:00.000Z",
+        payload: {
+          task: "AUT-545 completion, one pass, mechanical sweep: 72 of the 76\nand the rest",
+        },
+        status: "pending",
+      },
+    })
+    const subject = await subjectFor({
+      id: "ws",
+      home,
+      changed: ["packages/board/src/factory/limit.ts"],
+      pass: 3,
+    })
+    expect(subject).toBe("ws worktree (pass 3)")
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test("a matched ticket is named by its identifier, not by its title", async () => {
+  const home = mkdtempSync(join(tmpdir(), "factory-subject-issue-"))
+  try {
+    await appendEvent({
+      id: "ws",
+      home,
+      event: {
+        id: "linear:issue:uuid",
+        kind: "issue",
+        at: "2026-11-29T00:00:00.000Z",
+        payload: {
+          identifier: "AUT-545",
+          title: "AUT-545 completion, one pass, mechanical sweep: 72 of the 76",
+          description: "Touch packages/board/src/factory/limit.ts",
+        },
+        status: "pending",
+      },
+    })
+    const subject = await subjectFor({
+      id: "ws",
+      home,
+      changed: ["packages/board/src/factory/limit.ts"],
+      pass: 4,
+    })
+    expect(subject).toBe("AUT-545")
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
 
 test("a sweep ships tracked and contract-named paths, and leaves unnamed scratch", async () => {
   const home = mkdtempSync(join(tmpdir(), "factory-ship-paths-"))

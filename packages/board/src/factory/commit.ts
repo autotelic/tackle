@@ -125,13 +125,18 @@ const isTestSibling = (
   return false
 }
 
+/**
+ * The ticket a commit may be attributed to: an identifier, and nothing else.
+ *
+ * A chat task's first line is a prompt, not a subject — taking it made `git log` a transcript
+ * (155 of ~560 subjects prompt-shaped, three identical) instead of a history. A task with no
+ * identifier belongs to the workstream, and its measurements belong in the body.
+ */
 const labelOf = (event: Event): string | undefined => {
   const payload = event.payload
   if (typeof payload !== "object" || payload === null) return undefined
-  const value = payload as { readonly identifier?: unknown; readonly task?: unknown }
-  if (typeof value.identifier === "string") return value.identifier
-  if (typeof value.task === "string") return value.task.split("\n")[0]?.slice(0, 60)
-  return undefined
+  const value = payload as { readonly identifier?: unknown }
+  return typeof value.identifier === "string" ? value.identifier : undefined
 }
 
 /**
