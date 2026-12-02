@@ -92,6 +92,37 @@ const gaps = (page: Page): ReadonlyArray<string> => {
   return found
 }
 
+/**
+ * A composition namespace whose object literal holds exactly one member.
+ *
+ * Once the provider is gone, a namespace with one member is the member: the
+ * indirection no longer composes anything, and every caller still has to know
+ * the namespace's name. This is structural -- it needs no model -- so it is
+ * reported beside the judged page findings rather than asked about.
+ */
+interface SingleMemberNamespace {
+  readonly source: SourceFile
+  readonly name: string
+  readonly member: string
+}
+
+/** `export const DocumentationPage = { Actions }`, with no second part. */
+const SINGLE_MEMBER = /=\s*\{\s*([A-Z][A-Za-z0-9_$]*)\s*,?\s*\}\s*;?\s*$/
+
+const singleMemberNamespacesIn = (workspace: Workspace): ReadonlyArray<SingleMemberNamespace> => {
+  const found: Array<SingleMemberNamespace> = []
+  for (const file of workspace.files) {
+    for (const unit of file.units) {
+      if (unit.kind !== "const" || !unit.exported || !/Page$/.test(unit.name)) continue
+      const match = SINGLE_MEMBER.exec(unit.text.trim())
+      const member = match?.[1]
+      if (member === undefined) continue
+      found.push({ source: file, name: unit.name, member })
+    }
+  }
+  return found
+}
+
 const PageEvidence = Schema.Struct({
   page: Schema.Struct({
     path: Schema.String,
@@ -172,12 +203,36 @@ export const pageNeedsComposition = defineRule({
     state_pressure_help_none:
       "See the composition pattern guide: a provider owns `{ state, actions, meta }` and blocks are exported by dot notation.",
     state_pressure_help_gaps: "Gaps: {{gaps}}.{{start}}",
+    single_member_namespace:
+      "{{namespace}} = { {{member}} } is a composition namespace with one part.",
+    single_member_namespace_help:
+      "A namespace must compose two or more parts. Export {{member}} directly, or give the namespace a second part and a provider.",
   }),
   run: Effect.fn("joggle/page-needs-composition")(function* (workspace: Workspace, scope: Scope) {
     const report = reporter(pageNeedsComposition, locator(workspace))
+    const singleMember = singleMemberNamespacesIn(workspace).filter((namespace) =>
+      inScope(scope, namespace.source.path),
+    )
+    const namespaceDiagnostics = singleMember.map((namespace) =>
+      report({
+        about: namespace.source,
+        messageId: "single_member_namespace",
+        data: {
+          namespace: namespace.name,
+          member: namespace.member,
+          file: namespace.source.path,
+        },
+        helpId: "single_member_namespace_help",
+        identity: [RULE_ID, "single-member", namespace.source.path, namespace.name].join("\u0000"),
+        judged: true,
+        confidence: 1,
+        score: 1,
+        severity: "warn",
+      }),
+    )
     const pages = candidatesIn(workspace).filter((page) => inScope(scope, page.source.path))
     if (pages.length === 0) {
-      return outcome([], [
+      return outcome(namespaceDiagnostics, [
         "no file looks like a page under state pressure: the trigger is " +
           policy.pageNeedsComposition.minLocalState +
           " or more useState calls and " +
@@ -280,7 +335,7 @@ export const pageNeedsComposition = defineRule({
       { concurrency: policy.decision.requestConcurrency },
     )
 
-    const diagnostics: Array<Diagnostic> = []
+    const diagnostics: Array<Diagnostic> = [...namespaceDiagnostics]
     // Only the files that survived classification are read here, and the index
     // is into THAT list: round two asked about a different, shorter set.
     roles.forEach(({ page }, index) => {
