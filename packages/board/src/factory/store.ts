@@ -187,6 +187,12 @@ export const Workstream = Schema.Struct({
    * A workstream whose queue was a third its own Linear writes needs this. It is a pattern, not a
    * mute: the suppression is counted and reported at every poll, and the record carries why.
    */
+  /**
+   * Refuse a pass whose dirty paths no earlier receipt explains, even when the daemon is running
+   * in observation mode. A workstream that has been swept three times wants the guard, not the
+   * fleet's default.
+   */
+  strictDirty: Schema.optional(Schema.Boolean),
   ignore: Schema.optional(
     Schema.Struct({
       kind: Schema.String,
@@ -323,6 +329,36 @@ export const listWorkstreams = async (input?: { readonly home?: string | undefin
 }
 
 /** Write atomically: a crash never leaves a half record. */
+/**
+ * The fields an operator owns, not a pass.
+ *
+ * A pass holds its record for minutes; anything a human sets in that window must survive the
+ * pass's stale write. This list is the mechanism: `ignore`, `strictDirty`, `worker`, the
+ * Linear link and `deps` were missing from it, so a policy set mid-pass vanished while the CLI
+ * had already printed success. A field that is not listed here is a field a pass may clobber.
+ */
+export const OPERATOR_OWNED = [
+  "budgets",
+  "room",
+  "ports",
+  "notify",
+  "desk",
+  "phase",
+  "cursors",
+  "gates",
+  "conventions",
+  "readiness",
+  "autonomy",
+  "schedulingPriority",
+  "protectedPaths",
+  "ignore",
+  "strictDirty",
+  "worker",
+  "linearProjectId",
+  "linearUrl",
+  "deps",
+] as const satisfies ReadonlyArray<keyof Workstream>
+
 export const writeWorkstream = async (input: {
   readonly record: Workstream
   readonly home?: string | undefined
@@ -338,26 +374,19 @@ export const writeWorkstream = async (input: {
     input.control !== true &&
     current !== undefined &&
     Date.parse(current.updatedAt) > Date.parse(input.record.updatedAt)
+  // Merged from the list, not written field by field: a new operator control added to
+  // OPERATOR_OWNED is protected by construction, and a test asserts the list has a fixture for
+  // every key, so the next field fails a test instead of vanishing during a pass.
+  const operator: Partial<Workstream> = stale
+    ? Object.fromEntries(OPERATOR_OWNED.map((key) => [key, current[key]]))
+    : {}
   const record: Workstream = stale
     ? {
         ...input.record,
-        budgets: current.budgets,
-        // The binding is an operator control written by adopt, like the budgets: a pass that
-        // started before a rebind must not write its stale copy back over the new one.
-        room: current.room,
-        // A block is allocated once. A pass that started before the allocation must not
-        // publish a record without one, and one that started after must not move it.
+        ...operator,
+        // A block is allocated once: a pass that started before the allocation must not publish
+        // a record without one, so the operator's absence does not erase it.
         ports: current.ports ?? input.record.ports,
-        notify: current.notify,
-        desk: current.desk,
-        phase: current.phase,
-        cursors: current.cursors,
-        gates: current.gates,
-        conventions: current.conventions,
-        readiness: current.readiness,
-        autonomy: current.autonomy,
-        schedulingPriority: current.schedulingPriority,
-        protectedPaths: current.protectedPaths,
         updatedAt: current.updatedAt,
       }
     : input.record

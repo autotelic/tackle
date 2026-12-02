@@ -960,12 +960,20 @@ export const watchOnce = async (input: {
     const value = payload?.priority
     return typeof value === "number" ? linearPriorityRank({ priority: value }) : 5
   }
-  for (const event of [...queued.values()].sort(
-    (left, right) =>
-      priority(left.kind) - priority(right.kind) ||
-      issueRank(left) - issueRank(right) ||
-      Date.parse(left.at) - Date.parse(right.at),
-  )) {
+  // The dispatcher's choice is the pass's event, not a suggestion. Without this filter the
+  // loop re-ranked every pending row (review, comment, issue priority, then at) and ran a
+  // different event from the one the daemon logged and the fleet scheduler picked — log,
+  // receipt and `pending` named three different tickets for the same pass.
+  const chosen =
+    input.events === undefined ? undefined : new Set(input.events.map((event) => event.id))
+  for (const event of [...queued.values()]
+    .filter((event) => chosen === undefined || chosen.has(event.id))
+    .sort(
+      (left, right) =>
+        priority(left.kind) - priority(right.kind) ||
+        issueRank(left) - issueRank(right) ||
+        Date.parse(left.at) - Date.parse(right.at),
+    )) {
     const previous = known.get(event.id)
     if (previous?.status === "consumed") continue
     // A parent/conflict event whose base is already an ancestor of HEAD is satisfied by the

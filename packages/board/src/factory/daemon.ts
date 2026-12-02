@@ -255,10 +255,19 @@ export const runDaemon = async (input: {
             (await runningPass({ id: record.id, home })) !== undefined,
           // A claim is a manual runner's window: skipping it here is what stops the daemon
           // stealing the event a human queued for themselves a second earlier.
-          pending: log.filter(
-            (event) =>
-              event.status === "pending" && claimedLive(claims, event.id, Date.now()) === undefined,
-          ),
+          // Oldest first, the same order `status --json` shows. The log is in append order and a
+          // re-armed row keeps its position while its `at` moves, so file order pinned one event at
+          // the head of the dispatch queue for 934 dispatches while the list showed another as oldest.
+          pending: log
+            .filter(
+              (event) =>
+                event.status === "pending" &&
+                claimedLive(claims, event.id, Date.now()) === undefined,
+            )
+            .sort(
+              (left, right) =>
+                Date.parse(left.at) - Date.parse(right.at) || left.id.localeCompare(right.id),
+            ),
         })
       }
       const state = await readScheduleState({ home })

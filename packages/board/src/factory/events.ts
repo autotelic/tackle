@@ -66,6 +66,13 @@ export const Event = Schema.Struct({
   headSha: Schema.optional(Schema.String),
   actor: Schema.optional(Schema.String),
   status: Schema.Literals(["pending", "consumed"]),
+  /**
+   * When a human retired this event by hand. The open-set driver re-arms a consumed event
+   * because the issue is still open; a hand retirement is an instruction, so it survives until
+   * the issue itself moves again. Without this, retiring an open issue is a no-op: it came back
+   * on the next poll, 934 times for one enterprise event.
+   */
+  retiredAt: Schema.optional(Schema.String),
   provenance: Schema.optional(Provenance),
 })
 export type Event = typeof Event.Type
@@ -288,6 +295,14 @@ export const reopenEvents = async (input: {
       if (!reopened.has(event.id)) return event
       const payload = fresh.get(event.id)
       if (event.status === "consumed") {
+        // A hand retirement re-arms only when the source moved after it.
+        const freshAt =
+          payload === undefined ? undefined : (payload as { readonly at?: unknown }).at
+        if (
+          event.retiredAt !== undefined &&
+          (typeof freshAt !== "string" || Date.parse(freshAt) <= Date.parse(event.retiredAt))
+        )
+          return event
         changed = true
         return {
           ...event,
@@ -318,13 +333,23 @@ export const reopenEvents = async (input: {
 export const consumeEvents = async (input: {
   readonly id: string
   readonly ids: ReadonlyArray<string>
+  /** Set when a human retired the event: the open-set driver then leaves it alone. */
+  readonly retire?: { readonly at: string } | undefined
   readonly home?: string | undefined
 }): Promise<void> => {
   const consumed = new Set(input.ids)
   const events = await readEvents(input)
   const text = events
     .map((event) =>
-      JSON.stringify(consumed.has(event.id) ? { ...event, status: "consumed" } : event),
+      JSON.stringify(
+        consumed.has(event.id)
+          ? {
+              ...event,
+              status: "consumed" as const,
+              ...(input.retire === undefined ? {} : { retiredAt: input.retire.at }),
+            }
+          : event,
+      ),
     )
     .join("\n")
   const path = eventFile(input)

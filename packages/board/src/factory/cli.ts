@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { readdir, readFile } from "node:fs/promises"
+import { hostname } from "node:os"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { parseArgs } from "node:util"
@@ -121,6 +122,7 @@ const usage = [
   "  factory conventions --id <id> [--path AGENTS.md]",
   "  factory retire --id <id> [--close-pr]",
   "  factory ignore --id <id> [--kind linear:issue:*] [--reason <text>] [--by <who>] [--off]",
+  "  factory dirty --id <id> [--observe]",
   "      suppressed events are not deleted: --off queues them on the next poll",
   "  factory daemon start --worker <command> [--interval <ms>]",
   "  factory daemon run --worker <command> [--interval <ms>]",
@@ -639,7 +641,13 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     })
     if (parsed.values.id === undefined || parsed.values.event === undefined)
       return fail("event " + argv[1] + " needs --id and --event")
-    await consumeEvents({ id: parsed.values.id, ids: [parsed.values.event] })
+    await consumeEvents({
+      id: parsed.values.id,
+      ids: [parsed.values.event],
+      // A retire by hand is an instruction; `resolve` is the answer to a question and may be
+      // re-armed by the next update. Both stamp the time the human decided.
+      retire: { at: new Date().toISOString() },
+    })
     // Retiring a Linear event without moving the cursor is how it comes back: the next poll reads
     // the cursor, the issue is still open, and the same id is offered again. Advance that kind's
     // cursor to the event's own time, so a re-poll cannot re-emit what a human already dismissed.
@@ -1287,11 +1295,37 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     const ignore = {
       kind: parsed.values.kind,
       reason: parsed.values.reason,
-      by: parsed.values.by ?? process.env["EXECUTOR_WORKSTREAM"] ?? "unknown",
+      // A holder with no name is not a holder. The session env is not visible to a shell, so the
+      // last resort is the person and the machine, which is at least a name to ask.
+      by:
+        parsed.values.by ??
+        process.env["EXECUTOR_WORKSTREAM"] ??
+        process.env["PI_SESSION_ID"] ??
+        (process.env["USER"] ?? "user") + "@" + hostname(),
       at: new Date().toISOString(),
     }
     await writeWorkstream({ record: { ...record, ignore } })
     console.log("factory: " + record.id + " suppresses " + ignore.kind + " (" + ignore.reason + ")")
+    return
+  }
+
+  if (command === "dirty") {
+    const parsed = parseArgs({
+      args: argv.slice(1),
+      options: { id: { type: "string" }, observe: { type: "boolean", default: false } },
+      allowPositionals: false,
+    })
+    if (parsed.values.id === undefined) return fail("dirty needs --id")
+    const record = await readWorkstream({ id: parsed.values.id })
+    if (record === undefined) return fail("WorkstreamNotFound")
+    if (parsed.values.observe) {
+      const { strictDirty: _cleared, ...rest } = record
+      await writeWorkstream({ record: rest })
+      console.log("factory: " + record.id + " dirty-tree guard observes")
+      return
+    }
+    await writeWorkstream({ record: { ...record, strictDirty: true } })
+    console.log("factory: " + record.id + " dirty-tree guard refuses unexplained paths")
     return
   }
 
@@ -2064,7 +2098,8 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
   // explicit internal choice; the default cannot silently recreate the host-worker mistake.
   if (room === undefined && parsed.values.unbound !== true)
     return fail(
-      "adopt needs --room and --room-root; use --unbound only for a host-only internal workstream",
+      "adopt needs --room and --room-root; use --unbound only for a host-only internal workstream " +
+        "(landing will then need `factory room --id <id> --room <room-id> --room-root <path>`)",
     )
   const notifySession = parsed.values.notify
   const outcomes = parsed.values["notify-outcomes"]
@@ -2124,7 +2159,9 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       "  project    " + record.project,
       "  path       " + record.path,
       "  room       " +
-        (record.room === undefined ? "unbound" : record.room.id + " (" + record.room.root + ")"),
+        (record.room === undefined
+          ? "unbound — landing will need `factory room --id " + record.id + " …`"
+          : record.room.id + " (" + record.room.root + ")"),
       "  notify     " +
         (record.notify === undefined
           ? "none"

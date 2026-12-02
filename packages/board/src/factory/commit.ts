@@ -197,7 +197,7 @@ export const dirtyRefusal = (input: {
     count +
     " uncommitted " +
     (count === 1 ? "path" : "paths") +
-    " no completed pass explains — " +
+    " no completed pass explains (compare the receipt at the pass below) — " +
     origin +
     ": " +
     paths +

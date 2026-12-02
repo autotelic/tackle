@@ -576,6 +576,32 @@ const PriorNoWork = Schema.Struct({
 })
 
 /** Whether the receipt for `pass` records a no-work pass; a missing one is no claim. */
+/**
+ * How many consecutive passes ended with no work, newest first.
+ *
+ * A read-only pass is not a new update: the same event coming back with `noWork` on its receipt is
+ * a redelivery, and one enterprise event was dispatched 934 times while every ticket below it
+ * starved. Three is the trip: retire the event with its reason on the desk, where a human sees it.
+ */
+export const consecutiveNoWork = async (input: {
+  readonly id: string
+  readonly pass: number
+  readonly home?: string | undefined
+}): Promise<number> => {
+  let count = 0
+  for (let previous = input.pass - 1; previous >= 1; previous -= 1) {
+    const text = await readFile(
+      receiptFile({ id: input.id, pass: previous, home: input.home }),
+      "utf8",
+    ).catch(() => undefined)
+    if (text === undefined) break
+    const decoded = Schema.decodeResult(Schema.fromJsonString(PriorNoWork))(text)
+    if (Result.isFailure(decoded) || decoded.success.noWork !== true) break
+    count += 1
+  }
+  return count
+}
+
 const priorNoWork = async (input: {
   readonly id: string
   readonly pass: number
@@ -1111,6 +1137,23 @@ const acquirePassLock = async (input: {
   return process.pid
 }
 
+/**
+ * The tickets a pass's events named, for a card a human has to answer.
+ *
+ * A blocked workstream whose card reads 'Unblock pass #1500?' asks a question nobody can
+ * answer from the record. The identifier is the only part of the sentence a human needs.
+ */
+const ticketsOf = (events: ReadonlyArray<Event>, ids: ReadonlyArray<string>): string => {
+  const named = ids.flatMap((id) => {
+    const event = events.find((candidate) => candidate.id === id)
+    const payload = event?.payload
+    if (typeof payload !== "object" || payload === null) return []
+    const identifier = (payload as { readonly identifier?: unknown }).identifier
+    return typeof identifier === "string" && identifier !== "" ? [identifier] : []
+  })
+  return [...new Set(named)].join(", ")
+}
+
 const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   const record = await readWorkstream({ id: input.id, home: input.home })
   if (record === undefined) return { ok: false, reason: "WorkstreamNotFound" }
@@ -1249,6 +1292,22 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   const worker = useRoom ? (record.worker ?? input.worker) : (input.worker ?? record.worker)
   if (worker === undefined)
     return { ok: false, reason: "NoWorker: set the workstream worker or pass --worker" }
+  // A recorded worker whose path does not exist is a fiction that survives until the first
+  // restart: refuse before the pass is charged, and name the path.
+  // Only a host pass resolves a host path. A room-bound record names the worker inside the
+  // guest (/opt/tackle/…), which does not exist here and must not be validated here.
+  if (!useRoom && !worker.startsWith("intercom:")) {
+    const missing = worker
+      .split(/\s+/u)
+      .filter((token) => token.includes("/") && !token.startsWith("-"))
+      .find((token) => !existsSync(token))
+    if (missing !== undefined)
+      return {
+        ok: false,
+        reason:
+          "NoWorker: " + missing + " does not exist on this host (record worker: " + worker + ")",
+      }
+  }
 
   // A repository credential manifest is authority, not advice: if it names an account the
   // executor cannot satisfy, the pass stops before it is charged and before a worker starts.
@@ -1315,7 +1374,14 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   const prior =
     pass > 1 ? await priorReceipt({ id: record.id, pass: pass - 1, home: input.home }) : undefined
   const unexplained = unexplainedPaths(dirtyAtStart, prior?.filesTouched ?? [])
-  if (unexplained.length > 0 && process.env["FACTORY_ALLOW_DIRTY"] !== "1")
+  // Strict by default; the daemon may run in observation mode for a fleet that still has
+  // unexplained dirt, and a workstream that has been swept sets its own strictness regardless.
+  const refuseDirty =
+    unexplained.length > 0 &&
+    (process.env["FACTORY_ALLOW_DIRTY"] !== "1" ||
+      process.env["FACTORY_STRICT_DIRTY"] === "1" ||
+      record.strictDirty === true)
+  if (refuseDirty)
     return {
       ok: false,
       reason:
@@ -1719,6 +1785,9 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
       exit: 0,
       noWork: true,
       journal,
+      // A failed pass still ships nothing, so its file list is empty — but recording that fact
+      // explicitly is what lets a reader tell "no work" from "not recorded".
+      filesTouched: changed,
       ...(compressProof === undefined ? {} : { compress: compressProof }),
     }
     await writeReceipt({ id: record.id, receipt: failed, home: input.home })
@@ -1731,12 +1800,21 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
       return { ok: false, reason: "blocked-on-desk", receipt: failed }
     }
     const stalled = await priorNoWork({ id: record.id, pass: pass - 1, home: input.home })
+    // Three read-only passes on the same event is a loop, not a queue: stop offering it.
+    const attempts = 1 + (await consecutiveNoWork({ id: record.id, pass, home: input.home }))
     await raiseDesk({
       item: {
         id: "desk-" + record.id + "-no-work",
         workstream: record.id,
         kind: "decision",
-        title: stalled ? "Two passes produced no work" : "Pass #" + pass + " produced no work",
+        title:
+          (attempts > 1
+            ? attempts + " passes produced no work"
+            : "Pass #" + pass + " produced no work") +
+          (ticketsOf(events, receipt.events) === ""
+            ? ""
+            : " (" + ticketsOf(events, receipt.events) + ")") +
+          (attempts > 1 ? ", passes " + (pass - attempts + 1) + "–" + pass : ""),
         body: stalled
           ? "Passes #" +
             (pass - 1) +
@@ -1811,7 +1889,13 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
         id: "desk-" + record.id + "-gate-" + pass,
         workstream: record.id,
         kind: "decision",
-        title: "Unblock pass #" + pass + "?",
+        title:
+          "Unblock pass #" +
+          pass +
+          (ticketsOf(events, receipt.events) === ""
+            ? ""
+            : " (" + ticketsOf(events, receipt.events) + ")") +
+          "?",
         body:
           "The pass touched protected paths: " +
           protectedTouched.join(", ") +
