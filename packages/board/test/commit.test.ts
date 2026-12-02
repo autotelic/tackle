@@ -212,6 +212,26 @@ test("a sweep ships tracked and contract-named paths, and leaves unnamed scratch
   }
 })
 
+test("a pass ships the file it created, and leaves a file that was already there", async () => {
+  const home = mkdtempSync(join(tmpdir(), "factory-ship-own-"))
+  try {
+    const status = "?? packages/domain/src/project-form/name.ts\n"
+    const own = await selectShipPaths({ id: "ws", home, status, preexisting: [] })
+    expect(own.paths).toEqual(["packages/domain/src/project-form/name.ts"])
+    // The same file was on disk before the pass started: it is not this pass's work.
+    const before = await selectShipPaths({
+      id: "ws",
+      home,
+      status,
+      preexisting: ["packages/domain/src/project-form/name.ts"],
+    })
+    expect(before.paths).toEqual([])
+    expect(before.scratch).toEqual(["packages/domain/src/project-form/name.ts"])
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
 test("a new source resolver beside a tracked edit ships with it", async () => {
   const home = mkdtempSync(join(tmpdir(), "factory-ship-sibling-"))
   try {

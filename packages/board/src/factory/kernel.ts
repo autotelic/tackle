@@ -1398,10 +1398,7 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   if (refuseDirty)
     return {
       ok: false,
-      reason:
-        dirtyRefusal({ unexplained, prior }) +
-        " " +
-        " (commit them, or set FACTORY_ALLOW_DIRTY=1 to ship them with this pass)",
+      reason: dirtyRefusal({ unexplained, prior }),
     }
   const startHeadResult = spawnSync("git", ["-C", record.path, "rev-parse", "HEAD"], {
     encoding: "utf8",
@@ -1659,6 +1656,7 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
         id: record.id,
         status: dirty.stdout ?? "",
         repository: record.path,
+        preexisting: dirtyAtStart,
         home: input.home,
       })
       for (const path of selection.scratch)

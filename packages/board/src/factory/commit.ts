@@ -182,22 +182,33 @@ export const dirtyRefusal = (input: {
 }): string => {
   const count = input.unexplained.length
   const paths = input.unexplained.join(", ")
+  // "left by pass N" is only true when N could have left them: running or failed. A completed
+  // pass whose receipt names none of these paths is a receipt that does not explain them, and
+  // saying otherwise sends the reader to a file that will not contain the path.
   const origin =
     input.prior === undefined
-      ? "no earlier pass explains them"
-      : "left by pass " +
-        input.prior.pass +
-        " (status: " +
-        input.prior.status +
-        ", started " +
-        input.prior.at +
-        ")"
+      ? "no receipt explains them"
+      : input.prior.status === "running" || input.prior.status === "failed"
+        ? "left by pass " +
+          input.prior.pass +
+          " (status: " +
+          input.prior.status +
+          ", started " +
+          input.prior.at +
+          ")"
+        : "no receipt explains them; the latest completed pass is " +
+          input.prior.pass +
+          " (status: " +
+          input.prior.status +
+          ", " +
+          input.prior.at +
+          ")"
   return (
     "DirtyWorktree: " +
     count +
     " uncommitted " +
     (count === 1 ? "path" : "paths") +
-    " no completed pass explains (compare the receipt at the pass below) — " +
+    " — " +
     origin +
     ": " +
     paths +
@@ -267,6 +278,12 @@ export const selectShipPaths = async (input: {
   readonly id: string
   readonly status: string
   readonly repository?: string | undefined
+  /**
+   * Paths already dirty when the pass started. An untracked path that is *not* here was created
+   * by this pass, and a pass's own new file ships with it — otherwise a test it wrote is left
+   * unnamed, and a strict sweep then refuses to rescue it.
+   */
+  readonly preexisting?: ReadonlyArray<string> | undefined
   readonly home?: string | undefined
 }): Promise<{ readonly paths: ReadonlyArray<string>; readonly scratch: ReadonlyArray<string> }> => {
   const entries = input.status
@@ -300,8 +317,13 @@ export const selectShipPaths = async (input: {
   const scratch: Array<string> = []
   for (const entry of entries) {
     for (const path of entry.paths) {
+      // Only a caller that knows the start state can say a file is the pass's own; a sweep
+      // knows nothing about the pass, so it keeps the contract-only rule.
+      const own =
+        entry.untracked && input.preexisting !== undefined && !input.preexisting.includes(path)
       const allowed =
         !entry.untracked ||
+        own ||
         named.has(path) ||
         isTestSibling(path, named, trackedStems) ||
         ([...namedDirectories].some(
