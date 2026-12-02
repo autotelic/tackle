@@ -335,7 +335,11 @@ export const selectShipPaths = async (input: {
       const raw = line.slice(3).trim()
       // A rename is `R  old -> new`; both ends are real paths and `git add` needs both.
       const paths = raw.includes(" -> ") ? raw.split(" -> ").map((path) => path.trim()) : [raw]
-      return { untracked: line.startsWith("??"), paths }
+      // `XY path` in porcelain v1: a deletion in either column is a removal, and a removal of
+      // workspace machinery is how a stray .factory/ note leaves history — the classifier must
+      // not trap the only path that can clean it up.
+      const deletion = line[0] === "D" || line[1] === "D"
+      return { untracked: line.startsWith("??"), deletion, paths }
     })
   // Include consumed events: a finished pass's files are still that ticket's work, not scratch.
   const events = await readEvents({ id: input.id, home: input.home })
@@ -362,8 +366,9 @@ export const selectShipPaths = async (input: {
       // knows nothing about the pass, so it keeps the contract-only rule.
       const own =
         entry.untracked && input.preexisting !== undefined && !input.preexisting.includes(path)
-      // Workspace machinery is never a pass's work, tracked or not.
-      const machinery = WORKSPACE_PATHS.some((prefix) => path.startsWith(prefix))
+      // Workspace machinery is never a pass's work, tracked or not — but its deletion is a
+      // repair, so `git rm .factory/continuity.md` ships while a new one does not.
+      const machinery = !entry.deletion && WORKSPACE_PATHS.some((prefix) => path.startsWith(prefix))
       const allowed = machinery
         ? false
         : !entry.untracked ||

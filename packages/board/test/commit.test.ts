@@ -212,6 +212,27 @@ test("a sweep ships tracked and contract-named paths, and leaves unnamed scratch
   }
 })
 
+test("a pass never ships workspace machinery it wrote, but may remove one", async () => {
+  // `.factory/continuity.md` reached a feature branch: an untracked file created during a pass
+  // ships with that pass, and the note belongs outside the repo. A removal is a repair.
+  const home = mkdtempSync(join(tmpdir(), "factory-ship-workspace-"))
+  try {
+    const status = "?? .factory/continuity.md\n?? node_modules/a.js\n"
+    const selected = await selectShipPaths({ id: "ws", home, status, preexisting: [] })
+    expect(selected.paths).toEqual([])
+    expect(selected.scratch).toContain(".factory/continuity.md")
+    const removal = await selectShipPaths({
+      id: "ws",
+      home,
+      status: "D  .factory/continuity.md\n",
+      preexisting: [],
+    })
+    expect(removal.paths).toEqual([".factory/continuity.md"])
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
 test("a pass ships the file it created, and leaves a file that was already there", async () => {
   const home = mkdtempSync(join(tmpdir(), "factory-ship-own-"))
   try {
