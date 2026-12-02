@@ -39,7 +39,7 @@ export const queueTasks = async (input: {
   readonly id: string
   readonly at: string
   readonly items: ReadonlyArray<string>
-  /** A brief from --file is one event, not one event per line. */
+  /** A brief is one event, not one event per line; a list is split only when the caller asks. */
   readonly whole?: boolean | undefined
   readonly source?: Provenance["source"] | undefined
   readonly home?: string | undefined

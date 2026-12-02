@@ -119,6 +119,39 @@ test("a blocked workstream with an open question is held by that question", () =
   })
 })
 
+test("the queue is served as rows, not only as a count", () => {
+  // Curating a queue by retiring nextEvent and re-reading was a loop over a list the
+  // document already had; two tickets can be pending and only one of them named.
+  const truth = truthOf({
+    activity: activity({
+      state: "queued",
+      pending: [
+        {
+          id: "linear:issue:uuid-a",
+          kind: "linear:issue",
+          at: "2026-11-29T00:00:00.000Z",
+          summary: "AUT-545 export the ceiling",
+        },
+        {
+          id: "linear:issue:uuid-b",
+          kind: "linear:issue",
+          at: "2026-11-29T00:01:00.000Z",
+          summary: undefined,
+        },
+      ],
+    }),
+    desk: [],
+  })
+  expect(truth.pendingEvents).toBe(2)
+  expect(truth.nextEvent?.id).toBe("linear:issue:uuid-a")
+  expect(truth.pending.map((event) => event.id)).toEqual([
+    "linear:issue:uuid-a",
+    "linear:issue:uuid-b",
+  ])
+  expect(truth.pending[0]?.summary).toBe("AUT-545 export the ceiling")
+  expect(truth.pending[1]?.summary).toBeUndefined()
+})
+
 test("the newest open question is the one served, because it is the live one", () => {
   const truth = truthOf({
     activity: activity({ phase: "blocked", state: "blocked" }),
@@ -147,6 +180,7 @@ test("done and idle workstreams report nothing pretending to be activity", () =>
       running: null,
       pendingEvents: 0,
       nextEvent: null,
+      pending: [],
       openDesk: null,
       held: null,
       lastReceipt: null,

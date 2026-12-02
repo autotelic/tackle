@@ -103,7 +103,7 @@ const usage = [
   "  factory usage [--json]",
   "  factory fleet [--json]",
   "  factory event --id <id> --kind <kind> [--payload <json>] [--at <iso>] [--source linear|chat|signal --ref <ref> --title <text> --evidence <passage>]",
-  "  factory queue --id <id> [--text <bullet list> | --file <path>] [--source chat|signal] [--at <iso>]",
+  "  factory queue --id <id> [--text <brief> | --file <path>] [--split] [--source chat|signal] [--at <iso>]",
   "  factory event retire --id <id> --event <event-id>",
   "  factory event resolve --id <id> --event <event-id> --reason <text>",
   "  factory adopt-commits --id <id> --from <ref> --commits <sha,sha> [--policy keep-parent|prefer-source] --expected-head <sha>",
@@ -711,6 +711,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
         text: { type: "string" },
         file: { type: "string" },
         source: { type: "string", default: "chat" },
+        split: { type: "boolean", default: false },
         at: { type: "string" },
       },
       allowPositionals: false,
@@ -720,12 +721,14 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     const text =
       parsed.values.text ??
       (parsed.values.file === undefined ? "" : await readFile(parsed.values.file, "utf8"))
-    // A file is a brief: one event whose text is the whole file. A bullet list in --text still
-    // means one event per item. The old behavior split an eleven-line brief into eleven tasks,
-    // and the driver picked a prose line with no work in it.
-    const whole = parsed.values.file !== undefined && parsed.values.text === undefined
+    // A brief is one event. Splitting was the default once, and it turned a bulleted brief into
+    // eight queued passes from one ticket (AUT-555: eight events, some hours of queue) while a
+    // prose line with no work in it became a pass of its own. `--split` is the explicit way back
+    // to one event per bullet, for the case where the list really is several jobs.
+    const whole = parsed.values.split !== true
+    if (text.trim() === "") return fail("queue needs a brief in --text or --file")
     const items = whole ? [text] : parseBullets(text)
-    if (items.length === 0) return fail("queue needs a bullet list in --text or --file")
+    if (items.length === 0) return fail("queue needs a bullet list when --split is given")
     const at = parsed.values.at ?? new Date().toISOString()
     const { queued, known } = await queueTasks({
       id: parsed.values.id,

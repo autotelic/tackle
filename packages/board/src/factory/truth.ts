@@ -63,10 +63,26 @@ export interface LastReceipt {
   readonly durationMs?: number
 }
 
+/** One queued event, as a curator needs it: the id to retire, and what it is. */
+export interface PendingEvent {
+  readonly id: string
+  readonly kind: string
+  readonly at: string
+  readonly summary: string | undefined
+}
+
 export interface WorkstreamTruth {
   readonly running: RunningPass | null
   readonly pendingEvents: number
   readonly nextEvent: NextEvent | null
+  /**
+   * The queue itself, not only its size.
+   *
+   * A count cannot be curated: retiring meant reading `nextEvent`, retiring it, and reading the
+   * next one — a loop over a document that already held the list. The rows are the same ones
+   * activity ordered, so a chief sees what the driver will pick next.
+   */
+  readonly pending: ReadonlyArray<PendingEvent>
   readonly openDesk: OpenDesk | null
   readonly held: HeldBy | null
   readonly lastReceipt: LastReceipt | null
@@ -130,6 +146,12 @@ export const truthOf = (input: {
     running,
     pendingEvents: input.activity.pending.length,
     nextEvent: next === undefined ? null : { id: next.id, kind: next.kind, at: next.at },
+    pending: input.activity.pending.map((event) => ({
+      id: event.id,
+      kind: event.kind,
+      at: event.at,
+      summary: event.summary,
+    })),
     openDesk,
     held: heldBy({ phase: input.activity.phase, item: openItem }),
     lastReceipt:

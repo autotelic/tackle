@@ -100,6 +100,26 @@ test("a chat list queues each item once, with source and ref", async () => {
   }
 })
 
+test("a bulleted brief is one event, because its bullets are prose", async () => {
+  const home = mkdtempSync(join(tmpdir(), "factory-intake-"))
+  try {
+    const brief = ["Ship AUT-545.", "", "- export the ceiling", "- retire the old flag"].join("\n")
+    const result = await queueTasks({
+      id: "ws",
+      home,
+      at: "2026-11-29T00:00:00.000Z",
+      items: [brief],
+      whole: true,
+    })
+    expect(result.queued).toHaveLength(1)
+    const events = await readEvents({ id: "ws", home })
+    expect(events).toHaveLength(1)
+    expect(events[0]?.payload).toMatchObject({ task: brief })
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
 test("a repeated bullet in one list is one item", async () => {
   const home = mkdtempSync(join(tmpdir(), "factory-intake-"))
   try {

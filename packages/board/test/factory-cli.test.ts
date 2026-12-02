@@ -144,38 +144,55 @@ test("the phase gate accepts the gate card's resume answer", () => {
   }
 })
 
-test("queue takes a chat bullet list in one action and re-runs clean", () => {
+/** Run `factory queue` against a scratch home and return its stdout. */
+const runQueue = (home: string, args: ReadonlyArray<string>): string =>
+  execFileSync(
+    process.execPath,
+    ["--conditions=development", cli, "queue", "--id", record.id, ...args],
+    { encoding: "utf8", env: { ...process.env, FACTORY_HOME: home } },
+  )
+
+const queuedIds = (home: string): ReadonlyArray<string> =>
+  readFileSync(join(home, "workstreams", record.id + ".events.jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line) as { readonly id: string })
+    .map((event) => event.id)
+
+test("queue takes a bulleted brief as one event and re-runs clean", () => {
   const root = mkdtempSync(join(tmpdir(), "factory-queue-"))
   try {
     const home = join(root, "home")
     mkdirSync(join(home, "workstreams"), { recursive: true })
-    const run = () =>
-      execFileSync(
-        process.execPath,
-        [
-          "--conditions=development",
-          cli,
-          "queue",
-          "--id",
-          record.id,
-          // A chat list usually starts with "- "; effect/cli reads a leading dash as an
-          // option unless the value is attached with `=`.
-          "--text=- halve the slow query\n- fix the retry backoff\n",
-        ],
-        { encoding: "utf8", env: { ...process.env, FACTORY_HOME: home } },
-      )
-    expect(run()).toContain("queued 2 of 2 item(s)")
-    expect(run()).toContain("already queued")
+    // A brief usually starts with "- "; effect/cli reads a leading dash as an option
+    // unless the value is attached with `=`. Its bullets are the brief's prose, not eight
+    // jobs: one ticket queued as eight events was eight passes of wall clock.
+    const brief = "--text=- halve the slow query\n- fix the retry backoff\n"
+    expect(runQueue(home, [brief])).toContain("queued 1 of 1 item(s)")
+    expect(runQueue(home, [brief])).toContain("already queued")
+    expect(queuedIds(home)).toEqual(["chat:halve-the-slow-query-fix-the-retry-backoff"])
     const events = readFileSync(join(home, "workstreams", record.id + ".events.jsonl"), "utf8")
       .trim()
       .split("\n")
       .map((line) => JSON.parse(line))
-    expect(events.map((event: { id: string }) => event.id)).toEqual([
-      "chat:halve-the-slow-query",
-      "chat:fix-the-retry-backoff",
-    ])
     expect(events[0].kind).toBe("task")
     expect(events[0].provenance.source).toBe("chat")
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("--split is the explicit way back to one event per bullet", () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-split-"))
+  try {
+    const home = join(root, "home")
+    mkdirSync(join(home, "workstreams"), { recursive: true })
+    const output = runQueue(home, [
+      "--split",
+      "--text=- halve the slow query\n- fix the retry backoff\n",
+    ])
+    expect(output).toContain("queued 2 of 2 item(s)")
+    expect(queuedIds(home)).toEqual(["chat:halve-the-slow-query", "chat:fix-the-retry-backoff"])
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
