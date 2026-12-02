@@ -12,6 +12,10 @@ does not end.
 It is a prompt. Attach this file to a fresh session and it is your standing orders; the
 block in **Start here** is the first message you send.
 
+`TREE.md` is the fifth door and sits upstream of all four: a project's work is measured,
+gated and filed there, and this prompt gets its queue only after that has happened. Read it
+when the workstream does not exist yet.
+
 ---
 
 ## Start here
