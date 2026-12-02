@@ -1,6 +1,7 @@
 import { watch, type FSWatcher } from "node:fs"
 import { activityOf } from "./activity.ts"
 import { deskDir, listDesk, type DeskItem } from "./desk.ts"
+import { readSweepRefusal } from "./sweep.ts"
 import { factoryHome, listWorkstreams, workstreamDir, type Workstream } from "./store.ts"
 import { truthOf, type WorkstreamTruth } from "./truth.ts"
 
@@ -63,6 +64,7 @@ export const servedStatus = async (input?: {
       truth: truthOf({
         activity: await activityOf({ record, now, home: input?.home }),
         desk: desk.filter((item) => item.workstream === record.id),
+        sweep: await readSweepRefusal({ id: record.id, home: input?.home }),
       }),
     })),
   )

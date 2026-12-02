@@ -123,6 +123,16 @@ test("a blocked workstream with an open question is held by that question", () =
   })
 })
 
+test("a refused sweep is visible in the truth, with its reason", () => {
+  // A guard that fires only in the daemon log is a guard nobody can tell fired.
+  const truth = truthOf({
+    activity: activity({ phase: "build", state: "idle" }),
+    desk: [],
+    sweep: { at: "2026-12-02T00:00:00.000Z", reason: "blocked: a held tree is a decision" },
+  })
+  expect(truth.sweep?.reason).toContain("blocked")
+})
+
 test("the queue is served as rows, not only as a count", () => {
   // Curating a queue by retiring nextEvent and re-reading was a loop over a list the
   // document already had; two tickets can be pending and only one of them named.
@@ -185,6 +195,7 @@ test("done and idle workstreams report nothing pretending to be activity", () =>
       pendingEvents: 0,
       nextEvent: null,
       pending: [],
+      sweep: null,
       openDesk: null,
       held: null,
       lastReceipt: null,

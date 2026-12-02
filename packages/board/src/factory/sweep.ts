@@ -37,6 +37,40 @@ export const sweepRefusal = (input: {
   return undefined
 }
 
+/** A sweep may not claim a pass it never had: no receipt, no pass number. */
+export const sweepSubject = (input: { readonly id: string; readonly named: string }): string =>
+  input.named.startsWith(input.id + " worktree (pass ") ? input.id + " sweep" : input.named
+
+/** Where a refused sweep is written, so `status` can show that a guard fired. */
+export const sweepFile = (input: {
+  readonly id: string
+  readonly home?: string | undefined
+}): string => join(workstreamDir(input.home), input.id + ".sweep.json")
+
+export interface SweepRefusalRecord {
+  readonly at: string
+  readonly reason: string
+}
+
+export const readSweepRefusal = async (input: {
+  readonly id: string
+  readonly home?: string | undefined
+}): Promise<SweepRefusalRecord | undefined> => {
+  const text = await readFile(sweepFile(input), "utf8").catch(() => undefined)
+  if (text === undefined) return undefined
+  // oxlint-disable-next-line plumb-effect/no-try-catch -- a corrupt note is not a refusal
+  try {
+    const decoded: unknown = JSON.parse(text)
+    if (typeof decoded !== "object" || decoded === null) return undefined
+    const value = decoded as { readonly at?: unknown; readonly reason?: unknown }
+    return typeof value.at === "string" && typeof value.reason === "string"
+      ? { at: value.at, reason: value.reason }
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+
 export interface SweepResult {
   readonly ok: boolean
   readonly commit?: string | undefined
@@ -108,6 +142,9 @@ export const sweepDirty = async (input: {
     unexplained,
   })
   if (refusal !== undefined) {
+    // Visible where a reader looks: `status --json` serves this as `sweep`. A guard that fires
+    // only in the daemon log is a guard nobody can tell fired.
+    await writeFile(sweepFile(input), JSON.stringify({ at: input.at, reason: refusal }) + "\n")
     console.log("factory daemon: " + input.id + " not swept — " + refusal)
     return { ok: true }
   }
@@ -118,8 +155,7 @@ export const sweepDirty = async (input: {
     pass: used + 1,
     home: input.home,
   })
-  // A sweep is not a pass: the fallback's 'pass N' would invent a receipt that does not exist.
-  const subject = named.startsWith(input.id + " worktree (pass ") ? input.id + " sweep" : named
+  const subject = sweepSubject({ id: input.id, named })
   const added = stageShipPaths({ path: record.path, scratch: selection.scratch })
   if (added.status !== 0) return { ok: false, reason: "SweepAddFailed: " + added.stderr }
   const committed = git(record.path, ["commit", "--no-verify", "-m", subject])
