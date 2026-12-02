@@ -6,6 +6,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 
+import { appendEvent } from "../src/factory/events.ts"
+
 const cli = fileURLToPath(new URL("../src/factory/cli.ts", import.meta.url))
 
 const record = {
@@ -193,6 +195,49 @@ test("--split is the explicit way back to one event per bullet", () => {
     ])
     expect(output).toContain("queued 2 of 2 item(s)")
     expect(queuedIds(home)).toEqual(["chat:halve-the-slow-query", "chat:fix-the-retry-backoff"])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("retiring a Linear event advances that cursor, so the poll cannot re-emit it", async () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-retire-event-"))
+  try {
+    const home = join(root, "home")
+    mkdirSync(join(home, "workstreams"), { recursive: true })
+    const file = join(home, "workstreams", record.id + ".json")
+    writeFileSync(file, JSON.stringify(record, null, 2) + "\n")
+    const at = "2026-11-29T06:00:00.000Z"
+    await appendEvent({
+      id: record.id,
+      home,
+      event: {
+        id: "linear:issue:uuid-a",
+        kind: "issue",
+        at,
+        payload: { identifier: "AUT-545", title: "AUT-545 export the ceiling" },
+        status: "pending",
+      },
+    })
+    const output = execFileSync(
+      process.execPath,
+      [
+        "--conditions=development",
+        cli,
+        "event",
+        "retire",
+        "--id",
+        record.id,
+        "--event",
+        "linear:issue:uuid-a",
+        "--reason",
+        "echo of our own write",
+      ],
+      { encoding: "utf8", env: { ...process.env, FACTORY_HOME: home } },
+    )
+    expect(output).toContain("linear cursor at " + at)
+    const after = JSON.parse(readFileSync(file, "utf8"))
+    expect(after.cursors.linear).toBe(at)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

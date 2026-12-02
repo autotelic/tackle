@@ -637,6 +637,26 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     if (parsed.values.id === undefined || parsed.values.event === undefined)
       return fail("event " + argv[1] + " needs --id and --event")
     await consumeEvents({ id: parsed.values.id, ids: [parsed.values.event] })
+    // Retiring a Linear event without moving the cursor is how it comes back: the next poll reads
+    // the cursor, the issue is still open, and the same id is offered again. Advance that kind's
+    // cursor to the event's own time, so a re-poll cannot re-emit what a human already dismissed.
+    const record = await readWorkstream({ id: parsed.values.id })
+    const retired =
+      record === undefined
+        ? undefined
+        : (await readEvents({ id: parsed.values.id })).find(
+            (event) => event.id === parsed.values.event,
+          )
+    const advanced =
+      record !== undefined &&
+      retired !== undefined &&
+      retired.id.startsWith("linear:") &&
+      Date.parse(retired.at) > Date.parse(record.cursors.linear || "1970-01-01T00:00:00.000Z")
+    if (advanced && record !== undefined && retired !== undefined) {
+      await writeWorkstream({
+        record: { ...record, cursors: { ...record.cursors, linear: retired.at } },
+      })
+    }
     console.log(
       "factory: event " +
         parsed.values.event +
@@ -644,6 +664,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
         (argv[1] === "resolve" ? "resolved" : "retired") +
         " for " +
         parsed.values.id +
+        (advanced && retired !== undefined ? " (linear cursor at " + retired.at + ")" : "") +
         (parsed.values.reason === undefined ? "" : " — " + parsed.values.reason),
     )
     return
