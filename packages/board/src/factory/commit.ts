@@ -2,6 +2,32 @@ import { spawnSync } from "node:child_process"
 import { dirname, basename } from "node:path"
 import { readEvents, type Event } from "./events.ts"
 
+/**
+ * The staged paths that carry a conflict marker.
+ *
+ * A sweeper shipped `<<<<<<< HEAD` into a test file once, and the false red CI that followed cost a
+ * night of chasing an inherited failure. A conflicted tree is a blocked tree: neither a pass nor a
+ * sweep may commit one, and the refusal names the paths so whoever is mid-merge can finish it.
+ */
+export const stagedConflict = (path: string): ReadonlyArray<string> => {
+  const diff = spawnSync("git", ["-C", path, "diff", "--cached", "-U0"], { encoding: "utf8" })
+  if (diff.status !== 0) return []
+  const files: Array<string> = []
+  let current: string | undefined
+  for (const line of (diff.stdout ?? "").split("\n")) {
+    const header = /^diff --git a\/(.+) b\/(.+)$/u.exec(line)
+    if (header !== null) {
+      current = header[2]
+      continue
+    }
+    // A diff line is one status character and then the content; the marker is the content.
+    const content = line.slice(1)
+    if (/^(?:<{7}|={7}|>{7})/u.test(content) && current !== undefined && !files.includes(current))
+      files.push(current)
+  }
+  return files
+}
+
 /** The paths a `git status --porcelain` line list changed. */
 export const changedPaths = (status: string): ReadonlyArray<string> =>
   status

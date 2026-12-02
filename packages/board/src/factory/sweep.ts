@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process"
 import { readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { alive } from "@autotelic/room/run"
-import { selectShipPaths, stageShipPaths, subjectFor } from "./commit.ts"
+import { selectShipPaths, stageShipPaths, stagedConflict, subjectFor } from "./commit.ts"
 import { passesUsed, priorReceipt, runningPass } from "./kernel.ts"
 import { readWorkstream, workstreamDir, writeWorkstream } from "./store.ts"
 
@@ -175,6 +175,16 @@ export const sweepDirty = async (input: {
   })
   const subject = sweepSubject({ id: input.id, named })
   const added = stageShipPaths({ path: record.path, scratch: selection.scratch })
+  // A sweeper once committed conflict markers and turned a merge into a red CI nobody could
+  // explain. Refuse, and leave the note a human can read in `status`.
+  const conflicts = stagedConflict(record.path)
+  if (conflicts.length > 0) {
+    await writeFile(
+      sweepFile(input),
+      JSON.stringify({ at: input.at, reason: "conflict markers: " + conflicts.join(", ") }) + "\n",
+    )
+    return { ok: false, reason: "ConflictMarkers: " + conflicts.join(", ") }
+  }
   if (added.status !== 0) return { ok: false, reason: "SweepAddFailed: " + added.stderr }
   const committed = git(record.path, ["commit", "--no-verify", "-m", subject])
   if (committed.status !== 0)

@@ -18,6 +18,7 @@ import { appendEvent, consumeEvents, readEvents, type Event } from "./events.ts"
 import {
   changedPaths,
   dirtyRefusal,
+  stagedConflict,
   selectShipPaths,
   stageShipPaths,
   subjectFor,
@@ -1673,6 +1674,27 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
         // Build may commit code that does not compile. The repo's pre-commit hook runs the whole
         // typecheck, so letting it fire here turns a correct in-progress edit into a lost pass.
         // Landing runs the gates; the build-phase ship is a checkpoint, not the gate.
+        // A conflicted tree is a blocked tree: refusing here is cheaper than a red CI nobody can
+        // explain, and the refusal names the paths.
+        const conflicts = stagedConflict(record.path)
+        if (conflicts.length > 0) {
+          const journal = await snapshotJournal({
+            id: record.id,
+            pass,
+            at: input.at,
+            status: "failed",
+            home: input.home,
+          })
+          const failed: Receipt = {
+            ...receipt,
+            status: "failed",
+            exit: -1,
+            journal,
+            filesTouched: conflicts,
+          }
+          await writeReceipt({ id: input.id, receipt: failed, home: input.home })
+          return { ok: false, reason: "ConflictMarkers: " + conflicts.join(", "), receipt: failed }
+        }
         const commitArgs =
           record.phase === "build"
             ? ["-C", record.path, "commit", "--no-verify", "-m", subject]
