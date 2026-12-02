@@ -29,7 +29,7 @@ import {
   readEvents,
   type Provenance,
 } from "./events.ts"
-import { parseBullets, queueTasks } from "./intake.ts"
+import { namedTickets, parseBullets, queueTasks, secondTickets } from "./intake.ts"
 import { heldBy, type WorkstreamTruth } from "./truth.ts"
 import { runPass } from "./kernel.ts"
 import {
@@ -120,6 +120,7 @@ const usage = [
   "  factory conventions --id <id> [--path AGENTS.md]",
   "  factory retire --id <id> [--close-pr]",
   "  factory ignore --id <id> [--kind linear:issue:*] [--reason <text>] [--by <who>] [--off]",
+  "      suppressed events are not deleted: --off queues them on the next poll",
   "  factory daemon start --worker <command> [--interval <ms>]",
   "  factory daemon run --worker <command> [--interval <ms>]",
   "  factory daemon stop",
@@ -753,11 +754,11 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     // both, commits neither, and the wall clock is spent. Refuse it where the brief enters, and name
     // the ids so the author can split without reading the event log.
     if (whole) {
-      const named = [...new Set(text.match(/\b[A-Z][A-Z0-9]*-[0-9]+\b/gu) ?? [])]
-      if (named.length > 1)
+      const refused = secondTickets(text)
+      if (refused.length > 0)
         return fail(
           "A brief names one ticket. This one names " +
-            named.join(", ") +
+            namedTickets(text).join(", ") +
             "; split it before queueing.",
         )
     }

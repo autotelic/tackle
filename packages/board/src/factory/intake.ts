@@ -28,6 +28,82 @@ export const slugOf = (text: string): string => {
   return slug === "" ? "item" : slug.slice(0, 80)
 }
 
+/** A ticket identifier as a brief writes it: AUT-524, TAC-15, ENG-7. */
+const TICKET = /\b[A-Z][A-Z0-9]*-[0-9]+\b/gu
+/** The words a brief uses when it is pointing at another ticket rather than asking for it. */
+const REFERENCE_WORD = /\b(?:see|supersedes|superseded by|per|fixes|replaces)\b/iu
+
+/**
+ * Characters that sit inside a reference: backticks, quotes, or parentheses.
+ *
+ * A brief that says 'AUT-557 replaces the literal that AUT-556 left behind' is naming one
+ * ticket and pointing at another; refusing the pointer pushes the author into prose, and the
+ * ticket link disappears. Marking the spans is cheaper than parsing the sentence.
+ */
+const referenceSpans = (text: string): ReadonlyArray<readonly [number, number]> => {
+  const spans: Array<readonly [number, number]> = []
+  for (const [open, close] of [
+    ["`", "`"],
+    ['"', '"'],
+    ["'", "'"],
+    ["(", ")"],
+  ] as ReadonlyArray<readonly [string, string]>) {
+    let from = text.indexOf(open)
+    while (from !== -1) {
+      const to = text.indexOf(close, from + 1)
+      if (to === -1) break
+      spans.push([from, to] as const)
+      from = text.indexOf(open, to + 1)
+    }
+  }
+  return spans
+}
+
+/**
+ * The identifiers a brief names as work, beyond its first.
+ *
+ * The first identifier is the ticket. A later one is a reference when it is quoted, bracketed,
+ * or introduced by a word like 'see'; anything else is a second job in one pass's budget, and
+ * is returned here so the caller can refuse it by name.
+ */
+export const secondTickets = (text: string): ReadonlyArray<string> => {
+  const spans = referenceSpans(text)
+  const inside = (at: number, end: number): boolean =>
+    spans.some(([from, to]) => at >= from && end <= to)
+  const found: Array<{ readonly id: string; readonly at: number; readonly end: number }> = []
+  for (const match of text.matchAll(TICKET)) {
+    const at = match.index ?? 0
+    found.push({ id: match[0], at, end: at + match[0].length })
+  }
+  const [work] = found
+  if (work === undefined) return []
+  const refused: Array<string> = []
+  for (const ticket of found.slice(1)) {
+    if (ticket.id === work.id) continue
+    if (inside(ticket.at, ticket.end)) continue
+    // Clause-scoped: 'AUT-557 replaces the literal that AUT-556 left behind' points at AUT-556,
+    // while 'AUT-557 replaces the literal. Also close AUT-531.' asks for a second ticket.
+    const clauseStart = Math.max(
+      0,
+      ...[".", ";", ":", "!", "?", "\n"].map(
+        (stop) => text.lastIndexOf(stop, ticket.at - 1) + 1,
+      ),
+    )
+    if (REFERENCE_WORD.test(text.slice(clauseStart, ticket.at))) continue
+    if (!refused.includes(ticket.id)) refused.push(ticket.id)
+  }
+  return refused
+}
+
+/** Every distinct identifier a brief names, in reading order: the work, then the rest. */
+export const namedTickets = (text: string): ReadonlyArray<string> => {
+  const seen: Array<string> = []
+  for (const match of text.matchAll(TICKET)) {
+    if (!seen.includes(match[0])) seen.push(match[0])
+  }
+  return seen
+}
+
 /**
  * Queue a list of tasks in one action.
  *
