@@ -315,6 +315,10 @@ export interface Receipt {
    * still include the parent's files, because our own merge-resolution commits carry parent content
    * as our diff. No diff-based range separates 'our lint debt' from 'the parent's content we
    * brought in' — only path ownership would, and that rule is declined for good reasons.
+   *
+   * This exception shrinks when the repository's own lint debt shrinks; the repository names its
+   * debts (its conventions, its baseline ticket), and the factory does not carry one repo's
+   * numbers in a field every repo reads.
    */
   readonly hook?: "skipped-merge" | undefined
   /** Paths this pass shipped that no event's contract text names. Visible, not refused. */
