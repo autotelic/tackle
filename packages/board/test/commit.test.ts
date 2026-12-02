@@ -34,6 +34,37 @@ test("a chat task is attributed to the workstream, never to its prompt", async (
   }
 })
 
+test("the pass's own ticket outranks a path that appears nowhere in it", async () => {
+  const home = mkdtempSync(join(tmpdir(), "factory-subject-own-"))
+  try {
+    await appendEvent({
+      id: "ws",
+      home,
+      event: {
+        id: "linear:issue:uuid-439",
+        kind: "issue",
+        at: "2026-11-29T00:00:00.000Z",
+        payload: {
+          identifier: "AUT-439",
+          title: "Files get provenance from the link",
+          description: "No path is named here at all.",
+        },
+        status: "pending",
+      },
+    })
+    const subject = await subjectFor({
+      id: "ws",
+      home,
+      changed: ["packages/domain/src/documentation/scan.ts"],
+      pass: 1,
+      events: ["linear:issue:uuid-439"],
+    })
+    expect(subject).toBe("AUT-439")
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
 test("a matched ticket is named by its identifier, not by its title", async () => {
   const home = mkdtempSync(join(tmpdir(), "factory-subject-issue-"))
   try {

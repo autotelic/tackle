@@ -1501,6 +1501,7 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
           id: record.id,
           changed: selection.paths,
           pass,
+          events: receipt.events,
           home: input.home,
         })
         const added = stageShipPaths({ path: record.path, scratch: selection.scratch })

@@ -151,11 +151,23 @@ export const subjectFor = async (input: {
   readonly id: string
   readonly changed: ReadonlyArray<string>
   readonly pass: number
+  /** The events this pass consumed; their identifiers outrank anything inferred from paths. */
+  readonly events?: ReadonlyArray<string> | undefined
   readonly home?: string | undefined
 }): Promise<string> => {
   // A consumed event still owns the files its contract named. Include history so a pass that
   // finished after its event was consumed is not attributed to the next ticket by accident.
   const events = await readEvents({ id: input.id, home: input.home })
+  // The pass's own events come first. A commit made for AUT-439 says AUT-439 even when the
+  // changed paths appear nowhere in the ticket's text: path matching exists for files a previous
+  // pass left in the tree, not as the primary source of which ticket this pass served.
+  const own = (input.events ?? []).flatMap((eventId) => {
+    const event = events.find((candidate) => candidate.id === eventId)
+    if (event === undefined) return []
+    const label = labelOf(event)
+    return label === undefined ? [] : [label]
+  })
+  if (own.length > 0) return own[0]!
   const matched = events.flatMap((event) => {
     const text = textOf(event.payload)
     const label = labelOf(event)
