@@ -294,6 +294,16 @@ export const subjectFor = async (input: {
 }
 
 /**
+ * Paths that are workspace machinery, never a pass's work.
+ *
+ * `.factory/continuity.md` reached a feature branch once, because a pass wrote it into the tree it
+ * was about to commit and an untracked file created during a pass ships with that pass. Over
+ * 1,500 passes that is arithmetic, not carelessness: the note lives outside the repo, and a path
+ * that is inside one but belongs to the workspace is refused here rather than trusted to habit.
+ */
+const WORKSPACE_PATHS = [".factory/", ".git/", ".room/", "node_modules/"]
+
+/**
  * Which dirty paths the factory is allowed to commit.
  *
  * Tracked files are the branch's own history and always ship. An untracked path ships only when
@@ -352,16 +362,19 @@ export const selectShipPaths = async (input: {
       // knows nothing about the pass, so it keeps the contract-only rule.
       const own =
         entry.untracked && input.preexisting !== undefined && !input.preexisting.includes(path)
-      const allowed =
-        !entry.untracked ||
-        own ||
-        named.has(path) ||
-        isTestSibling(path, named, trackedStems) ||
-        ([...namedDirectories].some(
-          (directory) => dirname(path) === directory || dirname(path).startsWith(directory + "/"),
-        ) &&
-          isSourcePath(path)) ||
-        (isSourcePath(path) && changedDirectories.has(dirname(path)))
+      // Workspace machinery is never a pass's work, tracked or not.
+      const machinery = WORKSPACE_PATHS.some((prefix) => path.startsWith(prefix))
+      const allowed = machinery
+        ? false
+        : !entry.untracked ||
+          own ||
+          named.has(path) ||
+          isTestSibling(path, named, trackedStems) ||
+          ([...namedDirectories].some(
+            (directory) => dirname(path) === directory || dirname(path).startsWith(directory + "/"),
+          ) &&
+            isSourcePath(path)) ||
+          (isSourcePath(path) && changedDirectories.has(dirname(path)))
       if (allowed) paths.push(path)
       else scratch.push(path)
     }
