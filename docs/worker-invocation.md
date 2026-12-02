@@ -154,7 +154,7 @@ straight to the pass.
 set -eu
 case "${FACTORY_PHASE:-build}" in
   build) ;;
-  *) pnpm -r --filter './packages/*' build ;;
+  *) pnpm -r build ;;
 esac
 exec /Users/togmund/autotelic/tackle/scripts/factory-pi-worker.sh
 ```
@@ -162,10 +162,23 @@ exec /Users/togmund/autotelic/tackle/scripts/factory-pi-worker.sh
 A boot that fails exits non-zero: the pass is charged and recorded as failed, which is the
 honest outcome — a pass that could not build its own tree should not be reported as done.
 
+Build what the loader needs, not only what `tsc` needs. One workstream measured five builds
+before its REST suite would start: two failed at `tsc` (a missing workspace package), one was
+a stale file in the parent branch and needed a rebase rather than a build, and two — a
+package and `services/db` — failed only at mocha's loader with `ERR_MODULE_NOT_FOUND`,
+because the workspace symlink satisfies `tsc` while the runtime needs `dist`. A
+`--filter './packages/*'` build therefore covers most of it and misses `services/*`
+entirely; `pnpm -r build` runs everything with a build script. The corollary is the reason
+this belongs to ready/landing and not to the pass: four of those five failures are invisible
+to a build pass, so no amount of care in the pass would have found them.
+
 The environment a wrapper receives is the pass's own: `FACTORY_WORKSTREAM`, `FACTORY_PASS`,
 `FACTORY_PHASE`, `FACTORY_PROJECT`, `FACTORY_CONTINUITY`, `FACTORY_PROMPT`. Any per-workstream
 resource a repo parameterises — a compose project, a test database, a port — derives from
 `FACTORY_WORKSTREAM`, which is stable for the life of the workstream and unique on the host.
+A workstream record may also carry a reserved `ports` block, but only when one was allocated at
+adoption; `ports.db` is null on at least one live record, so a script must fall back to a port
+derived from the id rather than assuming the block exists.
 Two workstreams sharing a fixed `docker compose -p` name is a boot bug in the repo's scripts:
 the second `down -v` kills the first mid-seed, and the failure surfaces as flakiness in
 whichever branch the chief held. Parameterise; do not serialise with a lock, and do not retry —
