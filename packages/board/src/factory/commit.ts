@@ -142,15 +142,37 @@ const isTestSibling = (
 /**
  * The ticket a commit may be attributed to: an identifier, and nothing else.
  *
- * A chat task's first line is a prompt, not a subject — taking it made `git log` a transcript
- * (155 of ~560 subjects prompt-shaped, three identical) instead of a history. A task with no
- * identifier belongs to the workstream, and its measurements belong in the body.
+ * A chat task's first line is a prompt, not a subject. What counts, in order: the issue event's
+ * own identifier; the one identifier a task's text names; the provenance ref when it is
+ * identifier-shaped. A task that names two tickets has no subject to give, and says so by
+ * returning undefined — the workstream fallback is honest about that.
  */
 const labelOf = (event: Event): string | undefined => {
   const payload = event.payload
   if (typeof payload !== "object" || payload === null) return undefined
-  const value = payload as { readonly identifier?: unknown }
-  return typeof value.identifier === "string" ? value.identifier : undefined
+  const value = payload as { readonly identifier?: unknown; readonly task?: unknown }
+  if (typeof value.identifier === "string" && value.identifier !== "") return value.identifier
+  if (typeof value.task === "string") {
+    const named = [...new Set(value.task.match(/\b[A-Z][A-Z0-9]*-[0-9]+\b/gu) ?? [])]
+    if (named.length === 1) return named[0]
+  }
+  const ref = event.provenance?.ref
+  return typeof ref === "string" && /^[A-Z][A-Z0-9]*-[0-9]+$/u.test(ref) ? ref : undefined
+}
+
+/**
+ * Dirty paths no earlier pass explains.
+ *
+ * A pass starts on a clean tree or on the previous pass's own leftovers; anything else is a
+ * human's uncommitted work, and shipping it under this pass's subject has already put a planted
+ * comment into a ticket's history once.
+ */
+export const unexplainedPaths = (
+  dirty: ReadonlyArray<string>,
+  explained: ReadonlyArray<string>,
+): ReadonlyArray<string> => {
+  const known = new Set(explained)
+  return dirty.filter((path) => !known.has(path))
 }
 
 /**

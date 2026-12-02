@@ -26,6 +26,10 @@ const StoredPass = Schema.Struct({
   pid: Schema.optional(Schema.Finite),
   checkpoint: Schema.optional(Schema.String),
   exit: Schema.optional(Schema.Finite),
+  commit: Schema.optional(Schema.String),
+  // What the pass shipped, so `factory status` can say what to check without reading receipts.
+  filesTouched: Schema.optional(Schema.Array(Schema.String)),
+  testsShipped: Schema.optional(Schema.Array(Schema.String)),
   quality: Schema.optional(
     Schema.Struct({ before: Quality, after: Quality, regressed: Schema.Boolean }),
   ),
@@ -148,6 +152,9 @@ export const activityOf = async (input: {
       pid: decoded.success.pid,
       checkpoint: decoded.success.checkpoint,
       exit: decoded.success.exit,
+      commit: decoded.success.commit,
+      filesTouched: decoded.success.filesTouched,
+      testsShipped: decoded.success.testsShipped,
     }
     passes.push(
       decoded.success.quality === undefined ? base : { ...base, quality: decoded.success.quality },

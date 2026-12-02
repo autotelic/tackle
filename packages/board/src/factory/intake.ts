@@ -85,9 +85,7 @@ export const secondTickets = (text: string): ReadonlyArray<string> => {
     // while 'AUT-557 replaces the literal. Also close AUT-531.' asks for a second ticket.
     const clauseStart = Math.max(
       0,
-      ...[".", ";", ":", "!", "?", "\n"].map(
-        (stop) => text.lastIndexOf(stop, ticket.at - 1) + 1,
-      ),
+      ...[".", ";", ":", "!", "?", "\n"].map((stop) => text.lastIndexOf(stop, ticket.at - 1) + 1),
     )
     if (REFERENCE_WORD.test(text.slice(clauseStart, ticket.at))) continue
     if (!refused.includes(ticket.id)) refused.push(ticket.id)

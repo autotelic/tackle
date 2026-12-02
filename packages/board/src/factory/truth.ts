@@ -61,6 +61,12 @@ export interface LastReceipt {
   readonly checkpoint: string | null
   /** The pass's own wall time, when its final receipt recorded one. */
   readonly durationMs?: number
+  /** The commit the pass shipped; null when it shipped none. */
+  readonly commit?: string | null
+  /** Every path the pass shipped: the explanation a dirty tree is checked against. */
+  readonly filesTouched?: ReadonlyArray<string>
+  /** Test files the pass shipped, by path. Not a claim that they ran. */
+  readonly testsShipped?: ReadonlyArray<string>
 }
 
 /** One queued event, as a curator needs it: the id to retire, and what it is. */
@@ -162,6 +168,9 @@ export const truthOf = (input: {
             status: pass.status,
             at: pass.at,
             checkpoint: pass.checkpoint ?? null,
+            commit: pass.commit ?? null,
+            filesTouched: pass.filesTouched ?? [],
+            testsShipped: pass.testsShipped ?? [],
             ...(pass.durationMs === undefined ? {} : { durationMs: pass.durationMs }),
           },
   }

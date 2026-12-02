@@ -58,6 +58,10 @@ test("a live pass is named with its pid and start, not just the word running", (
     status: "running",
     at: "2026-11-23T01:02:03.000Z",
     checkpoint: null,
+    // A pass that shipped nothing names no commit and no files; empty is not "unknown".
+    commit: null,
+    filesTouched: [],
+    testsShipped: [],
   })
 })
 

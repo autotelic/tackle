@@ -3,8 +3,77 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, test } from "vitest"
-import { selectShipPaths, subjectFor, testFilesOf } from "../src/factory/commit.ts"
+import {
+  selectShipPaths,
+  subjectFor,
+  testFilesOf,
+  unexplainedPaths,
+} from "../src/factory/commit.ts"
 import { appendEvent } from "../src/factory/events.ts"
+
+test("a Linear-sourced task is attributed by the ticket its text names", async () => {
+  const home = mkdtempSync(join(tmpdir(), "factory-subject-source-"))
+  try {
+    await appendEvent({
+      id: "ws",
+      home,
+      event: {
+        id: "task-1796244490030",
+        kind: "task",
+        at: "2026-11-29T00:00:00.000Z",
+        payload: {
+          task: "AUT-613 (2.1a) claimed and closed in one pass: listFiles filters ready rows",
+          source: "linear",
+          ref: "AUT-613",
+        },
+        status: "pending",
+      },
+    })
+    const subject = await subjectFor({
+      id: "ws",
+      home,
+      changed: ["packages/domain/src/documentation/project-files/queries.ts"],
+      pass: 4,
+      events: ["task-1796244490030"],
+    })
+    expect(subject).toBe("AUT-613")
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test("a task naming two tickets has no subject to give, and says so", async () => {
+  const home = mkdtempSync(join(tmpdir(), "factory-subject-two-"))
+  try {
+    await appendEvent({
+      id: "ws",
+      home,
+      event: {
+        id: "task-two",
+        kind: "task",
+        at: "2026-11-29T00:00:00.000Z",
+        payload: { task: "Close AUT-524 and decide AUT-531: both ceilings." },
+        status: "pending",
+      },
+    })
+    const subject = await subjectFor({
+      id: "ws",
+      home,
+      changed: ["packages/board/src/factory/limit.ts"],
+      pass: 5,
+      events: ["task-two"],
+    })
+    expect(subject).toBe("ws worktree (pass 5)")
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test("dirty paths are explained by the previous pass or they are refused", () => {
+  expect(unexplainedPaths(["a.ts", "b.ts"], ["a.ts"])).toEqual(["b.ts"])
+  expect(unexplainedPaths(["a.ts"], ["a.ts", "b.ts"])).toEqual([])
+  expect(unexplainedPaths([], [])).toEqual([])
+})
 
 test("the receipt names the test files a pass shipped, without claiming they ran", () => {
   expect(

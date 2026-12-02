@@ -15,7 +15,14 @@ import { seedContinuity } from "./continuity.ts"
 import { listDesk, raiseDesk, readAnswer, readDesk } from "./desk.ts"
 import { newestDesk } from "./truth.ts"
 import { appendEvent, consumeEvents, readEvents, type Event } from "./events.ts"
-import { selectShipPaths, stageShipPaths, subjectFor, testFilesOf } from "./commit.ts"
+import {
+  changedPaths,
+  selectShipPaths,
+  stageShipPaths,
+  subjectFor,
+  testFilesOf,
+  unexplainedPaths,
+} from "./commit.ts"
 import { baseWorkerEnv, prepareWorkstreamCredentials, resolveCredentialEnv } from "./executor.ts"
 import { snapshotJournal } from "./journal.ts"
 import { observeUsage, recordObservation } from "./ledger.ts"
@@ -297,6 +304,10 @@ export interface Receipt {
   readonly noWork?: boolean | undefined
   /** Test files this pass shipped, by path. Not a claim that they ran: the claim to check. */
   readonly testsShipped?: ReadonlyArray<string> | undefined
+  /** Every path this pass shipped. The explanation the next pass's dirty-tree guard reads. */
+  readonly filesTouched?: ReadonlyArray<string> | undefined
+  /** Paths already dirty when the pass started, whether explained or deliberately allowed. */
+  readonly dirtyAtStart?: ReadonlyArray<string> | undefined
   readonly pid?: number | undefined
   readonly quality?: {
     readonly before: Quality
@@ -362,6 +373,32 @@ const receiptFile = (input: {
   readonly pass: number
   readonly home?: string | undefined
 }): string => join(receiptsDir(input), String(input.pass).padStart(4, "0") + ".json")
+
+/**
+ * The paths the previous pass shipped.
+ *
+ * Only a completed pass explains a dirty tree; a missing, malformed or older receipt explains
+ * nothing, so the guard refuses rather than guessing that the leftovers are the factory's.
+ */
+const priorFilesTouched = async (input: {
+  readonly id: string
+  readonly pass: number
+  readonly home?: string | undefined
+}): Promise<ReadonlyArray<string>> => {
+  const text = await readFile(receiptFile(input), "utf8").catch(() => undefined)
+  if (text === undefined) return []
+  // oxlint-disable-next-line plumb-effect/no-try-catch -- a stale receipt explains nothing
+  try {
+    const decoded: unknown = JSON.parse(text)
+    if (typeof decoded !== "object" || decoded === null) return []
+    const value = (decoded as { readonly filesTouched?: unknown }).filesTouched
+    return Array.isArray(value)
+      ? value.filter((path): path is string => typeof path === "string")
+      : []
+  } catch {
+    return []
+  }
+}
 
 /**
  * Count the charged passes for a workstream from its receipts.
@@ -1238,6 +1275,28 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
       : { room: binding.id, socket: booted.socket, pid: booted.pid, started: booted.started }
 
   const pass = used + 1
+  // A pass starts on a clean tree or on the previous pass's own leftovers. A tree dirty by
+  // anything else is someone's uncommitted work: shipping it under this pass's subject is how a
+  // human edit gets reviewed as a pass's (AUT-613 pass 4 committed a planted comment under the
+  // pass's own subject while the pass reported it "left as found"). Refuse, name the paths, and
+  // let a human either commit them or set FACTORY_ALLOW_DIRTY=1 to ship them deliberately.
+  const dirtyAtStart = (() => {
+    const status = spawnSync("git", ["-C", record.path, "status", "--porcelain"], {
+      encoding: "utf8",
+    })
+    return status.status === 0 ? changedPaths(status.stdout ?? "") : []
+  })()
+  const explained =
+    pass > 1 ? await priorFilesTouched({ id: record.id, pass: pass - 1, home: input.home }) : []
+  const unexplained = unexplainedPaths(dirtyAtStart, explained)
+  if (unexplained.length > 0 && process.env["FACTORY_ALLOW_DIRTY"] !== "1")
+    return {
+      ok: false,
+      reason:
+        "DirtyWorktree: uncommitted paths no pass explains: " +
+        unexplained.join(", ") +
+        " (commit them, or set FACTORY_ALLOW_DIRTY=1 to ship them with this pass)",
+    }
   const startHeadResult = spawnSync("git", ["-C", record.path, "rev-parse", "HEAD"], {
     encoding: "utf8",
   })
@@ -1792,7 +1851,9 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     pushedAt: pushed ? commitAt : undefined,
     quality: { before, after, regressed },
     journal,
+    filesTouched: changed,
     testsShipped: testFilesOf(changed),
+    ...(dirtyAtStart.length === 0 ? {} : { dirtyAtStart }),
     ...(compress === undefined ? {} : { compress }),
   }
   await writeReceipt({ id: record.id, receipt: done, home: input.home })
