@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process"
-import { readFile, writeFile } from "node:fs/promises"
+import { readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { alive } from "@autotelic/room/run"
 import { selectShipPaths, stageShipPaths, subjectFor } from "./commit.ts"
@@ -102,7 +102,12 @@ export const sweepDirty = async (input: {
   const status = git(record.path, ["status", "--porcelain"])
   if (status.status !== 0)
     return { ok: false, reason: "SweepStatusFailed: " + (status.stderr ?? "").trim() }
-  if ((status.stdout ?? "").trim() === "") return { ok: true }
+  if ((status.stdout ?? "").trim() === "") {
+    // A clean tree is the refusal resolved: leaving the note behind would keep telling a reader
+    // that a guard fired long after it stopped having anything to guard.
+    await rm(sweepFile(input), { force: true })
+    return { ok: true }
+  }
   const usedBefore = await passesUsed({ id: input.id, home: input.home })
   const selection = await selectShipPaths({
     id: input.id,
@@ -128,11 +133,13 @@ export const sweepDirty = async (input: {
   }
   if (selection.paths.length === 0) return { ok: true }
   // The same explanation the pass guard reads: the previous receipt's shipped files.
-  const prior = await priorReceipt({
-    id: input.id,
-    pass: usedBefore + 1,
-    home: input.home,
-  })
+  // The newest receipt is numbered `usedBefore`, not `usedBefore + 1`: `passesUsed` counts the
+  // files already written. Reading one past the end explained nothing and refused every leftover
+  // as unexplained, including the pass's own test file that the receipt names.
+  const prior =
+    usedBefore > 0
+      ? await priorReceipt({ id: input.id, pass: usedBefore, home: input.home })
+      : undefined
   const explained = prior?.filesTouched ?? []
   const unexplained = selection.paths.filter((path) => !explained.includes(path))
   const refusal = sweepRefusal({
@@ -169,6 +176,7 @@ export const sweepDirty = async (input: {
     if (pushed.status !== 0)
       return { ok: false, commit, reason: "SweepPushFailed: " + (pushed.stderr ?? "").trim() }
   }
+  await rm(sweepFile(input), { force: true })
   await writeWorkstream({
     record: { ...record, head: commit, updatedAt: input.at },
     home: input.home,
