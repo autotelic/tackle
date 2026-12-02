@@ -60,7 +60,9 @@ test("every operator control has a fixture, so a new one fails here and not in p
   // fails this test instead of vanishing during a pass.
   const covered = new Set([...Object.keys(FIXTURES), ...NOT_EXERCISED])
   expect([...OPERATOR_OWNED].filter((key) => !covered.has(key))).toEqual([])
-  expect([...covered].filter((key) => !(OPERATOR_OWNED as ReadonlyArray<string>).includes(key))).toEqual([])
+  expect(
+    [...covered].filter((key) => !(OPERATOR_OWNED as ReadonlyArray<string>).includes(key)),
+  ).toEqual([])
 })
 
 test("a pass cannot write its stale copy over any operator control", async () => {

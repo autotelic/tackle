@@ -3,7 +3,7 @@ import { readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { alive } from "@autotelic/room/run"
 import { selectShipPaths, stageShipPaths, subjectFor } from "./commit.ts"
-import { passesUsed, runningPass } from "./kernel.ts"
+import { passesUsed, priorReceipt, runningPass } from "./kernel.ts"
 import { readWorkstream, workstreamDir, writeWorkstream } from "./store.ts"
 
 /**
@@ -14,6 +14,29 @@ import { readWorkstream, workstreamDir, writeWorkstream } from "./store.ts"
  * is the durable record of what happened. Build-phase commits skip hooks; landing still runs its
  * gates. The pending events stay pending: a sweep ships evidence, it does not claim a ticket.
  */
+/**
+ * Whether the sweeper may commit this tree, and why not.
+ *
+ * A sweep exists to rescue work after a pass crashed, not to ship a human's mid-edit. It used to
+ * commit a blocked workstream's tree with the subject '<id> worktree (pass N)' — no receipt, no
+ * ticket, and a pass number invented. 'Blocked' now stops it, a strict workstream refuses
+ * unexplained paths, and the subject says sweep because a sweep is not a pass.
+ */
+export const sweepRefusal = (input: {
+  readonly phase: string
+  readonly strict: boolean
+  readonly allowDirty: boolean
+  readonly unexplained: ReadonlyArray<string>
+}): string | undefined => {
+  if (input.phase === "done" || input.phase === "reconcile") return "no work"
+  if (input.phase === "blocked")
+    return "blocked: a held workstream's tree is someone's decision, not sweepable evidence"
+  if (input.unexplained.length === 0) return undefined
+  if (input.strict || !input.allowDirty)
+    return "unexplained: " + input.unexplained.join(", ") + " (no receipt names them)"
+  return undefined
+}
+
 export interface SweepResult {
   readonly ok: boolean
   readonly commit?: string | undefined
@@ -29,9 +52,14 @@ export const sweepDirty = async (input: {
   readonly home?: string | undefined
 }): Promise<SweepResult> => {
   const record = await readWorkstream({ id: input.id, home: input.home })
-  if (record === undefined || record.phase === "done" || record.phase === "reconcile") {
-    return { ok: true }
-  }
+  if (record === undefined) return { ok: true }
+  const phaseRefusal = sweepRefusal({
+    phase: record.phase,
+    strict: record.strictDirty === true,
+    allowDirty: process.env["FACTORY_ALLOW_DIRTY"] === "1",
+    unexplained: [],
+  })
+  if (phaseRefusal !== undefined) return { ok: true }
   const running = await runningPass({ id: input.id, home: input.home })
   if (running !== undefined) return { ok: true }
   const lock = join(workstreamDir(input.home), input.id + ".pass.lock")
@@ -41,6 +69,7 @@ export const sweepDirty = async (input: {
   if (status.status !== 0)
     return { ok: false, reason: "SweepStatusFailed: " + (status.stderr ?? "").trim() }
   if ((status.stdout ?? "").trim() === "") return { ok: true }
+  const usedBefore = await passesUsed({ id: input.id, home: input.home })
   const selection = await selectShipPaths({
     id: input.id,
     status: status.stdout ?? "",
@@ -64,13 +93,33 @@ export const sweepDirty = async (input: {
       )
   }
   if (selection.paths.length === 0) return { ok: true }
+  // The same explanation the pass guard reads: the previous receipt's shipped files.
+  const prior = await priorReceipt({
+    id: input.id,
+    pass: usedBefore + 1,
+    home: input.home,
+  })
+  const explained = prior?.filesTouched ?? []
+  const unexplained = selection.paths.filter((path) => !explained.includes(path))
+  const refusal = sweepRefusal({
+    phase: record.phase,
+    strict: record.strictDirty === true,
+    allowDirty: process.env["FACTORY_ALLOW_DIRTY"] === "1",
+    unexplained,
+  })
+  if (refusal !== undefined) {
+    console.log("factory daemon: " + input.id + " not swept — " + refusal)
+    return { ok: true }
+  }
   const used = await passesUsed({ id: input.id, home: input.home })
-  const subject = await subjectFor({
+  const named = await subjectFor({
     id: input.id,
     changed: selection.paths,
     pass: used + 1,
     home: input.home,
   })
+  // A sweep is not a pass: the fallback's 'pass N' would invent a receipt that does not exist.
+  const subject = named.startsWith(input.id + " worktree (pass ") ? input.id + " sweep" : named
   const added = stageShipPaths({ path: record.path, scratch: selection.scratch })
   if (added.status !== 0) return { ok: false, reason: "SweepAddFailed: " + added.stderr }
   const committed = git(record.path, ["commit", "--no-verify", "-m", subject])

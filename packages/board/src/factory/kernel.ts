@@ -381,14 +381,14 @@ const receiptFile = (input: {
  * Only a completed pass explains a dirty tree; a missing, malformed or older receipt explains
  * nothing, so the guard refuses rather than guessing that the leftovers are the factory's.
  */
-type PriorReceipt = {
+export type PriorReceipt = {
   readonly pass: number
   readonly status: string
   readonly at: string
   readonly filesTouched: ReadonlyArray<string>
 }
 
-const priorReceipt = async (input: {
+export const priorReceipt = async (input: {
   readonly id: string
   readonly pass: number
   readonly home?: string | undefined
@@ -1158,7 +1158,21 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   const record = await readWorkstream({ id: input.id, home: input.home })
   if (record === undefined) return { ok: false, reason: "WorkstreamNotFound" }
   if (record.phase === "done") return { ok: false, reason: "WorkstreamDone" }
-  if (record.phase === "blocked") return { ok: false, reason: "WorkstreamBlocked" }
+  if (record.phase === "blocked") {
+    // A refusal that names the state and not the question is the failure every chief reported:
+    // "WorkstreamBlocked" is not an answer to "why can I not run this".
+    const open = newestDesk(
+      (await listDesk({ home: input.home })).filter((item) => item.workstream === record.id),
+    )
+    return {
+      ok: false,
+      reason:
+        "WorkstreamBlocked: " +
+        (open === null
+          ? "phase-blocked (no open question)"
+          : "awaiting-answer " + open.id + " — " + open.title),
+    }
+  }
   const landingText = await readFile(landingLock(input.home), "utf8").catch(() => undefined)
   let landingPid = NaN
   let landingWorkstream: string | undefined
