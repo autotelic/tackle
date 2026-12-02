@@ -646,7 +646,10 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       ids: [parsed.values.event],
       // A retire by hand is an instruction; `resolve` is the answer to a question and may be
       // re-armed by the next update. Both stamp the time the human decided.
-      retire: { at: new Date().toISOString() },
+      retire: {
+        at: new Date().toISOString(),
+        ...(parsed.values.reason === undefined ? {} : { reason: parsed.values.reason }),
+      },
     })
     // Retiring a Linear event without moving the cursor is how it comes back: the next poll reads
     // the cursor, the issue is still open, and the same id is offered again. Advance that kind's

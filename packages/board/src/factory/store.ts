@@ -169,6 +169,12 @@ export const Workstream = Schema.Struct({
         Schema.Struct({
           name: Schema.String,
           command: Schema.String,
+          /**
+           * Where the check ran. `ready` over CI evidence and `ready` over a local run are not
+           * the same claim: a path-filtered workflow never runs the suite, so 'ready' on such a
+           * branch means a human ran it, and the record must say which.
+           */
+          source: Schema.optional(Schema.Literals(["ci", "local"])),
           exit: Schema.Finite,
           durationMs: Schema.Finite,
           output: Schema.String,

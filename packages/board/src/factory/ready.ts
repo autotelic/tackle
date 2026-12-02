@@ -266,9 +266,13 @@ const runReadyInner = async (input: {
   const gates = record.gates?.onReady ?? []
   if (gates.length === 0)
     return { ok: false, checks: [], reason: "NoOnReadyGates: declare gates.onReady" }
-  const checks = gates.map((gate) =>
-    runGate({ workstream: record, gate, timeoutMs: input.timeoutMs ?? 900_000 }),
-  )
+  // A readiness check here was run on this host by this pass, not by CI: say so, because a
+  // path-filtered workflow never produces a REST verdict and 'ready' on such a branch means a
+  // human ran it. A CI-derived readiness (watch/check events) stamps source: "ci".
+  const checks = gates.map((gate) => ({
+    ...runGate({ workstream: record, gate, timeoutMs: input.timeoutMs ?? 900_000 }),
+    source: "local" as const,
+  }))
   const ok = checks.every((check) => check.exit === 0)
   await writeWorkstream({
     home: input.home,

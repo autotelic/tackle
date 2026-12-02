@@ -73,6 +73,8 @@ export const Event = Schema.Struct({
    * on the next poll, 934 times for one enterprise event.
    */
   retiredAt: Schema.optional(Schema.String),
+  /** Why a human retired it. A move, a duplicate, a closed issue: the reason a reader needs. */
+  retiredReason: Schema.optional(Schema.String),
   provenance: Schema.optional(Provenance),
 })
 export type Event = typeof Event.Type
@@ -334,7 +336,7 @@ export const consumeEvents = async (input: {
   readonly id: string
   readonly ids: ReadonlyArray<string>
   /** Set when a human retired the event: the open-set driver then leaves it alone. */
-  readonly retire?: { readonly at: string } | undefined
+  readonly retire?: { readonly at: string; readonly reason?: string | undefined } | undefined
   readonly home?: string | undefined
 }): Promise<void> => {
   const consumed = new Set(input.ids)
@@ -346,7 +348,14 @@ export const consumeEvents = async (input: {
           ? {
               ...event,
               status: "consumed" as const,
-              ...(input.retire === undefined ? {} : { retiredAt: input.retire.at }),
+              ...(input.retire === undefined
+                ? {}
+                : {
+                    retiredAt: input.retire.at,
+                    ...(input.retire.reason === undefined
+                      ? {}
+                      : { retiredReason: input.retire.reason }),
+                  }),
             }
           : event,
       ),
