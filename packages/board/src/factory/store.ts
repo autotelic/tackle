@@ -124,6 +124,14 @@ export const Workstream = Schema.Struct({
   pr: Schema.optional(Schema.Finite),
   base: Schema.String,
   baseSha: Schema.String,
+  /**
+   * The head the factory last *observed*, not what origin holds now.
+   *
+   * `head` is the local worktree sha at the last pass; `prHead` is the sha the last ship saw on
+   * the branch. A session that pushes outside the factory is invisible here, and `factory status`
+   * must not hit the network for 36 workstreams to find out. Read both beside `updatedAt`, and
+   * never state a push gap without the `git ls-remote` line next to it.
+   */
   prHead: Schema.String,
   diverged: Schema.Boolean,
   phase: Phase,
@@ -195,7 +203,9 @@ export const Workstream = Schema.Struct({
   strictDirty: Schema.optional(Schema.Boolean),
   ignore: Schema.optional(
     Schema.Struct({
-      kind: Schema.String,
+      /** One pattern, or an exact event id. `kinds` is a list of the same patterns. */
+      kind: Schema.optional(Schema.String),
+      kinds: Schema.optional(Schema.Array(Schema.String)),
       reason: Schema.String,
       by: Schema.String,
       at: Schema.String,

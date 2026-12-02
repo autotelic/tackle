@@ -1309,7 +1309,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       args: argv.slice(1),
       options: {
         id: { type: "string" },
-        kind: { type: "string", default: "linear:issue:*" },
+        kind: { type: "string", multiple: true },
         reason: { type: "string" },
         by: { type: "string" },
         off: { type: "boolean", default: false },
@@ -1325,10 +1325,17 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       console.log("factory: " + record.id + " ignore cleared")
       return
     }
+    const kinds = parsed.values.kind ?? []
+    if (kinds.length === 0)
+      return fail(
+        "ignore needs --kind: a pattern (linear:issue:*) or an exact event id, repeated for a set",
+      )
     if (parsed.values.reason === undefined)
       return fail("ignore needs --reason, so the next reader knows why")
     const ignore = {
-      kind: parsed.values.kind,
+      // One pattern keeps the old shape; several become a list, which is how a hold is scoped to
+      // an event set instead of parking the whole workstream.
+      ...(kinds.length === 1 ? { kind: kinds[0] } : { kinds }),
       reason: parsed.values.reason,
       // A holder with no name is not a holder. The session env is not visible to a shell, so the
       // last resort is the person and the machine, which is at least a name to ask.
@@ -1340,7 +1347,9 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       at: new Date().toISOString(),
     }
     await writeWorkstream({ record: { ...record, ignore } })
-    console.log("factory: " + record.id + " suppresses " + ignore.kind + " (" + ignore.reason + ")")
+    console.log(
+      "factory: " + record.id + " suppresses " + kinds.join(", ") + " (" + ignore.reason + ")",
+    )
     return
   }
 

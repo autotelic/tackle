@@ -658,10 +658,26 @@ export const ignoredKind = (pattern: string, id: string): boolean => {
  * only filtered at queue time let an event queued before it run anyway — the record said
  * 'suppresses linear:issue:*' and a Linear event ran, which is the defect it was meant to fix.
  */
-export const ignoredBy = (
-  record: { readonly ignore?: { readonly kind: string } | undefined },
-  eventId: string,
-): boolean => record.ignore !== undefined && ignoredKind(record.ignore.kind, eventId)
+/**
+ * Every pattern a workstream carries: one `kind`, or a list of `kinds`.
+ *
+ * A list is what lets a hold be scoped to an event set — nine events waiting on a human, eighteen
+ * ordinary passes still runnable — instead of parking the whole stream behind one prompt.
+ */
+export const ignorePatterns = (record: {
+  readonly ignore?:
+    | { readonly kind?: string | undefined; readonly kinds?: ReadonlyArray<string> | undefined }
+    | undefined
+}): ReadonlyArray<string> =>
+  record.ignore === undefined
+    ? []
+    : [
+        ...(record.ignore.kind === undefined ? [] : [record.ignore.kind]),
+        ...(record.ignore.kinds ?? []),
+      ]
+
+export const ignoredBy = (record: Parameters<typeof ignorePatterns>[0], eventId: string): boolean =>
+  ignorePatterns(record).some((pattern) => ignoredKind(pattern, eventId))
 
 export const linearEvents = (input: {
   readonly record: Workstream
