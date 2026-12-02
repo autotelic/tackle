@@ -27,13 +27,23 @@ export const sweepRefusal = (input: {
   readonly strict: boolean
   readonly allowDirty: boolean
   readonly unexplained: ReadonlyArray<string>
+  /** The receipt the explanation came from, named in the reason so a false refusal is checkable. */
+  readonly prior?: number | undefined
 }): string | undefined => {
   if (input.phase === "done" || input.phase === "reconcile") return "no work"
   if (input.phase === "blocked")
     return "blocked: a held workstream's tree is someone's decision, not sweepable evidence"
   if (input.unexplained.length === 0) return undefined
   if (input.strict || !input.allowDirty)
-    return "unexplained: " + input.unexplained.join(", ") + " (no receipt names them)"
+    return (
+      "unexplained: " +
+      input.unexplained.join(", ") +
+      (input.prior === undefined
+        ? " (no receipt names them)"
+        : " (unexplained relative to receipt " +
+          String(input.prior).padStart(4, "0") +
+          ", which names none of them)")
+    )
   return undefined
 }
 
@@ -147,6 +157,7 @@ export const sweepDirty = async (input: {
     strict: record.strictDirty === true,
     allowDirty: process.env["FACTORY_ALLOW_DIRTY"] === "1",
     unexplained,
+    prior: prior?.pass,
   })
   if (refusal !== undefined) {
     // Visible where a reader looks: `status --json` serves this as `sweep`. A guard that fires
