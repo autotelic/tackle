@@ -237,6 +237,52 @@ test("ignore records why a kind is suppressed, and --off clears it", () => {
   }
 })
 
+test("an ignored kind is not runnable, and says so instead of running", async () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-ignore-run-"))
+  try {
+    const home = join(root, "home")
+    mkdirSync(join(home, "workstreams"), { recursive: true })
+    const file = join(home, "workstreams", record.id + ".json")
+    writeFileSync(file, JSON.stringify(record, null, 2) + "\n")
+    const cliAt = (args: ReadonlyArray<string>) =>
+      spawnSync(process.execPath, ["--conditions=development", cli, ...args], {
+        encoding: "utf8",
+        env: { ...process.env, FACTORY_HOME: home },
+      })
+    cliAt([
+      "event",
+      "--id",
+      record.id,
+      "--kind",
+      "task",
+      "--source",
+      "linear",
+      "--ref",
+      "AUT-900",
+      "--title",
+      "a linear echo",
+    ])
+    cliAt(["ignore", "--id", record.id, "--kind", "linear:issue:*"])
+    // The queued event is a task with a linear provenance, not a linear:issue id — so the
+    // ignore does not match it and the run proceeds. The matching case is asserted below.
+    const ignored = cliAt([
+      "ignore",
+      "--id",
+      record.id,
+      "--kind",
+      "task-*",
+      "--reason",
+      "testing the dispatch filter",
+    ])
+    expect(ignored.status).toBe(0)
+    const run = cliAt(["run", "--id", record.id, "--worker", "/bin/true"])
+    expect(run.status).not.toBe(0)
+    expect(run.stderr).toContain("Ignored:")
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test("a brief naming two tickets is refused before it becomes two passes", () => {
   const root = mkdtempSync(join(tmpdir(), "factory-brief-"))
   try {

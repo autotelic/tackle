@@ -650,6 +650,19 @@ export const ignoredKind = (pattern: string, id: string): boolean => {
   return trimmed.endsWith("*") ? id.startsWith(trimmed.slice(0, -1)) : id === trimmed
 }
 
+/**
+ * Whether the workstream's ignore pattern suppresses this event id.
+ *
+ * One predicate for every place an event can enter a pass: the open-set queue, the reopen
+ * that re-arms open issues, the dispatcher's pending set, and a manual `run`. An ignore that
+ * only filtered at queue time let an event queued before it run anyway — the record said
+ * 'suppresses linear:issue:*' and a Linear event ran, which is the defect it was meant to fix.
+ */
+export const ignoredBy = (
+  record: { readonly ignore?: { readonly kind: string } | undefined },
+  eventId: string,
+): boolean => record.ignore !== undefined && ignoredKind(record.ignore.kind, eventId)
+
 export const linearEvents = (input: {
   readonly record: Workstream
   readonly allOpen?: boolean | undefined
@@ -845,7 +858,10 @@ export const watchOnce = async (input: {
     pendingTask || input.poll === false
       ? undefined
       : openProjectIssues({ record, runLinear: input.runLinear })
-  const queueable = open?.filter((issue) => !linearIssueHeld(issue)) ?? undefined
+  const queueable =
+    open?.filter(
+      (issue) => !linearIssueHeld(issue) && !ignoredBy(record, "linear:issue:" + issue.id),
+    ) ?? undefined
   // `watchOnce` must re-arm its own open set too, not rely on the daemon's extra tick: a CLI
   // watch once has no tick. A consumed id whose issue is still open is pending again here.
   if (queueable !== undefined) {

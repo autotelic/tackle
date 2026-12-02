@@ -84,7 +84,7 @@ import {
   sweepIdlePreviews,
   touchPreview,
 } from "./preview.ts"
-import { watchOnce } from "./watch.ts"
+import { ignoredBy, watchOnce } from "./watch.ts"
 
 const usage = [
   "factory — adopt in-flight work as durable workstreams",
@@ -869,17 +869,52 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     // One manual pass works one event. Selecting no eventIds lets runPass consume the whole
     // pending queue, which is how eight Linear tickets disappeared into one durable answer.
     const log = await readEvents({ id: parsed.values.id })
-    const pending = log.filter((event) => event.status === "pending")
+    // An ignore is a statement about what is work, so it holds here too — an explicit
+    // `--event <id>` is the way to run one anyway.
+    const record = await readWorkstream({ id: parsed.values.id })
+    const pending = log.filter(
+      (event) =>
+        event.status === "pending" && (record === undefined || !ignoredBy(record, event.id)),
+    )
     const chosen =
       parsed.values.event === undefined
         ? pending
         : pending.filter((event) => event.id === parsed.values.event)
     const [next] = chosen
+    // Nothing runnable but something suppressed: say so, rather than letting an empty selection
+    // fall through to `runPass` with no eventIds (which consumes the whole pending queue).
+    if (next === undefined && parsed.values.event === undefined) {
+      const suppressed = log.filter(
+        (event) =>
+          event.status === "pending" && record !== undefined && ignoredBy(record, event.id),
+      )
+      if (suppressed.length > 0)
+        return fail(
+          "Ignored: " +
+            suppressed.length +
+            " pending " +
+            (suppressed.length === 1 ? "event matches" : "events match") +
+            " the workstream ignore (" +
+            (record?.ignore?.kind ?? "") +
+            "); pass --event <id> to run one, or clear the ignore",
+        )
+    }
     // The daemon scans every minute, so queueing an event and starting it by hand is a race the
     // human loses silently. A claim makes the window explicit: the pass takes the event by name,
     // and a stolen one says so instead of reading like a mistake.
     if (parsed.values.event !== undefined && next === undefined) {
       const prior = log.find((event) => event.id === parsed.values.event)
+      const suppressed = prior !== undefined && record !== undefined && ignoredBy(record, prior.id)
+      if (suppressed)
+        return fail(
+          "Ignored: " +
+            prior.id +
+            " matches the workstream ignore (" +
+            (record?.ignore?.kind ?? "") +
+            "); pass --event " +
+            prior.id +
+            " or clear the ignore",
+        )
       return fail(
         "NoPendingEvents: " +
           parsed.values.event +

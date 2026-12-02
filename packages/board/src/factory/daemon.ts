@@ -20,6 +20,7 @@ import { alive } from "@autotelic/room/run"
 import { runningPass } from "./kernel.ts"
 import { sweepDirty } from "./sweep.ts"
 import { claimedLive, readClaims } from "./events.ts"
+import { ignoredBy } from "./watch.ts"
 import { queueOpenSet, watchOnce } from "./watch.ts"
 
 /** A daemon start that cannot proceed. */
@@ -262,7 +263,8 @@ export const runDaemon = async (input: {
             .filter(
               (event) =>
                 event.status === "pending" &&
-                claimedLive(claims, event.id, Date.now()) === undefined,
+                claimedLive(claims, event.id, Date.now()) === undefined &&
+                !ignoredBy(record, event.id),
             )
             .sort(
               (left, right) =>
