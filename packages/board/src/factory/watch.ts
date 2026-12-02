@@ -598,6 +598,18 @@ export const queueOpenSet = async (input: {
     pattern === undefined
       ? candidates
       : candidates.filter((event) => !ignoredKind(pattern, event.id))
+  // The project's own state is the authority on an issue being open, not our log.
+  const closed = await retireClosedIssues({
+    record,
+    open,
+    pending: (await readEvents({ id: input.id, home: input.home })).filter(
+      (event) => event.status === "pending",
+    ),
+    at: input.at,
+    home: input.home,
+  })
+  if (closed.length > 0)
+    console.log("factory: " + input.id + " retired " + closed.length + " closed issue event(s)")
   const appended: Array<string> = [
     ...(await appendEvents({ id: input.id, events: matched, home: input.home })),
   ]
@@ -678,6 +690,34 @@ export const ignorePatterns = (record: {
 
 export const ignoredBy = (record: Parameters<typeof ignorePatterns>[0], eventId: string): boolean =>
   ignorePatterns(record).some((pattern) => ignoredKind(pattern, eventId))
+
+/**
+ * Retire pending issue events the project no longer lists as open.
+ *
+ * The queue offered AUT-233 and AUT-205 for passes long after Linear had closed them: nothing
+ * compared a pending event against the issue's current state, so a closed ticket kept its slot.
+ * A successful read is required to act — a failed or partial read is not evidence of closure.
+ */
+export const retireClosedIssues = async (input: {
+  readonly record: { readonly id: string }
+  readonly open: ReadonlyArray<{ readonly id: string }>
+  readonly pending: ReadonlyArray<{ readonly id: string; readonly kind: string }>
+  readonly at: string
+  readonly home?: string | undefined
+}): Promise<ReadonlyArray<string>> => {
+  const openIds = new Set(input.open.map((issue) => "linear:issue:" + issue.id))
+  const closed = input.pending
+    .filter((event) => event.kind === "issue" && event.id.startsWith("linear:issue:"))
+    .filter((event) => !openIds.has(event.id))
+  if (closed.length === 0) return []
+  await consumeEvents({
+    id: input.record.id,
+    ids: closed.map((event) => event.id),
+    retire: { at: input.at },
+    home: input.home,
+  })
+  return closed.map((event) => event.id)
+}
 
 export const linearEvents = (input: {
   readonly record: Workstream
