@@ -145,7 +145,7 @@ const linearPriorityRank = (issue: { readonly priority?: number | null | undefin
  * survives a team renaming "Done", so both are read. An issue whose state was not serialized is
  * treated as open, because dropping work is worse than one wasted pass.
  */
-const linearIssueClosed = (state: typeof LinearState.Type | undefined): boolean => {
+export const linearIssueClosed = (state: typeof LinearState.Type | undefined): boolean => {
   if (state === undefined) return false
   const name = (typeof state === "string" ? state : state.name).trim().toLowerCase()
   const type = typeof state === "string" ? undefined : state.type?.trim().toLowerCase()
@@ -153,6 +153,11 @@ const linearIssueClosed = (state: typeof LinearState.Type | undefined): boolean 
     name === "done" ||
     name === "canceled" ||
     name === "cancelled" ||
+    // A duplicate is closed work that exists elsewhere. Both spellings, because a team can rename
+    // the state and only the type survives that; a dispatched duplicate either re-does the work or
+    // rediscovers the original.
+    name === "duplicate" ||
+    type === "duplicate" ||
     type === "completed" ||
     type === "canceled"
   )

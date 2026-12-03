@@ -12,6 +12,7 @@ import {
   deskEvents,
   githubEvents,
   linearEvents,
+  linearIssueClosed,
   queueOpenSet,
   reopenFor,
   resumesHold,
@@ -709,6 +710,13 @@ test("a consumed open issue is re-armed by the open-set driver", async () => {
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
+})
+
+test("a duplicate is closed by name and by type, like done", () => {
+  // Work that exists elsewhere: dispatching it either re-does it or rediscovers the original.
+  expect(linearIssueClosed({ name: "Duplicate" })).toBe(true)
+  expect(linearIssueClosed({ name: "Dup", type: "duplicate" })).toBe(true)
+  expect(linearIssueClosed({ name: "In Review", type: "started" })).toBe(false)
 })
 
 test("an ignored kind is suppressed, counted, and named", async () => {
