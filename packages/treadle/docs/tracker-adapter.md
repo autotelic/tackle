@@ -183,19 +183,35 @@ markdown/GitHub tests are unchanged and green, which is the behaviour-preserving
 proof.
 
 Verified against the live Linear project from a launchd context (the only place
-Doppler's keyring works): 34 issues, 12 done, 1 ready (`AUT-596`), blockers from
-explicit relations, identity `loop/aut-596` / `log/aut-596/`.
+Doppler's keyring works): 34 issues, 12 done, 1 ready, blockers from explicit
+relations, identity `loop/aut-596` / `log/aut-596/`.
 
-**Not done — the cutover blockers:**
+The follow-up pass (same day) made a Linear loop operational:
 
-1. `maintenance.ts` still parses `loop/<digits>` (`loopIssueNumber`) and reads
-   markdown files directly (`readIssueFiles`, 5 sites). Until those use
-   `adapter.listAll()` and a handle-wide `loop/<handle>` regex, a `linear` loop's
-   PRs read as hand branches: no auto-merge, no done marking, no dependent rebase.
-2. Reports (`markedDone: number[]`, etc.) and their tests still assume numeric ids;
-   they become `string[]` (the handle) in the same change.
-3. The flip itself: `issues.tracker: 'linear'` in the collab config, `LINEAR_API_KEY`
-   in the loop's plist environment (today the plists use `joggle/dev`; the key is in
-   `forestbuilder/dev`), and removing `tools/sync-linear.mjs` + its plist together.
-   Flip only when the queue holds no in-flight branch: a branch named `loop/34`
-   does not become `loop/aut-596`, so flipping mid-ticket strands its PR.
+- **PR association is by handle** (`loop/12`, `loop/aut-462`). Maintenance's
+  merged/closed/conflict/red-PR paths all use it, read state through the adapter,
+  and report handles; a merged Linear PR marks the ticket done via
+  `transition({ to: 'done', evidence: 'merge' })`. The state files (watermark,
+  requeues, conflicts) live in the journal directory for every non-GitHub tracker.
+- **`pnpm status`** counts through the adapter and names its provider;
+  **`pnpm status --ready`** is the dry run — it prints the queue plus how many
+  tickets sit in the ready state held by blockers, and how many have not been moved
+  to the door yet.
+- **The PR body** links the Linear issue instead of claiming `Closes #n`.
+- **Startup re-entry** checks for an open PR on the issue's branch and moves the
+  ticket to the configured `review` state instead of re-running the pass. A linear
+  config must name `issues.review` for that to hold.
+- `maintenance` accepts an injected adapter (`MaintenanceDeps.adapter`); the Linear
+  merge test drives the real code path with a stub.
+
+Remaining before a Linear loop runs unattended, none of it in the adapter:
+
+1. **The bring-up**: target clone, journal repo, `loop.config.ts` (project, state
+   names, integration branch, checks), `LINEAR_API_KEY` in the plist environment
+   (it lives in `forestbuilder/dev`; the loop plists use `joggle/dev`), and its own
+   REST test ports so it does not serialise against the collab loop.
+2. **The board's door**: `ready` is a workflow-state name; moving a ticket to `Todo`
+   is what puts it in the queue. `Backlog` is the draft state.
+3. **Deferred semantics** from `provider-contract.md`: a full shepherd pass mode
+   (this is the startup half), sticky-done on the provider, park reasons as
+   first-class provider state, decision terminals.
