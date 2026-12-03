@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -751,7 +751,7 @@ describe('maintenance', () => {
     ).toBe('note from issue 1\n')
   })
 
-  it('auto-merge: a conflict outside the engine files still pages once, then stays silent', async () => {
+  it('auto-merge: a conflict outside the engine files re-arms a session once, then stays silent', async () => {
     notifyMessages.length = 0
     const { repoDir, trackerDir } = await makeShiftWorld()
     await writeIssue(trackerDir, '001-a.md', '')
@@ -787,7 +787,18 @@ describe('maintenance', () => {
       notify,
     })
     expect(report.conflicts).toEqual(['loop/1'])
-    const nags = () => notifyMessages.filter((m) => m.includes('needs to rebase it by hand')).length
+    // Conflicts are session work: the ticket goes ready and the briefing lands in
+    // its log, not in front of a person. The notification still dedupes; the
+    // re-arm is idempotent.
+    const briefed = await readFile(join(trackerDir, 'issues', '001-a.md'), 'utf8')
+    expect(briefed).toContain('state: ready')
+    const notes = await readdir(join(trackerDir, 'log', '001'))
+    const note = await readFile(
+      join(trackerDir, 'log', '001', notes.sort().at(-1) as string),
+      'utf8',
+    )
+    expect(note).toContain('resolve them in')
+    const nags = () => notifyMessages.filter((m) => m.includes('Re-queued for a session')).length
     expect(nags()).toBe(1)
     // Same state next pass: silent. Genuine code conflicts still dedupe.
     await maintenance({

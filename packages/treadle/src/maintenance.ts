@@ -460,6 +460,7 @@ export async function maintenance(options: {
           const tmpWorktree = join(repoDir, '.treadle', 'maintenance-worktrees', `pr-${pr.number}`)
           await git(repoDir, 'worktree', 'remove', tmpWorktree, '--force').catch(() => undefined)
           let resolved = true
+          let conflictFiles: string[] = []
           const expected = await git(repoDir, 'rev-parse', `origin/${branch}`)
           try {
             await git(repoDir, 'worktree', 'add', '--detach', tmpWorktree, `origin/${branch}`)
@@ -473,6 +474,13 @@ export async function maintenance(options: {
             )
           } catch {
             resolved = false
+            // The unmerged paths are the session's to-do list; read them before
+            // the abort clears them.
+            conflictFiles = (
+              await git(tmpWorktree, 'diff', '--name-only', '--diff-filter=U').catch(() => '')
+            )
+              .split('\n')
+              .filter(Boolean)
             await git(tmpWorktree, 'rebase', '--abort').catch(() => undefined)
           } finally {
             await git(repoDir, 'worktree', 'remove', tmpWorktree, '--force').catch(() => undefined)
@@ -486,11 +494,38 @@ export async function maintenance(options: {
             continue
           }
           report.conflicts.push(branch)
-          await noteConflict(
-            branch,
-            `Stack maintenance: ${ref} conflicts with ${integrationBranch} outside the engine's ` +
-              'own files — a person needs to rebase it by hand.',
-          )
+          if (issue !== null) {
+            // Conflicts are session work, not person work — the same rule the
+            // stacked-parent path above follows. Arm the ticket ready with a
+            // briefing: the next pass rebases in the issue's own worktree, where
+            // it can run the build before pushing. Only the *notification*
+            // dedupes; the re-arm must happen every pass the conflict is seen,
+            // because a pass may have taken the ticket back to `working`.
+            const listed = conflictFiles.length > 0 ? conflictFiles.join(', ') : 'see the rebase'
+            if (!previouslyConflicted.has(branch)) {
+              await comment(
+                repoDir,
+                config,
+                issue,
+                `**Back to the queue (maintenance): ${ref} conflicts with ${integrationBranch}.**\n\n` +
+                  `Conflicts: ${listed}.\n\n` +
+                  `Rebase onto origin/${integrationBranch}, resolve them in this ticket's files, ` +
+                  'then finish the pass normally — the checkpoint recognises the tip-based lineage.',
+              )
+            }
+            await noteConflict(
+              branch,
+              `Stack maintenance: ${ref} conflicts with ${integrationBranch} outside the engine's ` +
+                `own files. Conflicts: ${listed}. Re-queued for a session.`,
+            )
+            await relabel(repoDir, config, issue, '', config.issues.ready).catch(() => undefined)
+          } else {
+            await noteConflict(
+              branch,
+              `Stack maintenance: ${ref} conflicts with ${integrationBranch} and is not a loop ` +
+                'branch — nothing links it to a ticket, so a person needs to look at it.',
+            )
+          }
         }
         let issueFiles: IssueFile[] | null = null
         // The issue's state gates loop/* merges: 'missing' = the tracker

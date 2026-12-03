@@ -661,7 +661,7 @@ export function runIssueLoop(deps: IssueLoopDeps): Effect.Effect<IssueLoopResult
       }
 
       const reverted = yield* tryP(() => revertProtected(worktreeDir, config.protectedPaths))
-      const sha = yield* tryP(() =>
+      const checkpointOutcome = yield* tryP(() =>
         checkpoint(
           worktreeDir,
           branch,
@@ -669,11 +669,22 @@ export function runIssueLoop(deps: IssueLoopDeps): Effect.Effect<IssueLoopResult
           config.integrationBranch,
         ),
       )
-      if (sha === null) {
-        // The branch conflicts with its remote tip (moved under the session
-        // by a rebase) — a person resolves it. The pass's commits are safe
-        // on the local branch; the next pick resumes from them.
-        yield* tryP(() => parkWithSummary('conflict'))
+      if (checkpointOutcome.kind === 'conflict') {
+        // Conflicts are session work, not person work: arm the ticket ready with
+        // a briefing and let the next pass resolve the rebase in its own
+        // worktree. The pass's commits are safe on the local branch either way.
+        // Capped at the same tip so a conflict no session can fix escalates to a
+        // decision instead of becoming an unbounded re-queue loop.
+        const requeues = yield* tryP(() => readConflictRequeues(treadleDir))
+        const record = requeues[String(issue.number)]
+        const count = record?.sha === checkpointOutcome.sha ? record.count : 0
+        if (count < MAX_CONFLICT_REQUEUES) {
+          requeues[String(issue.number)] = { sha: checkpointOutcome.sha, count: count + 1 }
+          yield* tryP(() => writeConflictRequeues(treadleDir, requeues))
+          yield* tryP(() => requeueOnConflict(checkpointOutcome.files, count + 1))
+        } else {
+          yield* tryP(() => parkWithSummary('conflict'))
+        }
         return {
           kind: 'parked',
           issue: issue.number,
@@ -681,6 +692,7 @@ export function runIssueLoop(deps: IssueLoopDeps): Effect.Effect<IssueLoopResult
           reason: 'blocked',
         }
       }
+      const sha = checkpointOutcome.sha
 
       // ── Blocked-on-human: park; the answer watcher resumes (#8/#9) ────
       if (outcome.terminal === 'blocked-on-human') {
@@ -865,6 +877,27 @@ export function runIssueLoop(deps: IssueLoopDeps): Effect.Effect<IssueLoopResult
       )
     }
 
+    /**
+     * Hand a checkpoint conflict back to a session: the local branch conflicts
+     * with its remote tip (maintenance or a hand rebase moved it), so the next
+     * pass starts by rebasing onto that tip — the briefing names the files.
+     */
+    async function requeueOnConflict(files: string[], attempt: number): Promise<void> {
+      const listed = files.length > 0 ? files.join(', ') : 'see the rebase'
+      await comment(
+        repoDir,
+        config,
+        issue.number,
+        `**Back to the queue: ${branch} conflicts with origin/${branch}.**\n\n` +
+          `Conflicts: ${listed}.\n\n` +
+          `Re-queue ${attempt} of ${MAX_CONFLICT_REQUEUES}. Rebase onto origin/${branch}, ` +
+          "resolve the conflicts in this ticket's files, then finish the pass normally — " +
+          'the checkpoint recognises the tip-based lineage and force-with-leases.',
+      )
+      await relabel(repoDir, config, issue.number, config.issues.working, config.issues.ready)
+      await git(repoDir, 'worktree', 'remove', worktreeDir, '--force')
+    }
+
     async function parkWithSummary(
       reason: 'budget' | 'stalled' | 'no-rule' | 'conflict',
     ): Promise<void> {
@@ -874,7 +907,8 @@ export function runIssueLoop(deps: IssueLoopDeps): Effect.Effect<IssueLoopResult
           : reason === 'stalled'
             ? 'stalled: the Failure set stopped shrinking'
             : reason === 'conflict'
-              ? `the branch conflicts with origin/${branch} — rebase it by hand, then set the issue ready (the session's commits are safe on the local branch)`
+              ? `the branch still conflicts with origin/${branch} at the same commit after ` +
+                `${MAX_CONFLICT_REQUEUES} re-queues — a session cannot resolve it, so this needs a decision`
               : 'no rule matched checks.failed'
       const summary =
         `**Parked (${why}).**\n\n` +
@@ -965,7 +999,7 @@ async function checkpoint(
   branch: string,
   message: string,
   integrationBranch?: string,
-): Promise<string | null> {
+): Promise<CheckpointOutcome> {
   // Guardrail (#16): the Loop only ever pushes loop/* branches.
   if (!branch.startsWith('loop/')) throw new Error(`refusing to push non-loop branch: ${branch}`)
   await git(worktreeDir, 'add', '-A')
@@ -994,13 +1028,16 @@ async function checkpoint(
   //    (the branch carries pre-rewrite lineage, say) parks the issue — the
   //    maintenance re-queues it with a conflict-resolution briefing.
   let conflicted = false
+  let conflictFiles: string[] = []
   await git(worktreeDir, 'push', '-u', 'origin', branch).catch(async () => {
     await git(worktreeDir, 'fetch', 'origin', branch)
     const integration = integrationBranch
     const tipBased =
       integration !== undefined &&
-      await git(worktreeDir, 'merge-base', '--is-ancestor', `origin/${integration}`, 'HEAD')
-        .then(() => true, () => false)
+      (await git(worktreeDir, 'merge-base', '--is-ancestor', `origin/${integration}`, 'HEAD').then(
+        () => true,
+        () => false,
+      ))
     if (tipBased) {
       await git(worktreeDir, 'push', '-u', 'origin', branch, '--force-with-lease')
       return
@@ -1009,7 +1046,12 @@ async function checkpoint(
     // is resolved by dropping the file, the same rule maintenance applies.
     const rebased = await rebaseResolvingScratch(worktreeDir, `origin/${branch}`).then(
       () => true,
-      () => {
+      async () => {
+        conflictFiles = (
+          await git(worktreeDir, 'diff', '--name-only', '--diff-filter=U').catch(() => '')
+        )
+          .split('\n')
+          .filter(Boolean)
         git(worktreeDir, 'rebase', '--abort').catch(() => undefined)
         return false
       },
@@ -1020,8 +1062,41 @@ async function checkpoint(
     }
     await git(worktreeDir, 'push', '-u', 'origin', branch, '--force-with-lease')
   })
-  return conflicted ? null : sha
+  return conflicted ? { kind: 'conflict', sha, files: conflictFiles } : { kind: 'pushed', sha }
 }
+
+/**
+ * Re-queues a checkpoint conflict at the same branch tip before it goes back
+ * to a person. Two is enough for a session to see the briefing and act; a third
+ * identical conflict means the rebase cannot be resolved by the worker and the
+ * ticket needs a decision, not more attempts.
+ */
+const MAX_CONFLICT_REQUEUES = 2
+
+type ConflictRequeues = Record<string, { sha: string; count: number }>
+
+async function readConflictRequeues(treadleDir: string): Promise<ConflictRequeues> {
+  try {
+    return JSON.parse(
+      await readFile(join(treadleDir, 'conflict-requeues.json'), 'utf8'),
+    ) as ConflictRequeues
+  } catch {
+    return {}
+  }
+}
+
+async function writeConflictRequeues(treadleDir: string, state: ConflictRequeues): Promise<void> {
+  await mkdir(treadleDir, { recursive: true })
+  await writeFile(join(treadleDir, 'conflict-requeues.json'), `${JSON.stringify(state, null, 1)}\n`)
+}
+
+/**
+ * The pass's checkpoint, when the branch could not be pushed: `files` are the
+ * unmerged paths, read before the abort clears them (the briefing's to-do list).
+ */
+type CheckpointOutcome =
+  | { kind: 'pushed'; sha: string }
+  | { kind: 'conflict'; sha: string; files: string[] }
 
 /** Which issues are ready right now, answered-first (#9). */
 export async function pickNextIssue(
