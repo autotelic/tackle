@@ -82,7 +82,20 @@ export const fleetUsage = async (input: {
   readonly home: string
   readonly limit?: number
 }): Promise<FleetUsage> => {
-  const limit = input.limit ?? fleetLimit()
+  // The limit is a property of the RUNNING daemon, not of whoever reads the fleet: a reader's
+  // environment once made a four-slot daemon report two. The lock names it; the env is only a
+  // fallback for a daemon that was started before the field existed.
+  const declared = await readFile(join(input.home, "shop.lock"), "utf8")
+    .then((text) => {
+      const parsed: unknown = JSON.parse(text)
+      const value =
+        typeof parsed === "object" && parsed !== null
+          ? (parsed as { readonly limit?: unknown }).limit
+          : undefined
+      return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined
+    })
+    .catch(() => undefined)
+  const limit = input.limit ?? declared ?? fleetLimit()
   const names = (await readdir(slotsDir(input.home)).catch(() => [] as Array<string>)).filter(
     (name) => name.startsWith("slot-") && name.endsWith(".pid"),
   )

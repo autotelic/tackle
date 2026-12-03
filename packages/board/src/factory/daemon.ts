@@ -8,7 +8,7 @@ import { join } from "node:path"
 import { factoryHome, listWorkstreams, schedulingPriorityOf, workstreamDir } from "./store.ts"
 import { readEvents, type Event } from "./events.ts"
 import { latestUsage, ledgerHolds, readLedger } from "./ledger.ts"
-import { fleetUsage } from "./limit.ts"
+import { fleetLimit, fleetUsage } from "./limit.ts"
 import {
   choosePass,
   cooldownMs,
@@ -65,7 +65,11 @@ export const startDaemon = async (input: {
   child.unref()
   await writeFile(
     daemonLock(input.home),
-    JSON.stringify({ pid: child.pid, at: Date.now(), worker: input.worker }, null, 2) + "\n",
+    JSON.stringify(
+      { pid: child.pid, at: Date.now(), worker: input.worker, limit: fleetLimit() },
+      null,
+      2,
+    ) + "\n",
   )
   return child.pid ?? -1
 }
