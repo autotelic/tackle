@@ -13,6 +13,7 @@ import { type Receipt, renderReceipt } from '../receipt.ts'
 import type { CheckReport, FailureSetEntry } from '../report.ts'
 import { runSession, type SessionOutcome } from '../session.ts'
 import type { QuestionContext } from '../telepi.ts'
+import { issueHandle, issueSlug } from '../tracker/types.ts'
 import { extractHandoff } from './distill.ts'
 import { formatFailure, lastFetchFailure } from './netlog.ts'
 import type { NightlyBudget } from './nightly.ts'
@@ -924,11 +925,18 @@ export function runIssueLoop(deps: IssueLoopDeps): Effect.Effect<IssueLoopResult
     async function openPrIfNeeded(): Promise<void> {
       const existing = await gh(repoDir, 'pr', 'list', '--head', branch, '--json', 'number')
       if ((JSON.parse(existing) as unknown[]).length > 0) return
+      // Only GitHub can close its issue with "Closes #n"; a Linear issue has no
+      // GitHub number, and `issue.number` there is only the numeric suffix of
+      // its identifier. Link the tracker instead of claiming a close.
+      const handle = issueHandle(issue)
       const body =
         config.issues.tracker === 'markdown'
-          ? `Built by Treadle from markdown issue ${String(issue.number).padStart(3, '0')} "${issue.title}". ` +
-            `Receipts (one per Pass) are in the tracker repo under log/${String(issue.number).padStart(3, '0')}/.`
-          : `Closes #${issue.number}\n\nBuilt by Treadle. Receipts (one per pass) are in the issue comments.`
+          ? `Built by Treadle from markdown issue ${issueSlug(issue)} "${issue.title}". ` +
+            `Receipts (one per Pass) are in the tracker repo under log/${issueSlug(issue)}/.`
+          : config.issues.tracker === 'linear'
+            ? `Built by Treadle from Linear issue ${handle} "${issue.title}". ` +
+              'Receipts are in the loop journal, not in this PR.'
+            : `Closes #${issue.number}\n\nBuilt by Treadle. Receipts (one per pass) are in the issue comments.`
       await gh(
         repoDir,
         'pr',
@@ -939,7 +947,7 @@ export function runIssueLoop(deps: IssueLoopDeps): Effect.Effect<IssueLoopResult
         '--head',
         branch,
         '--title',
-        `${issue.title} (#${issue.number})`,
+        `${issue.title} (${handle})`,
         '--body',
         body,
       )

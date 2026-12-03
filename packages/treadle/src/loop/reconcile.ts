@@ -3,6 +3,9 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { clearLeftoverApp } from '../checks.ts'
 import type { LoopConfig } from '../config.ts'
+import { adapterFor } from '../tracker/index.ts'
+import { issueBranch, issueHandle } from '../tracker/types.ts'
+import { ghJson } from './git-exec.ts'
 import { type Issue, listWorkingIssues } from './tracker.ts'
 
 /**
@@ -52,11 +55,35 @@ export async function reconcile(repoDir: string, config: LoopConfig): Promise<Re
   if (working.length > 1) {
     await unlock()
     throw new Error(
-      `${working.length} issues are ${config.issues.working} (${working.map((i) => `#${i.number}`).join(', ')}). ` +
-        'Not guessing which one to re-enter — sort the labels out and start again.',
+      `${working.length} issues are ${config.issues.working} (${working.map((i) => issueHandle(i)).join(', ')}). ` +
+        'Not guessing which one to re-enter — sort the states out and start again.',
     )
   }
   const issue = working[0]
-  if (issue) return { kind: 're-enter', issue, unlock }
+  if (issue !== undefined) {
+    // An issue whose branch already has an open PR is in review, not mid-pass.
+    // Re-entering it would spend a full Pass rediscovering the PR (the churn
+    // class provider-contract.md §4 fixes with shepherd mode; this is the
+    // startup half of it). gh may be unavailable — then re-entry is unchanged.
+    const prs = await ghJson<{ number: number }[]>(
+      repoDir,
+      'pr',
+      'list',
+      '--head',
+      issueBranch(issue),
+      '--json',
+      'number',
+    ).catch(() => null)
+    if (prs !== null && prs.length > 0) {
+      const moved = await adapterFor(repoDir, config)
+        .transition({ to: 'review' }, issueHandle(issue))
+        .catch(() => null)
+      if (moved?.ok) {
+        await unlock()
+        return { kind: 'fresh', unlock: async () => {} }
+      }
+    }
+    return { kind: 're-enter', issue, unlock }
+  }
   return { kind: 'fresh', unlock }
 }

@@ -28,25 +28,27 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { type LoopConfig, loadConfig } from './config.ts'
 import { branchExists, gh, ghJson, git } from './loop/git-exec.ts'
-import { commitAndPush, type IssueFile, readIssueFiles } from './loop/markdown-tracker.ts'
+import { commitAndPush } from './loop/markdown-tracker.ts'
 import { rebaseResolvingScratch } from './loop/rebase.ts'
 import { takeLock } from './loop/reconcile.ts'
-import { comment, parseBaseFromBody, relabel, resolveBaseRef } from './loop/tracker.ts'
+import { resolveBaseRef } from './loop/tracker.ts'
 import { loadTelePiConfig, sendTelegramMessage } from './telepi.ts'
+import { adapterFor } from './tracker/index.ts'
+import { issueHandle, type State, type TrackerAdapter } from './tracker/types.ts'
 
 export type MaintenanceReport = {
   autoMerged: (number | string)[]
   reviewPrUrl: string | null
-  markedDone: number[]
-  rebased: number[]
-  retargeted: number[]
+  markedDone: string[]
+  rebased: string[]
+  retargeted: string[]
   deletedBranches: string[]
-  parked: number[]
-  skippedWorking: number[]
-  skippedMissing: number[]
+  parked: string[]
+  skippedWorking: string[]
+  skippedMissing: string[]
   conflicts: string[]
   /** Issues sent back to the queue because their open PR is red. */
-  requeued: number[]
+  requeued: string[]
   errors: string[]
 }
 
@@ -71,6 +73,8 @@ function emptyReport(): MaintenanceReport {
 export type MaintenanceDeps = {
   ghFn: typeof gh
   ghJsonFn: typeof ghJson
+  /** Injectable for tests: the tracker adapter (one provider, one seam). */
+  adapter?: TrackerAdapter
 }
 
 type MergedPr = { number: number; headRefName: string; baseRefName: string; mergedAt: string }
@@ -109,13 +113,13 @@ async function writeWatermark(repoDir: string, config: LoopConfig, when: Date): 
   const path = watermarkPath(repoDir, config)
   await mkdir(join(path, '..'), { recursive: true })
   await writeFile(path, `${when.toISOString()}\n`)
-  if (config.issues.tracker === 'markdown') {
+  if (config.issues.tracker !== 'github') {
     await commitAndPush(config.issues.dir as string, 'treadle: maintenance watermark')
   }
 }
 
 function watermarkPath(repoDir: string, config: LoopConfig): string {
-  return config.issues.tracker === 'markdown'
+  return config.issues.tracker !== 'github'
     ? join(config.issues.dir as string, '.treadle-maintenance-watermark')
     : join(repoDir, '.treadle', 'maintenance-watermark')
 }
@@ -131,7 +135,7 @@ function watermarkPath(repoDir: string, config: LoopConfig): string {
  * the ticket returns forever.
  */
 function requeuesPath(repoDir: string, config: LoopConfig): string {
-  return config.issues.tracker === 'markdown'
+  return config.issues.tracker !== 'github'
     ? join(config.issues.dir as string, '.treadle-requeues.json')
     : join(repoDir, '.treadle', 'requeues.json')
 }
@@ -161,13 +165,13 @@ async function writeRequeues(
   state: Record<string, RequeueRecord>,
 ): Promise<void> {
   await writeFile(requeuesPath(repoDir, config), `${JSON.stringify(state, null, 1)}\n`)
-  if (config.issues.tracker === 'markdown') {
+  if (config.issues.tracker !== 'github') {
     await commitAndPush(config.issues.dir as string, 'treadle: requeue state')
   }
 }
 
 function conflictsPath(repoDir: string, config: LoopConfig): string {
-  return config.issues.tracker === 'markdown'
+  return config.issues.tracker !== 'github'
     ? join(config.issues.dir as string, '.treadle-maintenance-conflicts')
     : join(repoDir, '.treadle', 'maintenance-conflicts')
 }
@@ -194,68 +198,52 @@ async function writeConflicts(
   const path = conflictsPath(repoDir, config)
   if (branches.size === 0) await rm(path, { force: true })
   else await writeFile(path, `${[...branches].sort().join('\n')}\n`)
-  if (config.issues.tracker === 'markdown') {
+  if (config.issues.tracker !== 'github') {
     await commitAndPush(config.issues.dir as string, 'treadle: maintenance conflict state')
   }
 }
 
-function loopIssueNumber(headRefName: string): number | null {
-  const match = headRefName.match(/^loop\/(\d+)$/)
-  return match?.[1] ? Number.parseInt(match[1], 10) : null
+/**
+ * The issue handle a loop/* branch belongs to: `loop/12` -> "12",
+ * `loop/aut-462` -> "aut-462". The adapter matches handles case-insensitively,
+ * so the branch's lowercased display id is enough.
+ */
+function loopIssueHandle(headRefName: string): string | null {
+  return headRefName.match(/^loop\/([A-Za-z0-9][A-Za-z0-9._-]*)$/)?.[1]?.toLowerCase() ?? null
 }
 
-/** The issue's current state: markdown = its one label; GitHub = its treadle label. */
+/** The issue's state, as the tracker defines it — one vocabulary for every provider. */
 async function issueState(
-  repoDir: string,
-  config: LoopConfig,
-  issue: number,
-  deps: MaintenanceDeps,
-): Promise<string | null> {
-  if (config.issues.tracker === 'markdown') {
-    const files = await readIssueFiles(config.issues.dir as string)
-    return files.find((file) => file.number === issue)?.state ?? null
-  }
-  const labels = await deps.ghJsonFn<{ labels: { name: string }[] }>(
-    repoDir,
-    'issue',
-    'view',
-    String(issue),
-    '--json',
-    'labels',
-  )
-  const treadle = new Set([config.issues.ready, config.issues.working, config.issues.parked])
-  return labels.labels.find((label) => treadle.has(label.name))?.name ?? null
+  adapter: TrackerAdapter,
+  handle: string,
+): Promise<State | null | 'missing'> {
+  return adapter.state(handle)
+}
+
+/** A stored base (number, numeric string, or display id) as a handle. */
+function baseHandle(base: number | string | undefined): string | null {
+  if (base === undefined) return null
+  return String(base).trim()
+}
+
+/** Is the issue's declared stack parent done (merged)? */
+async function parentDone(adapter: TrackerAdapter, handle: string): Promise<boolean> {
+  const issue = await adapter.read(handle).catch(() => null)
+  if (issue === null) return false
+  const parent = baseHandle(issue.base)
+  if (parent === null) return true
+  const state = await adapter.state(parent).catch(() => 'missing')
+  return state === 'done'
 }
 
 /** Open (not done) issues stacked directly on `base`. */
-async function dependentsOf(
-  repoDir: string,
-  config: LoopConfig,
-  base: number,
-  deps: MaintenanceDeps,
-): Promise<number[]> {
-  if (config.issues.tracker === 'markdown') {
-    const files = await readIssueFiles(config.issues.dir as string)
-    return files
-      .filter((file) => file.base === base && file.state !== 'done')
-      .map((file) => file.number)
-      .sort((a, b) => a - b)
-  }
-  const open = await deps.ghJsonFn<{ number: number; body: string }[]>(
-    repoDir,
-    'issue',
-    'list',
-    '--state',
-    'open',
-    '--json',
-    'number,body',
-    '--limit',
-    '100',
-  )
-  return open
-    .filter((issue) => parseBaseFromBody(issue.body) === base)
-    .map((issue) => issue.number)
-    .sort((a, b) => a - b)
+async function dependentsOf(adapter: TrackerAdapter, base: string): Promise<string[]> {
+  const all = await adapter.listAll()
+  return all
+    .filter((issue) => issue.state !== 'done')
+    .filter((issue) => baseHandle(issue.base) === base)
+    .map((issue) => issueHandle(issue).toLowerCase())
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
 }
 
 export async function maintenance(options: {
@@ -274,6 +262,8 @@ export async function maintenance(options: {
       console.log(`[maintenance] ${text}`)
     })
   const report = emptyReport()
+  const adapter =
+    deps.adapter ?? adapterFor(repoDir, config, { ghJsonFn: deps.ghJsonFn })
 
   const unlock =
     options.withLock === false
@@ -296,10 +286,10 @@ export async function maintenance(options: {
     )
     await git(repoDir, 'fetch', 'origin', '--prune')
 
-    const conflicted = new Set<number>()
+    const conflicted = new Set<string>()
     // Issues whose own PR merged this pass: their branches collapse with
     // their base and get deleted below — never rebase them.
-    const mergedIssues = new Set<number>()
+    const mergedIssues = new Set<string>()
 
     // Conflict nags dedupe across passes (ADR-0003): the first pass a branch
     // is seen conflicted it pages a person; repeats stay silent until it
@@ -314,15 +304,15 @@ export async function maintenance(options: {
     }
 
     const rebaseDependent = async (
-      issue: number,
-      parent: number,
+      issue: string,
+      parent: string,
       newBase: string,
       retarget: boolean,
     ): Promise<void> => {
       if (conflicted.has(parent) || mergedIssues.has(issue)) return
       const branch = `loop/${issue}`
-      const state = await issueState(repoDir, config, issue, deps)
-      if (state === config.issues.working) {
+      const state = await issueState(adapter, issue)
+      if (state === 'working') {
         report.skippedWorking.push(issue)
         return
       }
@@ -340,7 +330,7 @@ export async function maintenance(options: {
       const before = await git(repoDir, 'rev-parse', branch)
       // The rebase runs in a throwaway worktree: the main checkout's state
       // (a modified config, a checked-out branch) must never matter to it.
-      const tmpWorktree = join(repoDir, '.treadle', 'maintenance-worktrees', String(issue))
+      const tmpWorktree = join(repoDir, '.treadle', 'maintenance-worktrees', issue)
       await git(repoDir, 'worktree', 'remove', tmpWorktree, '--force').catch(() => undefined)
       try {
         await git(repoDir, 'worktree', 'add', tmpWorktree, branch)
@@ -370,7 +360,7 @@ export async function maintenance(options: {
             "this ticket's files (keep both sides where the merged wave added parallel work), " +
             'then finish the pass normally — the checkpoint recognizes the tip-based lineage.',
         )
-        await relabel(repoDir, config, issue, '', config.issues.ready).catch(() => undefined)
+        await adapter.transition({ to: 'ready' }, issue).catch(() => undefined)
         return
       } finally {
         await git(repoDir, 'worktree', 'remove', tmpWorktree, '--force').catch(() => undefined)
@@ -400,7 +390,7 @@ export async function maintenance(options: {
       }
       // Deeper levels rebase onto this freshly-rebased branch; their PR
       // bases keep pointing at their parent.
-      for (const child of await dependentsOf(repoDir, config, issue, deps)) {
+      for (const child of await dependentsOf(adapter, issue)) {
         await rebaseDependent(child, issue, `origin/${branch}`, false)
       }
     }
@@ -433,7 +423,7 @@ export async function maintenance(options: {
         )
         const candidates = open
           .filter((pr) => pr.baseRefName === integrationBranch)
-          .map((pr) => ({ pr, issue: loopIssueNumber(pr.headRefName) }))
+          .map((pr) => ({ pr, issue: loopIssueHandle(pr.headRefName) }))
         // A PR conflicted with the integration branch: rebase it here rather
         // than paging a person. Only a branch a session is actively working on
         // is untouchable, and only a conflict this engine cannot resolve (one
@@ -443,8 +433,8 @@ export async function maintenance(options: {
           const branch = pr.headRefName
           const ref = issue === null ? branch : `${branch} (issue #${issue})`
           if (issue !== null) {
-            const state = await issueState(repoDir, config, issue, deps).catch(() => null)
-            if (state === config.issues.working) {
+            const state = await issueState(adapter, issue).catch(() => null)
+            if (state === 'working') {
               report.skippedWorking.push(issue)
               continue
             }
@@ -503,9 +493,7 @@ export async function maintenance(options: {
             // because a pass may have taken the ticket back to `working`.
             const listed = conflictFiles.length > 0 ? conflictFiles.join(', ') : 'see the rebase'
             if (!previouslyConflicted.has(branch)) {
-              await comment(
-                repoDir,
-                config,
+              await adapter.note(
                 issue,
                 `**Back to the queue (maintenance): ${ref} conflicts with ${integrationBranch}.**\n\n` +
                   `Conflicts: ${listed}.\n\n` +
@@ -518,7 +506,7 @@ export async function maintenance(options: {
               `Stack maintenance: ${ref} conflicts with ${integrationBranch} outside the engine's ` +
                 `own files. Conflicts: ${listed}. Re-queued for a session.`,
             )
-            await relabel(repoDir, config, issue, '', config.issues.ready).catch(() => undefined)
+            await adapter.transition({ to: 'ready' }, issue).catch(() => undefined)
           } else {
             await noteConflict(
               branch,
@@ -527,64 +515,12 @@ export async function maintenance(options: {
             )
           }
         }
-        let issueFiles: IssueFile[] | null = null
         // The issue's state gates loop/* merges: 'missing' = the tracker
-        // doesn't know this loop/<n> (another era's branch) — never touch
-        // it; null = stateless, the done marker. Hand branches skip this.
-        const stateOf = async (issue: number): Promise<string | null | 'missing'> => {
-          if (config.issues.tracker !== 'markdown') {
-            return issueState(repoDir, config, issue, deps).catch(() => 'missing')
-          }
-          issueFiles ??= await readIssueFiles(config.issues.dir as string)
-          const file = issueFiles.find((f) => f.number === issue)
-          return file === undefined ? 'missing' : (file.state ?? null)
-        }
-        // A stacked child (numeric base:) may auto-merge only after its
-        // parent's PR has merged (parent state done): the child's diff
-        // contains the parent's work, so merging the child first would land
-        // the parent's changes under the child's PR and leave the parent's
-        // PR an empty diff nobody merges.
-        const parentDone = async (issue: number): Promise<boolean> => {
-          if (config.issues.tracker === 'markdown') {
-            issueFiles ??= await readIssueFiles(config.issues.dir as string)
-            const file = issueFiles.find((f) => f.number === issue)
-            if (file === undefined) return false
-            const raw = file.base
-            const parent =
-              typeof raw === 'number'
-                ? raw
-                : typeof raw === 'string' && /^\d+$/.test(raw.trim())
-                  ? Number.parseInt(raw.trim(), 10)
-                  : undefined
-            if (parent === undefined) return true
-            return issueFiles.find((f) => f.number === parent)?.state === 'done'
-          }
-          const view = await deps
-            .ghJsonFn<{ body: string }>(repoDir, 'issue', 'view', String(issue), '--json', 'body')
-            .catch(() => null)
-          if (view === null) return false
-          const base = parseBaseFromBody(view.body)
-          const parent =
-            typeof base === 'number'
-              ? base
-              : typeof base === 'string' && /^\d+$/.test(base)
-                ? Number.parseInt(base, 10)
-                : undefined
-          if (parent === undefined) return true
-          const state = await deps
-            .ghJsonFn<{ state: string }>(
-              repoDir,
-              'issue',
-              'view',
-              String(parent),
-              '--json',
-              'state',
-            )
-            .then((i) => i.state)
-            .catch(() => null)
-          return state === 'CLOSED'
-        }
-        const green: { pr: OpenPr; issue: number | null }[] = []
+        // doesn't know this branch (another era's) — never touch it; null =
+        // stateless, the done marker. Hand branches skip this.
+        const stateOf = (issue: string): Promise<State | null | 'missing'> =>
+          issueState(adapter, issue)
+        const green: { pr: OpenPr; issue: string | null }[] = []
         for (const { pr, issue } of candidates) {
           try {
             if (
@@ -595,7 +531,7 @@ export async function maintenance(options: {
               continue
             if (issue !== null) {
               if ((await stateOf(issue)) !== null) continue
-              if (!(await parentDone(issue))) continue
+              if (!(await parentDone(adapter, issue))) continue
             }
             green.push({ pr, issue })
           } catch (error) {
@@ -605,13 +541,15 @@ export async function maintenance(options: {
             )
           }
         }
-        // Tracker-tracked work first (lowest issue number), then hand
-        // branches by PR number.
-        green.sort(
-          (a, b) =>
-            (a.issue ?? Number.MAX_SAFE_INTEGER) - (b.issue ?? Number.MAX_SAFE_INTEGER) ||
-            a.pr.number - b.pr.number,
-        )
+        // Tracker-tracked work first (by handle), then hand branches by PR.
+        green.sort((a, b) => {
+          if (a.issue !== null && b.issue !== null) {
+            const order = a.issue.localeCompare(b.issue, undefined, { numeric: true })
+            if (order !== 0) return order
+          } else if (a.issue === null && b.issue !== null) return 1
+          else if (a.issue !== null && b.issue === null) return -1
+          return a.pr.number - b.pr.number
+        })
         let mergedCount = 0
         for (const { pr, issue } of green) {
           try {
@@ -677,7 +615,7 @@ export async function maintenance(options: {
               headRefOid: string
               statusCheckRollup?: { name?: string; conclusion?: string }[]
             }>(repoDir, 'pr', 'view', String(pr.number), '--json', 'headRefOid,statusCheckRollup')
-            const record = requeues[String(issue)]
+            const record = requeues[issue]
             if (record !== undefined && record.sha === view.headRefOid) continue
             const count = record?.count ?? 0
             if (count >= MAX_RED_REQUEUES) continue
@@ -688,9 +626,7 @@ export async function maintenance(options: {
                   .map((check) => (check.name ?? '').split(' / ')[0]),
               ),
             ]
-            await comment(
-              repoDir,
-              config,
+            await adapter.note(
               issue,
               `**Back to the queue (maintenance): PR #${pr.number} is open and red.**\n\n` +
                 `${failing.map((name) => `- \`${name}\``).join('\n')}\n\n` +
@@ -698,8 +634,8 @@ export async function maintenance(options: {
                 `the issue is ready again with CI's own words. Re-queue ${count + 1} of ` +
                 `${MAX_RED_REQUEUES}.`,
             )
-            await relabel(repoDir, config, issue, '', config.issues.ready)
-            requeues[String(issue)] = { sha: view.headRefOid, count: count + 1 }
+            await adapter.transition({ to: 'ready' }, issue)
+            requeues[issue] = { sha: view.headRefOid, count: count + 1 }
             await writeRequeues(repoDir, config, requeues)
             report.requeued.push(issue)
             await notify(
@@ -762,9 +698,11 @@ export async function maintenance(options: {
     // ── Merged loop PRs (only those after the watermark) ───────────────
     const watermark = await readWatermark(repoDir, config)
     const knownIssues =
-      config.issues.tracker === 'markdown'
-        ? new Set((await readIssueFiles(config.issues.dir as string)).map((f) => f.number))
-        : null
+      config.issues.tracker === 'github'
+        ? null
+        // Handles from a branch are lowercased (loop/aut-1); adapter handles
+        // are display-cased (AUT-1). Compare on one form.
+        : new Set((await adapter.listAll()).map((issue) => issueHandle(issue).toLowerCase()))
     const mergedRaw = await deps.ghJsonFn<MergedPr[]>(
       repoDir,
       'pr',
@@ -791,13 +729,13 @@ export async function maintenance(options: {
         (pr) =>
           config.integrationBranch === undefined || pr.baseRefName === config.integrationBranch,
       )
-      .map((pr) => ({ ...pr, issue: loopIssueNumber(pr.headRefName) }))
-      .filter((pr): pr is MergedPr & { issue: number } => pr.issue !== null)
+      .map((pr) => ({ ...pr, issue: loopIssueHandle(pr.headRefName) }))
+      .filter((pr): pr is MergedPr & { issue: string } => pr.issue !== null)
       // >=, not >: on a first-ever run the watermark initializes to the
       // auto-merge moment, and a PR merged in that same step must still be
       // processed this pass (the merged list is fetched after auto-merge).
       .filter((pr) => watermark !== null && new Date(pr.mergedAt) >= watermark)
-      .sort((a, b) => a.issue - b.issue)
+      .sort((a, b) => a.issue.localeCompare(b.issue, undefined, { numeric: true }))
     for (const pr of merged) mergedIssues.add(pr.issue)
 
     for (const pr of merged) {
@@ -807,14 +745,17 @@ export async function maintenance(options: {
           report.skippedMissing.push(pr.issue)
           continue
         }
-        if (config.issues.tracker === 'markdown') {
-          const state = await issueState(repoDir, config, pr.issue, deps)
+        // GitHub closes its own issue via "Closes #n"; markdown and linear
+        // need the transition (the merged PR is the evidence the contract asks
+        // for: `{ to: 'done', evidence: 'merge' }`).
+        if (config.issues.tracker !== 'github') {
+          const state = await issueState(adapter, pr.issue)
           if (state !== 'done') {
-            await relabel(repoDir, config, pr.issue, state ?? '', 'done')
+            await adapter.transition({ to: 'done', evidence: 'merge' }, pr.issue)
             report.markedDone.push(pr.issue)
           }
         }
-        for (const child of await dependentsOf(repoDir, config, pr.issue, deps)) {
+        for (const child of await dependentsOf(adapter, pr.issue)) {
           await rebaseDependent(child, pr.issue, defaultBase.ref, true)
         }
         // Guard: never delete a branch that has a live PR on it, as head
@@ -883,7 +824,7 @@ export async function maintenance(options: {
         (pr) =>
           config.integrationBranch === undefined || pr.baseRefName === config.integrationBranch,
       )
-      .map((pr) => ({ ...pr, issue: loopIssueNumber(pr.headRefName) }))
+      .map((pr) => ({ ...pr, issue: loopIssueHandle(pr.headRefName) }))
       .filter(
         (
           pr,
@@ -892,7 +833,7 @@ export async function maintenance(options: {
           headRefName: string
           baseRefName: string
           closedAt: string
-          issue: number
+          issue: string
         } => pr.issue !== null,
       )
       .filter((pr) => watermark !== null && new Date(pr.closedAt) >= watermark)
@@ -902,9 +843,11 @@ export async function maintenance(options: {
           report.skippedMissing.push(pr.issue)
           continue
         }
-        const state = await issueState(repoDir, config, pr.issue, deps)
-        if (state !== null) continue // a person (or the Loop) is already steering it
-        await relabel(repoDir, config, pr.issue, '', config.issues.parked)
+        const state = await issueState(adapter, pr.issue)
+        // A person (or the Loop) is already steering it; 'missing' is the
+        // tracker not knowing the branch, not a steering signal.
+        if (state !== null && state !== 'missing') continue
+        await adapter.transition({ to: 'parked', reason: 'awaiting-human' }, pr.issue)
         report.parked.push(pr.issue)
         await notify(
           `Stack maintenance: PR for ${pr.headRefName} was closed without merging and nobody ` +

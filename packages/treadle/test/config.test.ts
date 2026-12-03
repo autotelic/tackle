@@ -78,15 +78,28 @@ describe('loadConfig', () => {
 
     // linear: the queue is a project, the journal is a local directory.
     const linear = structuredClone(base)
-    Object.assign(linear.issues, { tracker: 'linear', dir: '/tmp/journal', project: 'P-AUT-130' })
+    Object.assign(linear.issues, {
+      tracker: 'linear',
+      dir: '/tmp/journal',
+      project: 'P-AUT-130',
+      review: 'In Review',
+    })
     assertLoopConfig(linear, 'x')
 
     const linearNoProject = structuredClone(base)
-    Object.assign(linearNoProject.issues, { tracker: 'linear', dir: '/tmp/journal' })
+    Object.assign(linearNoProject.issues, {
+      tracker: 'linear',
+      dir: '/tmp/journal',
+      review: 'In Review',
+    })
     expect(() => assertLoopConfig(linearNoProject, 'x')).toThrow(/issues.project/)
 
     const linearNoJournal = structuredClone(base)
-    Object.assign(linearNoJournal.issues, { tracker: 'linear', project: 'P-AUT-130' })
+    Object.assign(linearNoJournal.issues, {
+      tracker: 'linear',
+      project: 'P-AUT-130',
+      review: 'In Review',
+    })
     expect(() => assertLoopConfig(linearNoJournal, 'x')).toThrow(/issues.dir/)
 
     const unknownTracker = structuredClone(base)

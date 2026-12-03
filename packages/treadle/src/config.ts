@@ -200,6 +200,10 @@ export function assertLoopConfig(
     fail(configPath, 'issues.dir only applies with a markdown or linear tracker')
   const project = (c.issues as Record<string, unknown>).project
   if (tracker === 'linear') assertString(project, 'issues.project', configPath)
+  // An open PR must land somewhere the queue ignores. Without a review state a
+  // Linear issue stays `working`, and every restart re-enters it.
+  if (tracker === 'linear')
+    assertString((c.issues as Record<string, unknown>).review, 'issues.review', configPath)
   if (project !== undefined && tracker !== 'linear')
     fail(configPath, "issues.project only applies with issues.tracker: 'linear'")
   for (const key of ['done', 'review'] as const) {

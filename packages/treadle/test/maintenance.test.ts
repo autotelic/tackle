@@ -229,9 +229,9 @@ describe('maintenance', () => {
       notify,
     })
 
-    expect(report.markedDone).toEqual([1])
-    expect(report.rebased).toEqual([2, 3])
-    expect(report.retargeted).toEqual([2])
+    expect(report.markedDone).toEqual(['1'])
+    expect(report.rebased).toEqual(['2', '3'])
+    expect(report.retargeted).toEqual(['2'])
     expect(report.conflicts).toEqual([])
 
     // Issue 1 is done in the tracker; the others are untouched.
@@ -322,7 +322,7 @@ describe('maintenance', () => {
       notify,
     })
 
-    expect(report.skippedWorking).toEqual([2])
+    expect(report.skippedWorking).toEqual(['2'])
     expect(report.rebased).toEqual([])
     expect(git(repoDir, 'rev-parse', 'origin/loop/2')).toBe(before2)
     expect(git(repoDir, 'rev-parse', 'origin/loop/3')).toBe(before3)
@@ -346,7 +346,7 @@ describe('maintenance', () => {
       notify,
     })
 
-    expect(report.parked).toEqual([5])
+    expect(report.parked).toEqual(['5'])
     expect(await readFile(join(trackerDir, 'issues', '005-e.md'), 'utf8')).toContain(
       'state: parked',
     )
@@ -374,7 +374,7 @@ describe('maintenance', () => {
 
     expect(report.markedDone).toEqual([]) // the PR's "Closes #" closes the GitHub issue
     expect(ghCalls.filter((c) => c.startsWith('issue edit'))).toEqual([])
-    expect(report.rebased).toEqual([2])
+    expect(report.rebased).toEqual(['2'])
     expect(ghCalls).toContain('pr edit 12 --base develop')
     expect(() => git(originDir, 'rev-parse', '--verify', 'loop/1')).toThrow()
   })
@@ -414,8 +414,8 @@ describe('maintenance', () => {
       deps: fakeGh(handlers(new Date(Date.now() + 60_000).toISOString())).deps,
       notify,
     })
-    expect(second.markedDone).toEqual([1])
-    expect(second.rebased).toEqual([2])
+    expect(second.markedDone).toEqual(['1'])
+    expect(second.rebased).toEqual(['2'])
     expect(second.deletedBranches).toEqual(['loop/1'])
   })
 
@@ -437,9 +437,9 @@ describe('maintenance', () => {
       notify,
     })
 
-    expect(report.skippedMissing).toEqual([9])
+    expect(report.skippedMissing).toEqual(['9'])
     expect(report.errors).toEqual([])
-    expect(report.markedDone).toEqual([1])
+    expect(report.markedDone).toEqual(['1'])
     expect(report.deletedBranches).toEqual(['loop/1']) // the known merge is processed
     expect(git(repoDir, 'rev-parse', 'origin/loop/3')).not.toBe('') // untouched era
   })
@@ -497,7 +497,7 @@ describe('maintenance', () => {
     })
 
     expect(report.conflicts).toEqual([])
-    expect(report.rebased).toEqual([2])
+    expect(report.rebased).toEqual(['2'])
     expect(ghCalls).toContain('pr edit 12 --base develop')
     expect(await readFile(join(repoDir, 'app.txt'), 'utf8')).toBe('dirty edit\n')
   })
@@ -522,7 +522,7 @@ describe('maintenance', () => {
     })
 
     expect(report.rebased).toEqual([])
-    expect(report.markedDone.sort()).toEqual([1, 2])
+    expect(report.markedDone.sort()).toEqual(['1', '2'])
     expect(report.deletedBranches.sort()).toEqual(['loop/1', 'loop/2'])
   })
 
@@ -545,7 +545,7 @@ describe('maintenance', () => {
       deps: pass1.deps,
       notify,
     })
-    expect(first.autoMerged).toEqual([1])
+    expect(first.autoMerged).toEqual(['1'])
     expect(pass1.ghCalls.some((c) => c.startsWith('pr merge 11 --squash'))).toBe(true)
     expect(
       pass1.ghCalls.some((c) => c.startsWith('pr create --base develop --head feature/x')),
@@ -575,8 +575,8 @@ describe('maintenance', () => {
       deps: pass2.deps,
       notify,
     })
-    expect(second.markedDone).toEqual([1])
-    expect(second.rebased).toEqual([2])
+    expect(second.markedDone).toEqual(['1'])
+    expect(second.rebased).toEqual(['2'])
     expect(second.deletedBranches).toEqual(['loop/1'])
     expect(pass2.ghCalls).toContain('pr edit 12 --base feature/x')
     expect(pass2.ghCalls.some((c) => c.startsWith('pr create'))).toBe(false)
@@ -606,7 +606,7 @@ describe('maintenance', () => {
       deps: pass1.deps,
       notify,
     })
-    expect(first.autoMerged).toEqual([1])
+    expect(first.autoMerged).toEqual(['1'])
     expect(pass1.ghCalls.some((c) => c.startsWith('pr merge 12'))).toBe(false)
 
     // Pass 2: GitHub reports the parent merged. Done-marking happens in the
@@ -630,7 +630,7 @@ describe('maintenance', () => {
       deps: pass2.deps,
       notify,
     })
-    expect(second.markedDone).toEqual([1])
+    expect(second.markedDone).toEqual(['1'])
     expect(second.autoMerged).toEqual([])
     expect(await readFile(join(trackerDir, 'issues', '001-a.md'), 'utf8')).toContain('state: done')
 
@@ -648,7 +648,7 @@ describe('maintenance', () => {
       deps: pass3.deps,
       notify,
     })
-    expect(third.autoMerged).toEqual([2])
+    expect(third.autoMerged).toEqual(['2'])
   })
 
   it('auto-merge: merges green PRs lowest issue number first', async () => {
@@ -671,7 +671,7 @@ describe('maintenance', () => {
       deps,
       notify,
     })
-    expect(report.autoMerged).toEqual([1, 2])
+    expect(report.autoMerged).toEqual(['1', '2'])
     expect(ghCalls.findIndex((c) => c.startsWith('pr merge 11'))).toBeLessThan(
       ghCalls.findIndex((c) => c.startsWith('pr merge 12')),
     )
@@ -736,7 +736,7 @@ describe('maintenance', () => {
       deps: fakeGh(handlers).deps,
       notify,
     })
-    expect(report.rebased).toEqual([1])
+    expect(report.rebased).toEqual(['1'])
     expect(report.conflicts).toEqual([])
     expect(notifyMessages.some((m) => m.includes('needs to rebase it by hand'))).toBe(false)
     expect(notifyMessages.some((m) => m.includes('rebased loop/1'))).toBe(true)
@@ -840,7 +840,7 @@ describe('maintenance', () => {
       deps: fakeGh(handlers).deps,
       notify,
     })
-    expect(first.requeued).toEqual([1])
+    expect(first.requeued).toEqual(['1'])
     // The ticket is back in the queue, and CI's words are in its log.
     const state = git(trackerDir, 'show', 'HEAD:issues/001-a.md')
     expect(state).toContain('state: ready')
@@ -945,6 +945,91 @@ describe('maintenance', () => {
     expect(report.errors).toHaveLength(1)
     expect(report.errors[0]).toContain('loop/1')
     expect(report.errors[0]).toContain('gh exploded')
-    expect(report.markedDone).toEqual([1])
+    expect(report.markedDone).toEqual(['1'])
   })
+
+  it('linear: a merged loop/aut-* PR marks the ticket done through the adapter', async () => {
+    notifyMessages.length = 0
+    const originDir = await makeDir('treadle-lin-origin-')
+    git(originDir, 'init', '--bare', '-b', 'develop')
+    const repoDir = await makeDir('treadle-lin-repo-')
+    git(repoDir, 'clone', originDir, '.')
+    git(repoDir, 'config', 'user.email', 't@t')
+    git(repoDir, 'config', 'user.name', 't')
+    await writeFile(join(repoDir, 'app.txt'), 'base\n')
+    git(repoDir, 'add', '-A')
+    git(repoDir, 'commit', '-m', 'base')
+    git(repoDir, 'push', 'origin', 'develop')
+    git(repoDir, 'push', 'origin', 'develop:refs/heads/loop/aut-1')
+    // The Linear journal directory: the loop's own state (watermark, requeues,
+    // conflicts) lives there, in a work tree so it can be committed.
+    const journal = await makeDir('treadle-lin-journal-')
+    git(journal, 'init', '-b', 'main')
+    git(journal, 'config', 'user.email', 't@t')
+    git(journal, 'config', 'user.name', 't')
+    await writeFile(
+      join(journal, '.treadle-maintenance-watermark'),
+      `${new Date(Date.now() - 86_400_000).toISOString()}\n`,
+    )
+
+    const linearIssue = {
+      number: 1,
+      displayId: 'AUT-1',
+      branch: 'loop/aut-1',
+      slug: 'aut-1',
+      title: '1.1 · leaf',
+      body: '',
+      state: 'working' as const,
+    }
+    const transitions: string[] = []
+    const adapter = {
+      kind: 'linear' as const,
+      supports: { notes: true, nativeBlockers: true, reviewState: true },
+      listReady: async () => [],
+      listWorking: async () => [],
+      listAll: async () => [linearIssue],
+      read: async () => linearIssue,
+      state: async (handle: string) => (handle === 'aut-1' ? ('working' as const) : ('missing' as const)),
+      transition: async (t: { to: string }, handle: string) => {
+        transitions.push(`${handle}:${t.to}`)
+        return { ok: true as const }
+      },
+      note: async () => {},
+      issueUrl: async () => null,
+      readReceipts: async () => [],
+      recordPass: async () => {},
+      resetBudget: async () => {},
+      notes: async () => [],
+    }
+
+    const { deps } = fakeGh({
+      'pr list --state merged': [
+        { number: 7, headRefName: 'loop/aut-1', baseRefName: 'develop', mergedAt: nowIso() },
+      ],
+      'pr list --state closed': [],
+      'pr list --state open --head loop/aut-1': [],
+      'pr list --state open --base loop/aut-1': [],
+    })
+    const report = await maintenance({
+      repoDir,
+      config: {
+        issues: {
+          tracker: 'linear',
+          dir: journal,
+          project: 'P-AUT-131',
+          ready: 'Todo',
+          working: 'In Progress',
+          parked: 'treadle:parked',
+          done: 'Done',
+          review: 'In Review',
+        },
+      } as never,
+      withLock: false,
+      deps: { ...deps, adapter },
+      notify,
+    })
+    expect(report.markedDone).toEqual(['aut-1'])
+    expect(transitions).toContain('aut-1:done')
+  })
+
 })

@@ -115,13 +115,23 @@ describe('status', () => {
   })
 
   it('a loop only claims its own PRs when two loops share one repo', () => {
-    const filter = { integrationBranch: 'loop/collab-integration', issues: new Set([34, 16]) }
+    const filter = { integrationBranch: 'loop/collab-integration', issues: new Set(['34', '16']) }
     expect(belongsToLoop('loop/34', filter)).toBe(true)
     expect(belongsToLoop('loop/collab-integration', filter)).toBe(true)
     // Another loop's ticket branch, its review branch, and a hand branch.
     expect(belongsToLoop('loop/11', filter)).toBe(false)
     expect(belongsToLoop('loop/calendar-integration', filter)).toBe(false)
     expect(belongsToLoop('hand/thing', filter)).toBe(false)
+  })
+
+  it("a Linear branch is this loop's when its handle is in scope", () => {
+    const filter = {
+      integrationBranch: 'loop/notifications-integration',
+      issues: new Set(['aut-462']),
+    }
+    expect(belongsToLoop('loop/aut-462', filter)).toBe(true)
+    expect(belongsToLoop('loop/notifications-integration', filter)).toBe(true)
+    expect(belongsToLoop('loop/aut-463', filter)).toBe(false)
   })
 
   it('says gh is unavailable instead of failing the whole report', () => {

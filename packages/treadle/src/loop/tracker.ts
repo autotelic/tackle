@@ -71,7 +71,8 @@ export async function relabel(
   if (add === config.issues.ready) return void (await adapter.transition({ to: 'ready' }, handle))
   if (add === config.issues.parked)
     return void (await adapter.transition({ to: 'parked', reason: 'no-rule' }, handle))
-  if (add === (config.issues.done ?? 'done'))
+  // 'done' is the canonical state name; a provider may call it 'Done'.
+  if (add === (config.issues.done ?? 'done') || add === 'done')
     return void (await adapter.transition({ to: 'done', evidence: 'merge' }, handle))
   throw new Error(`relabel: no transition for state "${add}"`)
 }

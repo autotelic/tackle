@@ -20,7 +20,8 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { type LoopConfig, loadConfig } from './config.ts'
-import { readIssueFiles } from './loop/markdown-tracker.ts'
+import { adapterFor } from './tracker/index.ts'
+import { issueBranch, issueHandle, TrackerUnavailable } from './tracker/types.ts'
 
 const sh = promisify(execFile)
 
@@ -36,7 +37,7 @@ export type OpenPr = {
 export type StatusFacts = {
   repoDir: string
   configPath: string
-  tracker: { kind: 'markdown' | 'github'; dir?: string }
+  tracker: { kind: 'markdown' | 'github' | 'linear'; dir?: string }
   loop: { pid: number | null; alive: boolean; lockPath: string }
   lastSessionMs: number | null
   tickets: Record<string, number>
@@ -44,6 +45,8 @@ export type StatusFacts = {
   today: string
   prs: OpenPr[] | null
   prsError?: string
+  /** The queue could not be read (an outage is not an empty board). */
+  trackerError?: string
 }
 
 /** gh is not always on a non-interactive ssh PATH (the watchdogs learnt this too). */
@@ -78,14 +81,15 @@ export async function repoSlug(repoDir: string): Promise<string> {
  */
 export type PrFilter = {
   integrationBranch?: string
-  issues: Set<number>
+  /** Issue handles (display ids), compared case-insensitively. */
+  issues: Set<string>
 }
 
 export function belongsToLoop(headRefName: string, filter: PrFilter): boolean {
   if (filter.integrationBranch !== undefined && headRefName === filter.integrationBranch)
     return true
-  const match = headRefName.match(/^loop\/(\d+)$/)
-  return match?.[1] !== undefined && filter.issues.has(Number.parseInt(match[1], 10))
+  const match = headRefName.match(/^loop\/(.+)$/)
+  return match?.[1] !== undefined && filter.issues.has(match[1].toLowerCase())
 }
 
 export async function openPrs(repoDir: string, filter: PrFilter): Promise<OpenPr[]> {
@@ -213,13 +217,21 @@ export async function gatherStatus(options: {
   const treadleDir = join(repoDir, '.treadle')
 
   const tickets: Record<string, number> = {}
-  const issueNumbers = new Set<number>()
-  if (config.issues.tracker === 'markdown') {
-    for (const file of await readIssueFiles(config.issues.dir as string)) {
-      issueNumbers.add(file.number)
-      const state = file.state ?? 'draft'
-      tickets[state] = (tickets[state] ?? 0) + 1
-    }
+  const issueNumbers = new Set<string>()
+  let trackerError: string | undefined
+  const all = await adapterFor(repoDir, config)
+    .listAll()
+    .catch((error: unknown) => {
+      if (error instanceof TrackerUnavailable) {
+        trackerError = error.message
+        return []
+      }
+      throw error
+    })
+  for (const issue of all) {
+    issueNumbers.add(issueHandle(issue).toLowerCase())
+    const state = issue.state ?? 'draft'
+    tickets[state] = (tickets[state] ?? 0) + 1
   }
 
   let prs: OpenPr[] | null = null
@@ -240,8 +252,11 @@ export async function gatherStatus(options: {
     repoDir,
     configPath,
     tracker:
-      config.issues.tracker === 'markdown'
-        ? { kind: 'markdown', dir: config.issues.dir as string }
+      config.issues.tracker === 'markdown' || config.issues.tracker === 'linear'
+        ? {
+            kind: config.issues.tracker,
+            ...(config.issues.dir === undefined ? {} : { dir: config.issues.dir }),
+          }
         : { kind: 'github' },
     loop: await lockInfo(repoDir, options.stateDirRoot),
     lastSessionMs: await lastSessionMs(treadleDir),
@@ -250,6 +265,7 @@ export async function gatherStatus(options: {
     today: todayKey(now),
     prs,
     ...(prsError === undefined ? {} : { prsError }),
+    ...(trackerError === undefined ? {} : { trackerError }),
   }
 }
 
@@ -266,7 +282,9 @@ export function renderStatus(facts: StatusFacts, now: Date = new Date()): string
   lines.push(`treadle status — ${facts.repoDir}`)
   lines.push(
     `config    ${facts.configPath}` +
-      (facts.tracker.kind === 'markdown' ? ` (markdown: ${facts.tracker.dir})` : ' (github)'),
+      (facts.tracker.kind === 'markdown' || facts.tracker.kind === 'linear'
+        ? ` (${facts.tracker.kind}: ${facts.tracker.dir ?? 'journal'})`
+        : ' (github)'),
   )
   lines.push(
     `loop      ${
@@ -293,6 +311,9 @@ export function renderStatus(facts: StatusFacts, now: Date = new Date()): string
       .filter((state) => !order.includes(state))
       .sort(),
   ]
+  if (facts.trackerError !== undefined) {
+    lines.push(`queue     unavailable — ${facts.trackerError}`)
+  }
   lines.push(
     `tickets   ${
       states.length === 0
@@ -323,13 +344,23 @@ export function renderStatus(facts: StatusFacts, now: Date = new Date()): string
   return `${lines.join('\n')}\n`
 }
 
-function parseArgs(argv: string[]): { repo: string; config?: string; json: boolean } {
+function parseArgs(argv: string[]): {
+  repo: string
+  config?: string
+  json: boolean
+  ready: boolean
+} {
   const args: Record<string, string> = {}
   let json = false
+  let ready = false
   for (let i = 0; i < argv.length; i += 1) {
     const key = argv[i]
     if (key === '--json') {
       json = true
+      continue
+    }
+    if (key === '--ready') {
+      ready = true
       continue
     }
     const value = argv[i + 1]
@@ -343,15 +374,64 @@ function parseArgs(argv: string[]): { repo: string; config?: string; json: boole
   return {
     repo: resolve(args.repo ?? process.cwd()),
     json,
+    ready,
     ...(args.config === undefined ? {} : { config: resolve(args.config) }),
   }
 }
 
 if (process.argv[1]?.endsWith('status.ts') || process.argv[1]?.endsWith('status.js')) {
   const args = parseArgs(process.argv.slice(2))
-  const facts = await gatherStatus({
-    repoDir: args.repo,
-    ...(args.config === undefined ? {} : { configPath: args.config }),
-  })
-  process.stdout.write(args.json ? `${JSON.stringify(facts, null, 1)}\n` : renderStatus(facts))
+  const configPath = args.config ?? join(args.repo, 'loop.config.ts')
+  if (args.ready) {
+    // The dry run: what the queue would offer right now, with the blockers that
+    // hold each one back. Nothing is written, no pass is spent.
+    const config = await loadConfig(configPath)
+    const adapter = adapterFor(args.repo, config)
+    try {
+      const ready = await adapter.listReady()
+      if (args.json) {
+        process.stdout.write(
+          `${JSON.stringify(
+            ready.map((issue) => ({
+              id: issueHandle(issue),
+              title: issue.title,
+              branch: issueBranch(issue),
+              blockers: issue.blockedBy?.totalCount ?? 0,
+            })),
+            null,
+            1,
+          )}\n`,
+        )
+      } else {
+        const all = await adapter.listAll()
+        const inDoor = all.filter((issue) => issue.state === 'ready').length
+        const project = config.issues.project
+        process.stdout.write(
+          `ready (${config.issues.tracker ?? 'github'}${project === undefined ? '' : ` ${project}`}) — ${ready.length}\n`,
+        )
+        for (const issue of ready) {
+          process.stdout.write(
+            `  ${issueHandle(issue)}  ${issueBranch(issue)}  blockers ${issue.blockedBy?.totalCount ?? 0}  ${issue.title}\n`,
+          )
+        }
+        // Why the number is what it is: a ticket in the ready state whose
+        // blockers are open is held, not missing; everything else has not been
+        // moved to the door yet.
+        process.stdout.write(
+          `  held in "${config.issues.ready}" by blockers: ${Math.max(0, inDoor - ready.length)}\n` +
+            `  not yet in "${config.issues.ready}": ${all.length - inDoor}\n`,
+        )
+      }
+    } catch (error) {
+      if (!(error instanceof TrackerUnavailable)) throw error
+      process.stderr.write(`${error.message}\n`)
+      process.exitCode = 1
+    }
+  } else {
+    const facts = await gatherStatus({
+      repoDir: args.repo,
+      ...(args.config === undefined ? {} : { configPath: args.config }),
+    })
+    process.stdout.write(args.json ? `${JSON.stringify(facts, null, 1)}\n` : renderStatus(facts))
+  }
 }

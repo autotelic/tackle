@@ -69,16 +69,16 @@ export function githubAdapter(options: {
   const labels = config.issues
   const doneState = 'done'
 
-  const readAllOpen = async (): Promise<Issue[]> => {
+  const readAllOpen = async (): Promise<(Issue & { labels?: { name: string }[] })[]> => {
     try {
-      return await ghJsonFn<Issue[]>(
+      return await ghJsonFn<(Issue & { labels?: { name: string }[] })[]>(
         repoDir,
         'issue',
         'list',
         '--state',
         'open',
         '--json',
-        'number,title,body,blockedBy',
+        'number,title,body,blockedBy,labels',
         '--limit',
         '100',
       )
@@ -241,11 +241,12 @@ export function githubAdapter(options: {
     listReady: async () => (await listReady()).map(issueOf),
     listWorking: async () => (await listWorking()).map(issueOf),
     listAll: async () => {
-      const open = await readAllOpen()
-      const rows: (Issue & { state: State | null })[] = []
-      for (const raw of open)
-        rows.push(issueOf({ ...raw, state: (await stateOf(String(raw.number))) as string }))
-      return rows
+      // One call: labels carry the state, the body carries the stacked base.
+      // A per-issue `issue view` here was N+1 calls a maintenance pass would pay.
+      return (await readAllOpen()).map((raw) => {
+        const state = (raw.labels ?? []).find((label) => treadleLabels().has(label.name))?.name
+        return issueOf({ ...withParsedBase(raw), state })
+      })
     },
 
     read: async (handle) => {
