@@ -1,5 +1,12 @@
 # Treadle handoff — 2026-11-19 ~07:00Z (overnight session); updated 2026-11-19 ~21:20 MST (evening session)
 
+> **STALE — do not read this for live state.** It is a 2026-11-19 snapshot: the
+> forestbuilder/jig loops it describes are retired, and every "next action" below
+> is done. The live engine is `~/Projects/tackle/packages/treadle`, the live loops
+> are `com.treadle-collab` and `com.treadle-calendar`, and current state lives in
+> each tracker's `HANDOFF.md` plus the vault's `deterministic-harness/` notes.
+> `pnpm status --repo <loop target>` answers the machine's state directly.
+
 Reader: a fresh pi session (or Ed). This is the live state; history lives in
 commits, receipts, and `docs/2026-11-19-audit-triage.md`.
 

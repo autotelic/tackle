@@ -63,16 +63,25 @@ numbers were calibrated from real mistake data.
 
 ## Operations (this machine)
 
-- Engine checkout: `/Users/home/Projects/treadle`. Code changes here need a
-  manual restart of each affected loop — the calendar start won't replace a
-  running process:
-  `launchctl kickstart -k gui/$(id -u)/com.treadle-forestbuilder`
-- Live instances: `com.treadle-forestbuilder` (tracker:
-  `~/Projects/shakti/h2-permissions`) and `com.treadle-jig` (tracker:
-  `~/Projects/jig-issues`). Maintenance twins run hourly.
+- Engine source: this workspace package (`~/Projects/tackle/packages/treadle`). The
+  standalone `~/Projects/treadle` is stale — edits there do not reach the running
+  loops. The plists run `src/run-loop.ts` **from this checkout**, so a commit here
+  deploys at each loop's next pass boundary (the loop detects the engine move and
+  restarts itself).
+- Live instances: `com.treadle-collab` (target `~/Projects/shakti/fb-collab-loop`,
+  tracker `~/Projects/shakti/collab-issues`) and `com.treadle-calendar` (target
+  `~/Projects/shakti/fb-calendar-loop`, tracker
+  `~/Projects/shakti/deliveries-calendar-issues`). Maintenance, watchdog,
+  pr-doctor, review-pr and (collab only) sync/conformance/watcher run beside them.
+- Status, read-only: `pnpm status --repo <loop target>` (add `--json` for tools).
+  Ticket states, loop lock pid and last session write, tonight's passes and
+  dollars, and open PRs by failing check name.
 - Logs: `~/Library/Logs/treadle/`. A silent out-log while a loop is loaded is
-  healthy (idle polling).
-- Live state, decisions, and next actions: read `HANDOFF.md` first.
+  healthy (idle polling); `<target>/.treadle/sessions/` mtimes are the liveness
+  signal.
+- Live state, decisions, and next actions: the trackers' `HANDOFF.md` and the
+  vault's `deterministic-harness/` handoffs — this repo's own `HANDOFF.md` is a
+  2026-11-19 snapshot and describes retired plists.
 - Never run destructive git operations in a shared tree; check `git status`
   and recent commits first — a second operator may be live.
 
