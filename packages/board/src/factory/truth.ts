@@ -92,6 +92,8 @@ export interface WorkstreamTruth {
   readonly openDesk: OpenDesk | null
   readonly held: HeldBy | null
   readonly lastReceipt: LastReceipt | null
+  /** Where the next pass reads and writes its continuity note: the file a chief should edit. */
+  readonly continuity: string
   /** A sweep the daemon refused, with the reason; null when the last sweep ran or none was due. */
   readonly sweep: { readonly at: string; readonly reason: string } | null
 }
@@ -141,6 +143,7 @@ export const truthOf = (input: {
   readonly activity: Activity
   readonly desk: ReadonlyArray<DeskItem>
   readonly sweep?: { readonly at: string; readonly reason: string } | undefined
+  readonly continuity?: string | undefined
 }): WorkstreamTruth => {
   const pass = input.activity.lastPass
   const openItem = newestDesk(input.desk)
@@ -163,6 +166,7 @@ export const truthOf = (input: {
     })),
     openDesk,
     held: heldBy({ phase: input.activity.phase, item: openItem }),
+    continuity: input.continuity ?? "",
     sweep: input.sweep ?? null,
     lastReceipt:
       pass === null

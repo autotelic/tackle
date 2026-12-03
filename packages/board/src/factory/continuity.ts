@@ -13,7 +13,7 @@
  * pass 124). Only the worker's "What I learned" section is carried forward.
  */
 import { spawnSync } from "node:child_process"
-import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { normalizeContractText } from "./commit.ts"
 import type { Event } from "./events.ts"
@@ -55,7 +55,16 @@ export const seedContinuity = async (input: {
   // The host copy is the operator's view and the room copy is the worker's; both must name the
   // same pass, or an operator reading one and a worker reading the other disagree about work.
   const hostFile = join(input.home ?? factoryHome(), "continuity", input.record.id + ".md")
+  // Two writers, one reader. The worker reads the room projection; an operator may write the
+  // host copy. Five passes re-read a stale decision because a chief wrote the file no pass opens.
+  // Read both, prefer the newer learned section, and say so when they disagree.
   const existing = await readFile(file, "utf8").catch(() => undefined)
+  const host =
+    file === hostFile ? undefined : await readFile(hostFile, "utf8").catch(() => undefined)
+  const stamp = async (path: string): Promise<number> =>
+    await stat(path)
+      .then((info) => info.mtimeMs)
+      .catch(() => -1)
   await mkdir(dirname(hostFile), { recursive: true, mode: 0o700 })
   if (file !== hostFile) await mkdir(dirname(file), { recursive: true, mode: 0o700 })
   const commit = lastCommit(input.path)
@@ -75,10 +84,25 @@ export const seedContinuity = async (input: {
   const learnedAt = existing === undefined ? -1 : existing.indexOf(marker)
   // Only the worker's own section is carried forward. An arbitrary old note (including one a
   // human edited by hand) is not a learned section and must not outrank this pass's event.
+  const learnedFrom = async (text: string | undefined): Promise<string> => {
+    const at = text === undefined ? -1 : text.indexOf(marker)
+    return at === -1 || text === undefined ? "" : text.slice(at + marker.length).trim()
+  }
+  const roomLearned = await learnedFrom(existing)
+  const hostLearned = await learnedFrom(host)
+  if (host !== undefined && roomLearned !== "" && hostLearned !== "" && roomLearned !== hostLearned)
+    console.log(
+      "factory: " +
+        input.record.id +
+        " continuity conflict: " +
+        file +
+        " and " +
+        hostFile +
+        " differ; the pass reads " +
+        file,
+    )
   const learned =
-    existing === undefined || learnedAt === -1
-      ? ""
-      : existing.slice(learnedAt + marker.length).trim()
+    hostLearned !== "" && (await stamp(hostFile)) > (await stamp(file)) ? hostLearned : roomLearned
   const heading =
     input.events.length === 1 ? "## THIS PASS — " + input.events[0]!.id : "## THIS PASS"
   const text = [
