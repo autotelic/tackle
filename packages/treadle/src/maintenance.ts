@@ -262,8 +262,7 @@ export async function maintenance(options: {
       console.log(`[maintenance] ${text}`)
     })
   const report = emptyReport()
-  const adapter =
-    deps.adapter ?? adapterFor(repoDir, config, { ghJsonFn: deps.ghJsonFn })
+  const adapter = deps.adapter ?? adapterFor(repoDir, config, { ghJsonFn: deps.ghJsonFn })
 
   const unlock =
     options.withLock === false
@@ -700,9 +699,9 @@ export async function maintenance(options: {
     const knownIssues =
       config.issues.tracker === 'github'
         ? null
-        // Handles from a branch are lowercased (loop/aut-1); adapter handles
-        // are display-cased (AUT-1). Compare on one form.
-        : new Set((await adapter.listAll()).map((issue) => issueHandle(issue).toLowerCase()))
+        : // Handles from a branch are lowercased (loop/aut-1); adapter handles
+          // are display-cased (AUT-1). Compare on one form.
+          new Set((await adapter.listAll()).map((issue) => issueHandle(issue).toLowerCase()))
     const mergedRaw = await deps.ghJsonFn<MergedPr[]>(
       repoDir,
       'pr',

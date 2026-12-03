@@ -989,7 +989,8 @@ describe('maintenance', () => {
       listWorking: async () => [],
       listAll: async () => [linearIssue],
       read: async () => linearIssue,
-      state: async (handle: string) => (handle === 'aut-1' ? ('working' as const) : ('missing' as const)),
+      state: async (handle: string) =>
+        handle === 'aut-1' ? ('working' as const) : ('missing' as const),
       transition: async (t: { to: string }, handle: string) => {
         transitions.push(`${handle}:${t.to}`)
         return { ok: true as const }
@@ -1031,5 +1032,4 @@ describe('maintenance', () => {
     expect(report.markedDone).toEqual(['aut-1'])
     expect(transitions).toContain('aut-1:done')
   })
-
 })
