@@ -5,7 +5,7 @@ recommendations from the 2026-11-27 stall post-mortem; open questions are in §9
 
 **Vision this serves:** a loop that iterates through a tree of tickets unattended,
 making decisions where necessary and recording them — the tree is the source of
-truth that *drives* the loop; PRs are its code outputs.
+truth that _drives_ the loop; PRs are its code outputs.
 
 ## 1. Why (the failure record this must answer)
 
@@ -42,7 +42,7 @@ The tracker does two jobs today with different owners and availability needs:
   files we own and mangles through comment APIs; the journal must work offline;
   and every tool that reads `log/` (watcher, pr-doctor, humans) keeps working.
 
-Consequence: provider adapters never store receipts. They *project* them (§6).
+Consequence: provider adapters never store receipts. They _project_ them (§6).
 
 ## 3. Identity
 
@@ -64,17 +64,17 @@ archives; new deployments start clean.
 The provider state is a **claim**; the PR is the loop's own output and the ground
 truth for "in review". At pick time the loop derives:
 
-| provider state | PR exists? | work present? | effective state |
-| --- | --- | --- | --- |
-| ready | no | no | work (fresh pass) |
-| ready | no | yes | resume (continue branch) |
-| ready | yes | — | **shepherd** (tend PR: rebase, re-run CI, fix pass if the failure is affectable) |
-| parked / stateless | yes | — | in-review (idle) |
-| done | — | — | out of queue (children unblock) |
+| provider state     | PR exists? | work present? | effective state                                                                  |
+| ------------------ | ---------- | ------------- | -------------------------------------------------------------------------------- |
+| ready              | no         | no            | work (fresh pass)                                                                |
+| ready              | no         | yes           | resume (continue branch)                                                         |
+| ready              | yes        | —             | **shepherd** (tend PR: rebase, re-run CI, fix pass if the failure is affectable) |
+| parked / stateless | yes        | —             | in-review (idle)                                                                 |
+| done               | —          | —             | out of queue (children unblock)                                                  |
 
 Shepherd mode is the structural fix for class 4: a ticket whose PR is open can
 never again consume a full work pass to discover what the tracker could not say.
-Shepherd passes are budget-free for the *issue*; they make changes only on the
+Shepherd passes are budget-free for the _issue_; they make changes only on the
 PR side (rebase, re-run, targeted fix).
 
 Write-back: when the loop derives "in review", it tells the provider (Linear
@@ -99,7 +99,7 @@ Ownership rules, each named for the failure it prevents:
    contract requires a re-read at pass boundaries to compensate).
 4. **Errors are not empty.** "Cannot see the queue" is its own state: backoff,
    notify once, wait. A provider outage must never produce an idle loop that
-   *believes* it has no work. (Class 1.)
+   _believes_ it has no work. (Class 1.)
 5. **Parks carry a reason, and downstream jobs act on reason:** `conflict` →
    maintenance rebases; `harness-red` → pr-doctor re-runs CI on base-change, no
    pass spent; `awaiting-human` → visible on the provider board (a Linear status
@@ -121,7 +121,7 @@ The comment posted on ticket state changes (complete, park, escalate, decision):
 > Full receipt: `collab-issues/log/aut-320/2026-11-26T18-23-…md` (hub)
 
 Rules: human-legible and lossy on the provider (state, pass/budget, turns, cost,
-checkpoint, check outcomes + failure *names*, park reason); exact and complete in
+checkpoint, check outcomes + failure _names_, park reason); exact and complete in
 the journal (the `treadle:receipt` JSON stays local-only). Park comments lead with
 the reason and the unblocking action — that is what the board is for.
 
