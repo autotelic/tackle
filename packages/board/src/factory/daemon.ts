@@ -97,9 +97,15 @@ export const runDaemon = async (input: {
         throw new DaemonError({ detail: "factory daemon already running: " + pid })
     }
     await mkdir(input.home ?? factoryHome(), { recursive: true })
+    // The child publishes the same lock shape as `start`, limit included: it overwrote the
+    // parent's lock once without it, and a plain reader then saw the default two.
     await writeFile(
       daemonLock(input.home),
-      JSON.stringify({ pid: process.pid, at: Date.now(), worker: input.worker }, null, 2) + "\n",
+      JSON.stringify(
+        { pid: process.pid, at: Date.now(), worker: input.worker, limit: fleetLimit() },
+        null,
+        2,
+      ) + "\n",
     )
   }
   const watch = async (record: { readonly id: string }): Promise<void> => {
