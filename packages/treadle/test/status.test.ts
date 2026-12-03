@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { LoopConfig } from '../src/config.ts'
-import { gatherStatus, renderStatus, type StatusFacts } from '../src/status.ts'
+import { belongsToLoop, gatherStatus, renderStatus, type StatusFacts } from '../src/status.ts'
 
 let dirs: string[] = []
 afterEach(async () => {
@@ -112,6 +112,16 @@ describe('status', () => {
     )
     expect(text).toContain('not running (no lock)')
     expect(text).toContain('0 passes today (last 2026-12-01: 46 passes · $2.11)')
+  })
+
+  it('a loop only claims its own PRs when two loops share one repo', () => {
+    const filter = { integrationBranch: 'loop/collab-integration', issues: new Set([34, 16]) }
+    expect(belongsToLoop('loop/34', filter)).toBe(true)
+    expect(belongsToLoop('loop/collab-integration', filter)).toBe(true)
+    // Another loop's ticket branch, its review branch, and a hand branch.
+    expect(belongsToLoop('loop/11', filter)).toBe(false)
+    expect(belongsToLoop('loop/calendar-integration', filter)).toBe(false)
+    expect(belongsToLoop('hand/thing', filter)).toBe(false)
   })
 
   it('says gh is unavailable instead of failing the whole report', () => {

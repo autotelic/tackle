@@ -71,7 +71,24 @@ export async function repoSlug(repoDir: string): Promise<string> {
   return stdout.trim()
 }
 
-export async function openPrs(repoDir: string): Promise<OpenPr[]> {
+/**
+ * The loop's own open PRs: its issue branches (`loop/<issue number>`) and its
+ * integration/review branch. Two loops can target clones of the SAME repo, so a
+ * bare `loop/*` filter would show one loop's work in the other's status.
+ */
+export type PrFilter = {
+  integrationBranch?: string
+  issues: Set<number>
+}
+
+export function belongsToLoop(headRefName: string, filter: PrFilter): boolean {
+  if (filter.integrationBranch !== undefined && headRefName === filter.integrationBranch)
+    return true
+  const match = headRefName.match(/^loop\/(\d+)$/)
+  return match?.[1] !== undefined && filter.issues.has(Number.parseInt(match[1], 10))
+}
+
+export async function openPrs(repoDir: string, filter: PrFilter): Promise<OpenPr[]> {
   const gh = await ghBinary()
   const slug = await repoSlug(repoDir)
   const { stdout } = await sh(
@@ -98,7 +115,7 @@ export async function openPrs(repoDir: string): Promise<OpenPr[]> {
     statusCheckRollup?: { name?: string; conclusion?: string }[]
   }[]
   return rows
-    .filter((pr) => pr.headRefName.startsWith('loop/'))
+    .filter((pr) => belongsToLoop(pr.headRefName, filter))
     .map((pr) => ({
       number: pr.number,
       branch: pr.headRefName,
@@ -187,7 +204,7 @@ export async function gatherStatus(options: {
   /** Root the lock lookup under (tests); the loop's own is the home directory. */
   stateDirRoot?: string
   /** Injectable for tests: no network, no gh. */
-  prsFn?: (repoDir: string) => Promise<OpenPr[]>
+  prsFn?: (repoDir: string, filter: PrFilter) => Promise<OpenPr[]>
 }): Promise<StatusFacts> {
   const repoDir = resolve(options.repoDir)
   const configPath = options.configPath ?? join(repoDir, 'loop.config.ts')
@@ -196,8 +213,10 @@ export async function gatherStatus(options: {
   const treadleDir = join(repoDir, '.treadle')
 
   const tickets: Record<string, number> = {}
+  const issueNumbers = new Set<number>()
   if (config.issues.tracker === 'markdown') {
     for (const file of await readIssueFiles(config.issues.dir as string)) {
+      issueNumbers.add(file.number)
       const state = file.state ?? 'draft'
       tickets[state] = (tickets[state] ?? 0) + 1
     }
@@ -205,8 +224,14 @@ export async function gatherStatus(options: {
 
   let prs: OpenPr[] | null = null
   let prsError: string | undefined
+  const filter: PrFilter = {
+    ...(config.integrationBranch === undefined
+      ? {}
+      : { integrationBranch: config.integrationBranch }),
+    issues: issueNumbers,
+  }
   try {
-    prs = await (options.prsFn ?? openPrs)(repoDir)
+    prs = await (options.prsFn ?? openPrs)(repoDir, filter)
   } catch (error) {
     prsError = error instanceof Error ? error.message : String(error)
   }
