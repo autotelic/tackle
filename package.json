@@ -2,7 +2,7 @@
   "name": "@autotelic/tackle",
   "version": "0.0.0",
   "private": true,
-  "description": "One workspace for the conformance tools: plumb, joggle, cutlist, jig — and the protocol they agree on.",
+  "description": "One workspace for the conformance tools: plumb, joggle, cutlist, jig \u2014 and the protocol they agree on.",
   "license": "MIT",
   "type": "module",
   "scripts": {
@@ -14,6 +14,8 @@
     "lint:json": "node scripts/lint.mjs --format json",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
+    "loop:status": "pnpm --filter @autotelic/treadle loop:status",
+    "loop:supervise": "pnpm --filter @autotelic/treadle loop:supervise",
     "lexicon:compat": "pnpm --filter @autotelic/protocol lexicon:compat",
     "check:catalog": "node scripts/check-catalog.mjs",
     "check:packages": "pnpm -r --if-present run check",
