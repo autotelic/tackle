@@ -176,6 +176,8 @@ export const Workstream = Schema.Struct({
            */
           source: Schema.optional(Schema.Literals(["ci", "local"])),
           exit: Schema.Finite,
+          /** The worktree head the gate ran at: the instant this verdict describes. */
+          head: Schema.optional(Schema.String),
           durationMs: Schema.Finite,
           output: Schema.String,
           failure: Schema.optional(Schema.String),

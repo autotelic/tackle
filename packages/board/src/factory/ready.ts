@@ -23,6 +23,8 @@ export interface GateResult {
   readonly failureKind: GateFailureKind
   readonly failures: ReadonlyArray<string>
   readonly timeoutMs: number
+  /** The worktree head the gate ran at: the instant this verdict describes. */
+  readonly head: string
 }
 
 export interface ReadyResult {
@@ -148,9 +150,19 @@ const runGate = (input: {
   readonly timeoutMs: number
 }): GateResult => {
   const started = Date.now()
+  // Every gate knows which workstream it is running for: a fixture, a compose project or a
+  // database a gate starts must be able to derive its own namespace instead of sharing a global
+  // one. FACTORY_* names are shared with the pass; these are the gate's own.
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    FACTORY_WORKSTREAM: input.workstream.id,
+    FACTORY_GATE: input.gate.name,
+    FACTORY_GATE_HEAD: input.workstream.head,
+  }
   const result = spawnSync("sh", ["-c", input.gate.command], {
     cwd: input.workstream.path,
     encoding: "utf8",
+    env,
     // The suite can print well over the 1 MB default; a full mocha block has to survive the
     // buffer or readiness cannot name the failing test.
     maxBuffer: 256 * 1024 * 1024,
@@ -170,6 +182,9 @@ const runGate = (input: {
         : failureKind(result.status ?? -1, output),
     failures: failureTitles(output),
     timeoutMs: input.timeoutMs,
+    // Which tree this verdict is about. A readiness run that reads CI mid-flight and a run that
+    // reads it a minute later must not be indistinguishable after the fact.
+    head: input.workstream.head,
   }
 }
 
