@@ -1,5 +1,11 @@
 # @autotelic/jig-cli
 
+## 0.8.0
+
+### Minor Changes
+
+- 4a26608: Add `jig factory` and `jig board` doors beside `jig room`. Each hands the remaining argv to the project's own bin, then PATH, then the sibling build; jig does not re-render their help or reports.
+
 ## 0.7.3
 
 ### Patch Changes
