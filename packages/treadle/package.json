@@ -10,7 +10,8 @@
     "lint": "biome check .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "check": "pnpm lint && pnpm typecheck && pnpm test"
+    "check": "pnpm lint && pnpm typecheck && pnpm test",
+    "supervise": "node --conditions=development src/supervise.ts"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "catalog:",

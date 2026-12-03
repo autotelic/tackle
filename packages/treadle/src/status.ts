@@ -164,7 +164,7 @@ export async function lockInfo(
   }
 }
 
-async function lastSessionMs(treadleDir: string): Promise<number | null> {
+export async function lastSessionMs(treadleDir: string): Promise<number | null> {
   try {
     const names = (await readdir(join(treadleDir, 'sessions'))).filter((n) => n.endsWith('.jsonl'))
     let newest: number | null = null

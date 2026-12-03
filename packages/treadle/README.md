@@ -76,6 +76,10 @@ numbers were calibrated from real mistake data.
 - Status, read-only: `pnpm status --repo <loop target>` (add `--json` for tools).
   Ticket states, loop lock pid and last session write, tonight's passes and
   dollars, and open PRs by failing check name.
+- Supervision: one process, one clock — `pnpm supervise` reads
+  `~/.treadle/supervisor.json` and starts/restarts/stops the loops it lists.
+  `desired: false` means stopped on purpose. See `docs/supervisor.md`; the loop
+  plists must be unloaded first ("one supervisor per repo, ever").
 - Logs: `~/Library/Logs/treadle/`. A silent out-log while a loop is loaded is
   healthy (idle polling); `<target>/.treadle/sessions/` mtimes are the liveness
   signal.
