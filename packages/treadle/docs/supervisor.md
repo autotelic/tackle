@@ -29,7 +29,7 @@ maintenance and the tracker adapter (a separate, queue-side concern).
 ```
 launchd (1 job)
   └─ treadle supervise
-       ├─ tick every 60 s: read each loop's facts (same surface as `pnpm status`)
+       ├─ tick every 60 s: read each loop's facts (same surface as `pnpm loop:status`)
        ├─ decide: stopped | down | running | waiting | stalled | dead-man |
        │          stuck-tool | unavailable | drained | blocked | idle
        ├─ act: start | stop | restart | maintain | hold | escalate
@@ -98,16 +98,16 @@ State (`strikes`, `holdUntil`, last journal time, escalation key) lives in
 ## Using it
 
 ```sh
-pnpm supervise --config ~/.treadle/supervisor.json --dry-run   # one tick, decide only
-pnpm supervise --config ~/.treadle/supervisor.json --once      # one tick, act
-pnpm supervise --config ~/.treadle/supervisor.json             # run
+pnpm loop:supervise --config ~/.treadle/supervisor.json --dry-run   # one tick, decide only
+pnpm loop:supervise --config ~/.treadle/supervisor.json --once      # one tick, act
+pnpm loop:supervise --config ~/.treadle/supervisor.json             # run
 ```
 
 `--dry-run` writes nothing — no journal, no state, no spawn — so it is safe against a
 live machine. It is also the check that the facts are being read correctly:
 
 ```
-$ pnpm supervise --dry-run
+$ pnpm loop:supervise --dry-run
 collab       stopped      hold      idle 181 min   not desired
 calendar     stopped      hold      idle 1603 min  not desired
 ```

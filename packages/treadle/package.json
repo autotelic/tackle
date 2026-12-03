@@ -6,12 +6,12 @@
   "type": "module",
   "scripts": {
     "treadle": "node --conditions=development src/run-loop.ts",
-    "status": "node --conditions=development src/status.ts",
     "lint": "biome check .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "check": "pnpm lint && pnpm typecheck && pnpm test",
-    "supervise": "node --conditions=development src/supervise.ts"
+    "loop:status": "node --conditions=development src/status.ts",
+    "loop:supervise": "node --conditions=development src/supervise.ts"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "catalog:",

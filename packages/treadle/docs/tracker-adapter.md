@@ -193,7 +193,7 @@ The follow-up pass (same day) made a Linear loop operational:
   and report handles; a merged Linear PR marks the ticket done via
   `transition({ to: 'done', evidence: 'merge' })`. The state files (watermark,
   requeues, conflicts) live in the journal directory for every non-GitHub tracker.
-- **`pnpm status`** counts through the adapter and names its provider;
+- **`pnpm loop:status`** counts through the adapter and names its provider;
   **`pnpm status --ready`** is the dry run — it prints the queue plus how many
   tickets sit in the ready state held by blockers, and how many have not been moved
   to the door yet.

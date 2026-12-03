@@ -73,10 +73,10 @@ numbers were calibrated from real mistake data.
   `~/Projects/shakti/fb-calendar-loop`, tracker
   `~/Projects/shakti/deliveries-calendar-issues`). Maintenance, watchdog,
   pr-doctor, review-pr and (collab only) sync/conformance/watcher run beside them.
-- Status, read-only: `pnpm status --repo <loop target>` (add `--json` for tools).
+- Status, read-only: `pnpm loop:status --repo <loop target>` (add `--json` for tools).
   Ticket states, loop lock pid and last session write, tonight's passes and
   dollars, and open PRs by failing check name.
-- Supervision: one process, one clock — `pnpm supervise` reads
+- Supervision: one process, one clock — `pnpm loop:supervise` reads
   `~/.treadle/supervisor.json` and starts/restarts/stops the loops it lists.
   `desired: false` means stopped on purpose. See `docs/supervisor.md`; the loop
   plists must be unloaded first ("one supervisor per repo, ever").
