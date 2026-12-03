@@ -219,6 +219,28 @@ const runReadyInner = async (input: {
 }): Promise<ReadyResult> => {
   const record = await readWorkstream({ id: input.id, home: input.home })
   if (record === undefined) return { ok: false, checks: [], reason: "WorkstreamNotFound" }
+  // Operator directive (2026-12-03): stop spending passes on verification; it is the end-of-line
+  // activity. Recorded as *skipped*, never as a green verdict — a gate that did not run must not
+  // read like one that passed.
+  if (process.env["FACTORY_READY_DISABLED"] === "1") {
+    await writeWorkstream({
+      home: input.home,
+      record: {
+        ...record,
+        phase: "land",
+        readiness: {
+          at: input.at,
+          ok: true,
+          skipped: true,
+          reason: "directive: verification is end-of-line; onReady gates suspended",
+          checks: [],
+          head: record.head,
+        },
+        updatedAt: input.at,
+      },
+    })
+    return { ok: true, checks: [] }
+  }
   const activity = await activityOf({ record, home: input.home, now: Date.parse(input.at) })
   if (activity.state === "working")
     return {

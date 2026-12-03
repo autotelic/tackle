@@ -81,16 +81,43 @@ export const eligibleWorkstream = (workstream: SchedulerWorkstream): boolean => 
 }
 
 /** The oldest pending event for a workstream, or null when it has none. */
+/**
+ * Feature work outranks the fleet's bookkeeping.
+ *
+ * A report is information a chief reads, a check-failed event asks for CI chasing, and an issue
+ * may be waiting on a human. A directive from the operator (2026-12-03) was explicit: stop
+ * spending passes on verification, ship features. The rank decides which event a workstream
+ * offers first; it never drops one — every kind still queues.
+ */
+const FEATURE_RANK: Readonly<Record<string, number>> = {
+  task: 0,
+  review: 0,
+  comment: 1,
+  "merge-conflict": 1,
+  parent: 1,
+  issue: 2,
+  report: 3,
+  "check-failed": 4,
+}
+
+export const eventRank = (kind: string): number => FEATURE_RANK[kind] ?? 2
+
 export const oldestPending = (workstream: SchedulerWorkstream): PendingWork | null => {
-  let oldest: PendingWork | null = null
+  let best: PendingWork | null = null
   for (const event of workstream.pending) {
     const at = Date.parse(event.at)
     if (!Number.isFinite(at)) continue
-    if (oldest === null || at < Date.parse(oldest.at)) oldest = event
+    if (best === null) {
+      best = event
+      continue
+    }
+    const rank = eventRank(event.kind ?? "")
+    const bestRank = eventRank(best.kind ?? "")
+    if (rank < bestRank || (rank === bestRank && at < Date.parse(best.at))) best = event
   }
   // A log whose timestamps are all unreadable still has work; fall back to its first entry so
   // the queue is late rather than silently absent.
-  return oldest ?? workstream.pending[0] ?? null
+  return best ?? workstream.pending[0] ?? null
 }
 
 export interface ScheduleChoice {

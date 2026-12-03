@@ -164,6 +164,9 @@ export const Workstream = Schema.Struct({
     Schema.Struct({
       at: Schema.String,
       ok: Schema.Boolean,
+      /** True when the gates were suspended by directive: ready, but nothing was verified. */
+      skipped: Schema.optional(Schema.Boolean),
+      reason: Schema.optional(Schema.String),
       head: Schema.optional(Schema.String),
       checks: Schema.Array(
         Schema.Struct({
