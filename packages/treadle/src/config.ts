@@ -40,12 +40,25 @@ export type IssueLabels = {
    * working / parked values are GitHub label names on the GitHub tracker
    * and `state:` frontmatter values on the markdown tracker.
    */
-  tracker?: 'github' | 'markdown'
+  tracker?: 'github' | 'markdown' | 'linear'
   /**
-   * markdown tracker: directory holding issues/ and log/, normally a git
-   * repo the Loop pulls before reading and pushes after writing.
+   * markdown: directory holding issues/ and log/, normally a git repo the Loop
+   * pulls before reading and pushes after writing. linear: the local journal
+   * directory (receipts never live in a Linear comment).
    */
   dir?: string
+  /**
+   * linear: the project id or slug (e.g. P-AUT-130), the queue's scope. Parents
+   * are context only; gating comes from explicit `blocks` relations.
+   */
+  project?: string
+  /**
+   * linear: the workflow state name that means merged (`Done`), and the optional
+   * state for an open PR. With no `review` state the issue stays `working`,
+   * which keeps it out of the ready queue without inventing a status.
+   */
+  done?: string
+  review?: string
 }
 
 export type FeatureDoneGuard = {
@@ -173,12 +186,27 @@ export function assertLoopConfig(
   for (const key of ['ready', 'working', 'parked'] as const)
     assertString((c.issues as Record<string, unknown>)[key], `issues.${key}`, configPath)
   const tracker = (c.issues as Record<string, unknown>).tracker
-  if (tracker !== undefined && tracker !== 'github' && tracker !== 'markdown')
-    fail(configPath, "issues.tracker must be 'github' or 'markdown'")
+  if (
+    tracker !== undefined &&
+    tracker !== 'github' &&
+    tracker !== 'markdown' &&
+    tracker !== 'linear'
+  )
+    fail(configPath, "issues.tracker must be 'github', 'markdown' or 'linear'")
   const issuesDir = (c.issues as Record<string, unknown>).dir
-  if (tracker === 'markdown') assertString(issuesDir, 'issues.dir', configPath)
-  if (issuesDir !== undefined && tracker !== 'markdown')
-    fail(configPath, "issues.dir only applies with issues.tracker: 'markdown'")
+  if (tracker === 'markdown' || tracker === 'linear')
+    assertString(issuesDir, 'issues.dir', configPath)
+  if (issuesDir !== undefined && tracker !== 'markdown' && tracker !== 'linear')
+    fail(configPath, 'issues.dir only applies with a markdown or linear tracker')
+  const project = (c.issues as Record<string, unknown>).project
+  if (tracker === 'linear') assertString(project, 'issues.project', configPath)
+  if (project !== undefined && tracker !== 'linear')
+    fail(configPath, "issues.project only applies with issues.tracker: 'linear'")
+  for (const key of ['done', 'review'] as const) {
+    const value = (c.issues as Record<string, unknown>)[key]
+    if (value !== undefined && typeof value !== 'string')
+      fail(configPath, `issues.${key} must be a string when present`)
+  }
 
   assertString(c.install, 'install', configPath)
 

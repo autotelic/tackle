@@ -76,8 +76,21 @@ describe('loadConfig', () => {
     Object.assign(dirWithoutMarkdown.issues, { dir: '/tmp/issues' })
     expect(() => assertLoopConfig(dirWithoutMarkdown, 'x')).toThrow(/issues.dir/)
 
+    // linear: the queue is a project, the journal is a local directory.
+    const linear = structuredClone(base)
+    Object.assign(linear.issues, { tracker: 'linear', dir: '/tmp/journal', project: 'P-AUT-130' })
+    assertLoopConfig(linear, 'x')
+
+    const linearNoProject = structuredClone(base)
+    Object.assign(linearNoProject.issues, { tracker: 'linear', dir: '/tmp/journal' })
+    expect(() => assertLoopConfig(linearNoProject, 'x')).toThrow(/issues.project/)
+
+    const linearNoJournal = structuredClone(base)
+    Object.assign(linearNoJournal.issues, { tracker: 'linear', project: 'P-AUT-130' })
+    expect(() => assertLoopConfig(linearNoJournal, 'x')).toThrow(/issues.dir/)
+
     const unknownTracker = structuredClone(base)
-    Object.assign(unknownTracker.issues, { tracker: 'linear' })
+    Object.assign(unknownTracker.issues, { tracker: 'jira' })
     expect(() => assertLoopConfig(unknownTracker, 'x')).toThrow(/issues.tracker/)
   })
 

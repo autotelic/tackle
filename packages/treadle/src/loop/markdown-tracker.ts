@@ -206,14 +206,14 @@ export async function markdownListWorking(dir: string, workingLabel: string): Pr
     .map((file) => normalizeDoneBase(toIssue(file, byNumber), byNumber))
 }
 
-async function findIssueFile(dir: string, issue: number): Promise<IssueFile | undefined> {
+async function findIssueFile(dir: string, issue: number | string): Promise<IssueFile | undefined> {
   const files = await readIssueFiles(dir)
-  return files.find((file) => file.number === issue)
+  return files.find((file) => String(file.number) === String(issue))
 }
 
 export async function markdownRelabel(
   dir: string,
-  issue: number,
+  issue: number | string,
   _remove: string,
   add: string,
 ): Promise<void> {
@@ -231,7 +231,7 @@ export async function markdownRelabel(
  */
 export async function markdownRemoveLabel(
   dir: string,
-  issue: number,
+  issue: number | string,
   _label: string,
 ): Promise<void> {
   const file = await findIssueFile(dir, issue)
@@ -241,7 +241,11 @@ export async function markdownRemoveLabel(
   await commitAndPush(dir, `treadle: #${issue} state cleared (PR open)`)
 }
 
-export async function markdownComment(dir: string, issue: number, body: string): Promise<void> {
+export async function markdownComment(
+  dir: string,
+  issue: number | string,
+  body: string,
+): Promise<void> {
   const logDir = join(dir, 'log', String(issue).padStart(3, '0'))
   await mkdir(logDir, { recursive: true })
   // The suffix keeps same-millisecond writes from colliding; the fixed-width
@@ -251,13 +255,16 @@ export async function markdownComment(dir: string, issue: number, body: string):
 }
 
 /** The issue's "labels": its single state value, or none. */
-export async function markdownReadLabels(dir: string, issue: number): Promise<string[]> {
+export async function markdownReadLabels(dir: string, issue: number | string): Promise<string[]> {
   const file = await findIssueFile(dir, issue)
   return file?.state !== undefined ? [file.state] : []
 }
 
 /** The issue file's absolute path — the markdown-tracker analogue of a URL. */
-export async function markdownIssueUrl(dir: string, issue: number): Promise<string | null> {
+export async function markdownIssueUrl(
+  dir: string,
+  issue: number | string,
+): Promise<string | null> {
   const file = await findIssueFile(dir, issue)
   return file?.path ?? null
 }
@@ -276,7 +283,7 @@ export async function markdownIssueUrl(dir: string, issue: number): Promise<stri
  */
 export async function markdownReadLatestNotes(
   dir: string,
-  issue: number,
+  issue: number | string,
   limit = 4,
 ): Promise<{ at: string; body: string }[]> {
   const logDir = join(dir, 'log', String(issue).padStart(3, '0'))
@@ -301,7 +308,10 @@ export async function markdownReadLatestNotes(
   return notes
 }
 
-export async function markdownReadReceiptHistory(dir: string, issue: number): Promise<Receipt[]> {
+export async function markdownReadReceiptHistory(
+  dir: string,
+  issue: number | string,
+): Promise<Receipt[]> {
   const logDir = join(dir, 'log', String(issue).padStart(3, '0'))
   let names: string[]
   try {

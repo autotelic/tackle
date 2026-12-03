@@ -36,6 +36,7 @@ import {
   sendTelegramMessage,
   telePiConfigExists,
 } from './telepi.ts'
+import { TrackerUnavailable } from './tracker/types.ts'
 
 function parseArgs(argv: string[]): { repo: string; channel?: 'terminal' | 'telepi' } {
   const args: Record<string, string> = {}
@@ -180,6 +181,8 @@ const nightly = await createNightlyBudget({ config, repoDir })
 // A re-entered working issue goes first (#8): the machine's initial state
 // is 'picking', so the queue poll must return it ahead of everything else.
 let reenterIssue = startup.kind === 're-enter' ? startup.issue : null
+/** One notification per outage streak, not one per 60s poll. */
+let trackerOutageNotified = false
 
 // Idle maintenance runs at most hourly (#17); the startup pass just ran, so
 // the clock starts now.
@@ -233,9 +236,27 @@ const machineDeps: LoopMachineDeps = {
         console.warn(`maintenance failed (next poll retries): ${String(error)}`)
       })
     }
-    const issue = await pickNextIssue(repoDir, config, (n) => answeredFirst.has(n))
-    if (issue) return issue
-    return null
+    try {
+      const issue = await pickNextIssue(repoDir, config, (n) => answeredFirst.has(n))
+      trackerOutageNotified = false
+      return issue
+    } catch (error) {
+      // "Errors are not empty" (provider-contract.md §5.4): a provider outage
+      // is not a drained queue, and is not a reason to stop the Loop either.
+      // Notify once per outage, then keep polling; the queue may come back.
+      if (error instanceof TrackerUnavailable) {
+        if (!trackerOutageNotified) {
+          trackerOutageNotified = true
+          await notify(
+            `Treadle cannot read the ${error.provider} queue (${error.detail}). ` +
+              'Backing off and retrying every minute; no Passes are spent.',
+          )
+        }
+        console.warn(`[tracker] ${error.message} — retrying at the next poll`)
+        return null
+      }
+      throw error
+    }
   },
   makeIssueLoop: (issue) =>
     runIssueLoop({
