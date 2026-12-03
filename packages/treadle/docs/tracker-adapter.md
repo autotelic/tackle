@@ -1,6 +1,6 @@
 # Tracker adapter contract — proposal (for review, not yet an ADR)
 
-**Status:** proposal, 2026-12-02. No code. Companion to `provider-contract.md`, which
+**Status:** implemented 2026-12-03 in `src/tracker/`. Cutover to Linear is not done. Companion to `provider-contract.md`, which
 holds the _semantics_ (queue vs journal, effective state, precedence rules, receipt
 projection). This file holds the _code seam_ — the operations and types an adapter
 implements — because the current seam cannot carry a third provider without silent
@@ -172,3 +172,30 @@ behaviour-preserving for the two live loops.
 Open question for the reviewer: does the queue/journal split go in this contract, or do
 we keep `provider-contract.md` as the only contract and treat this file as its code
 appendix? Today they are two documents describing one seam.
+
+## 5. Implementation status (2026-12-03)
+
+Landed: `src/tracker/{types,markdown,github,linear,index}.ts`, with `loop/tracker.ts`
+as thin wrappers over the adapter, `TrackerUnavailable` on the queue read, and the
+pick path treating it as an outage (notify once, keep polling). The conformance
+suite (`test/tracker-conformance.test.ts`) covers markdown and Linear; the existing
+markdown/GitHub tests are unchanged and green, which is the behaviour-preserving
+proof.
+
+Verified against the live Linear project from a launchd context (the only place
+Doppler's keyring works): 34 issues, 12 done, 1 ready (`AUT-596`), blockers from
+explicit relations, identity `loop/aut-596` / `log/aut-596/`.
+
+**Not done — the cutover blockers:**
+
+1. `maintenance.ts` still parses `loop/<digits>` (`loopIssueNumber`) and reads
+   markdown files directly (`readIssueFiles`, 5 sites). Until those use
+   `adapter.listAll()` and a handle-wide `loop/<handle>` regex, a `linear` loop's
+   PRs read as hand branches: no auto-merge, no done marking, no dependent rebase.
+2. Reports (`markedDone: number[]`, etc.) and their tests still assume numeric ids;
+   they become `string[]` (the handle) in the same change.
+3. The flip itself: `issues.tracker: 'linear'` in the collab config, `LINEAR_API_KEY`
+   in the loop's plist environment (today the plists use `joggle/dev`; the key is in
+   `forestbuilder/dev`), and removing `tools/sync-linear.mjs` + its plist together.
+   Flip only when the queue holds no in-flight branch: a branch named `loop/34`
+   does not become `loop/aut-596`, so flipping mid-ticket strands its PR.
