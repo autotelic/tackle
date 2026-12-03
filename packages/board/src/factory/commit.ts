@@ -258,27 +258,42 @@ export const unexplainedPaths = (
  * text; one match names the ticket, several name a mixed sweep, and no match says the workstream
  * rather than inventing a ticket.
  */
-export const subjectFor = async (input: {
+/**
+ * Where a commit subject came from, and the tickets it could name.
+ *
+ * The subject names the pass's own event when that event carries an identifier. When it does
+ * not — a chat task is the common case — the old code fell through to path matching across the
+ * whole log and could name a *different* ticket whose contract text mentioned the same file.
+ * That is how AUT-287 ended up on two passes working AUT-291 and AUT-295. The provenance is
+ * returned so the receipt can carry it: a hub that trusts subjects needs to know which kind it
+ * is reading.
+ */
+export interface SubjectDetail {
+  readonly subject: string
+  readonly source: "own-event" | "path-match" | "fallback"
+  /** Identifiers on the events this pass consumed. */
+  readonly eventTickets: ReadonlyArray<string>
+  /** The ticket the subject names, when it names one. */
+  readonly subjectTicket: string | undefined
+}
+
+export const subjectForDetailed = async (input: {
   readonly id: string
   readonly changed: ReadonlyArray<string>
   readonly pass: number
   /** The events this pass consumed; their identifiers outrank anything inferred from paths. */
   readonly events?: ReadonlyArray<string> | undefined
   readonly home?: string | undefined
-}): Promise<string> => {
-  // A consumed event still owns the files its contract named. Include history so a pass that
-  // finished after its event was consumed is not attributed to the next ticket by accident.
+}): Promise<SubjectDetail> => {
   const events = await readEvents({ id: input.id, home: input.home })
-  // The pass's own events come first. A commit made for AUT-439 says AUT-439 even when the
-  // changed paths appear nowhere in the ticket's text: path matching exists for files a previous
-  // pass left in the tree, not as the primary source of which ticket this pass served.
   const own = (input.events ?? []).flatMap((eventId) => {
     const event = events.find((candidate) => candidate.id === eventId)
     if (event === undefined) return []
     const label = labelOf(event)
     return label === undefined ? [] : [label]
   })
-  if (own.length > 0) return own[0]!
+  if (own.length > 0)
+    return { subject: own[0]!, source: "own-event", eventTickets: own, subjectTicket: own[0]! }
   const matched = events.flatMap((event) => {
     const text = textOf(event.payload)
     const label = labelOf(event)
@@ -286,12 +301,30 @@ export const subjectFor = async (input: {
     return input.changed.some((path) => text.includes(path)) ? [label] : []
   })
   const labels = [...new Set(matched)]
-  // The subject names the diff, not the queue. Several queued contracts can mention the same
-  // file; concatenating them claims work the commit does not contain. The oldest matched ticket
-  // owns the change; the others remain queued and are visible in `factory status`.
-  if (labels.length > 0) return labels[0]!
-  return input.id + " worktree (pass " + input.pass + ")"
+  if (labels.length > 0)
+    return {
+      subject: labels[0]!,
+      source: "path-match",
+      eventTickets: own,
+      subjectTicket: labels[0]!,
+    }
+  return {
+    subject: input.id + " worktree (pass " + input.pass + ")",
+    source: "fallback",
+    eventTickets: own,
+    subjectTicket: undefined,
+  }
 }
+
+export const subjectForFrom = (detail: SubjectDetail): string => detail.subject
+
+export const subjectFor = async (input: {
+  readonly id: string
+  readonly changed: ReadonlyArray<string>
+  readonly pass: number
+  readonly events?: ReadonlyArray<string> | undefined
+  readonly home?: string | undefined
+}): Promise<string> => (await subjectForDetailed(input)).subject
 
 /**
  * Paths that are workspace machinery, never a pass's work.

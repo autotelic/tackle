@@ -19,6 +19,7 @@ import {
   changedPaths,
   dirtyRefusal,
   stagedConflict,
+  subjectForDetailed,
   selectShipPaths,
   stageShipPaths,
   subjectFor,
@@ -321,6 +322,11 @@ export interface Receipt {
    * numbers in a field every repo reads.
    */
   readonly hook?: "skipped-merge" | undefined
+  /** The commit subject, and whether it came from the pass's event, a path match, or the fallback. */
+  readonly subject?: string | undefined
+  readonly subjectSource?: "own-event" | "path-match" | "fallback" | undefined
+  readonly subjectTicket?: string | undefined
+  readonly eventTickets?: ReadonlyArray<string> | undefined
   /** Paths this pass shipped that no event's contract text names. Visible, not refused. */
   readonly unnamedPaths?: ReadonlyArray<string> | undefined
   /** Test files this pass shipped, by path. Not a claim that they ran: the claim to check. */
@@ -1429,6 +1435,7 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   // rather than a surprise in `git log`. Refusing on it needs a per-workstream switch first — the
   // fleet's chat-task passes legitimately create files their briefs do not enumerate.
   let unnamedPaths: ReadonlyArray<string> = []
+  let shippedSubject: import("./commit.ts").SubjectDetail | undefined
   const merging = (() => {
     const head = spawnSync("git", ["-C", record.path, "rev-parse", "--git-path", "MERGE_HEAD"], {
       encoding: "utf8",
@@ -1713,13 +1720,31 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
       for (const path of selection.scratch)
         console.log("factory: " + record.id + " left untracked and unnamed: " + path)
       if (selection.paths.length > 0) {
-        const subject = await subjectFor({
+        const detail = await subjectForDetailed({
           id: record.id,
           changed: selection.paths,
           pass,
           events: receipt.events,
           home: input.home,
         })
+        const subject = detail.subject
+        shippedSubject = detail
+        // A subject inferred from paths while the pass's own events named another ticket is the
+        // disagreement a hub cannot see from `git log`. Say it at ship time; the receipt keeps it.
+        if (
+          detail.source === "path-match" &&
+          detail.eventTickets.length > 0 &&
+          detail.subjectTicket !== undefined &&
+          !detail.eventTickets.includes(detail.subjectTicket)
+        )
+          console.log(
+            "factory: " +
+              record.id +
+              " subject names " +
+              detail.subjectTicket +
+              " but the pass's events name " +
+              detail.eventTickets.join(", "),
+          )
         const added = stageShipPaths({ path: record.path, scratch: selection.scratch })
         // Build may commit code that does not compile. The repo's pre-commit hook runs the whole
         // typecheck, so letting it fire here turns a correct in-progress edit into a lost pass.
@@ -2052,6 +2077,16 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     quality: { before, after, regressed },
     journal,
     filesTouched: changed,
+    ...(shippedSubject === undefined
+      ? {}
+      : {
+          subject: shippedSubject.subject,
+          subjectSource: shippedSubject.source,
+          ...(shippedSubject.subjectTicket === undefined
+            ? {}
+            : { subjectTicket: shippedSubject.subjectTicket }),
+          eventTickets: shippedSubject.eventTickets,
+        }),
     ...(unnamedPaths.length === 0 ? {} : { unnamedPaths }),
     testsShipped: testFilesOf(changed),
     ...(dirtyAtStart.length === 0 ? {} : { dirtyAtStart }),

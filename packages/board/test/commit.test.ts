@@ -6,6 +6,7 @@ import { expect, test } from "vitest"
 import {
   selectShipPaths,
   subjectFor,
+  subjectForDetailed,
   testFilesOf,
   unexplainedPaths,
 } from "../src/factory/commit.ts"
@@ -114,6 +115,47 @@ test("a chat task is attributed to the workstream, never to its prompt", async (
       pass: 3,
     })
     expect(subject).toBe("ws worktree (pass 3)")
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test("the subject says where it came from, so a hub can tell an inference from a fact", async () => {
+  const home = mkdtempSync(join(tmpdir(), "factory-subject-source-"))
+  try {
+    await appendEvent({
+      id: "ws",
+      home,
+      event: {
+        id: "linear:issue:uuid-291",
+        kind: "issue",
+        at: "2026-12-02T00:00:00.000Z",
+        payload: { identifier: "AUT-291", title: "t", description: "touches packages/a.ts" },
+        status: "pending",
+      },
+    })
+    const own = await subjectForDetailed({
+      id: "ws",
+      home,
+      changed: ["packages/a.ts"],
+      pass: 9,
+      events: ["linear:issue:uuid-291"],
+    })
+    expect(own.subject).toBe("AUT-291")
+    expect(own.source).toBe("own-event")
+    expect(own.eventTickets).toEqual(["AUT-291"])
+    // A chat task carries no identifier, so the same file is attributed by path — and the
+    // receipt can say so instead of letting a hub read an inference as a fact.
+    const inferred = await subjectForDetailed({
+      id: "ws",
+      home,
+      changed: ["packages/a.ts"],
+      pass: 10,
+      events: ["chat:no-ticket"],
+    })
+    expect(inferred.source).toBe("path-match")
+    expect(inferred.subjectTicket).toBe("AUT-291")
+    expect(inferred.eventTickets).toEqual([])
   } finally {
     rmSync(home, { recursive: true, force: true })
   }

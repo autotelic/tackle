@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process"
 import { readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { alive } from "@autotelic/room/run"
-import { selectShipPaths, stageShipPaths, stagedConflict, subjectFor } from "./commit.ts"
+import { selectShipPaths, stageShipPaths, stagedConflict } from "./commit.ts"
 import { passesUsed, priorReceipt, runningPass } from "./kernel.ts"
 import { readWorkstream, workstreamDir, writeWorkstream } from "./store.ts"
 
@@ -176,13 +176,10 @@ export const sweepDirty = async (input: {
     return { ok: true }
   }
   const used = await passesUsed({ id: input.id, home: input.home })
-  const named = await subjectFor({
-    id: input.id,
-    changed: selection.paths,
-    pass: used + 1,
-    home: input.home,
-  })
-  const subject = sweepSubject({ id: input.id, named })
+  // A sweep has no consumed event, so any ticket it names is inferred from paths — and the
+  // inference can name a ticket that is not the one this dirt belongs to (a mixed sweep was
+  // labelled AUT-286). A sweep that names nothing is honest; `<id> sweep` is what it is.
+  const subject = sweepSubject({ id: input.id, named: input.id + " sweep" })
   const added = stageShipPaths({ path: record.path, scratch: selection.scratch })
   // A sweeper once committed conflict markers and turned a merge into a red CI nobody could
   // explain. Refuse, and leave the note a human can read in `status`.
