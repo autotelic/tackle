@@ -19,6 +19,7 @@ import {
   changedPaths,
   committedConflict,
   dirtyRefusal,
+  mergeFacts,
   stagedConflict,
   subjectForDetailed,
   selectShipPaths,
@@ -916,6 +917,7 @@ const promptOf = (input: {
           "The durable conversation is fresh for this pass. Read `$FACTORY_CONTINUITY` first if it exists; the harness seeds it from this ticket, the last commit and the previous receipt. Before you stop, update that file with what you learned, the files you inspected, and the exact next edit. Keep it small. A pass that only reads must leave that note; a pass with an edit or commit should update it too.",
           "Read only `$FACTORY_CONTINUITY` and the worktree for continuity. Do not read /tmp pass dumps or /room/durable transcripts; they are the transcript the note replaces.",
           "If this pass's brief asks a question — does moving the calls change an error path, does this table stay empty — write one paragraph answering it to `$FACTORY_COMMIT_BODY` before you stop. The factory puts it in the commit body; a question answered only in the transcript is unanswered in the record.",
+          "If you resolved a merge conflict, write the conflicted paths — and which side you kept where it is knowable — to `$FACTORY_COMMIT_BODY`. The factory can record the parents and the changed files after the fact; once you have resolved the conflict it cannot see what collided.",
           "A human may append to `$FACTORY_STEER` while you work. The harness hands each new note to you before your next turn; obey it before your own plan. Do not use a slash command for steering, and do not wait for a new event.",
         ]),
     "If a commit is already pushed and a mechanical gate failed afterward, do not redo the work. Report the gate with the commit, and resolve the stale event explicitly instead of replaying the committed change.",
@@ -1855,6 +1857,20 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
               ? "none"
               : shippedTests.length + " — " + shippedTests.slice(0, 3).join(", ")),
           "files touched: " + selection.paths.length,
+          ...(mergeFacts(record.path) === undefined
+            ? []
+            : [
+                "merge: " +
+                  mergeFacts(record.path)!.from +
+                  " into " +
+                  mergeFacts(record.path)!.into,
+                "the merge changes: " +
+                  mergeFacts(record.path)!.paths.length +
+                  " file(s)" +
+                  (mergeFacts(record.path)!.paths.length === 0
+                    ? ""
+                    : " — " + mergeFacts(record.path)!.paths.slice(0, 5).join(", ")),
+              ]),
         ].join("\n")
         console.log(
           "factory: " +

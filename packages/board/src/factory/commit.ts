@@ -379,6 +379,34 @@ export const committedConflict = (path: string): ReadonlyArray<string> => {
   return [...new Set(found.stdout.split("\n").filter(Boolean))]
 }
 
+/**
+ * What a merge commit can still say at ship time.
+ *
+ * The conflicted paths are NOT derivable here: once the pass has resolved them the index holds one
+ * stage per path, and `MERGE_HEAD` names the other parent but not what collided. What survives is the
+ * pair of parents and the set of paths this merge will change against its first parent. The conflict
+ * list belongs in the pass's own words, which is what `FACTORY_COMMIT_BODY` is for.
+ */
+export const mergeFacts = (
+  path: string,
+):
+  | { readonly into: string; readonly from: string; readonly paths: ReadonlyArray<string> }
+  | undefined => {
+  const head = spawnSync("git", ["-C", path, "rev-parse", "--short", "HEAD"], { encoding: "utf8" })
+  const other = spawnSync("git", ["-C", path, "rev-parse", "--short", "MERGE_HEAD"], {
+    encoding: "utf8",
+  })
+  if (head.status !== 0 || other.status !== 0) return undefined
+  const staged = spawnSync("git", ["-C", path, "diff", "--cached", "--name-only"], {
+    encoding: "utf8",
+  })
+  return {
+    into: (head.stdout ?? "").trim(),
+    from: (other.stdout ?? "").trim(),
+    paths: (staged.stdout ?? "").split("\n").filter(Boolean),
+  }
+}
+
 export const selectShipPaths = async (input: {
   readonly id: string
   readonly status: string
