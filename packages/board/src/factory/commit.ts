@@ -10,6 +10,21 @@ import { readEvents, type Event } from "./events.ts"
  * sweep may commit one, and the refusal names the paths so whoever is mid-merge can finish it.
  */
 export const stagedConflict = (path: string): ReadonlyArray<string> => {
+  // An unfinished merge is not a staged diff: the index holds conflict stages, and `git diff
+  // --cached` shows nothing for an unmerged path. That was the guard's blind spot — it fired on
+  // a resolved-with-markers file and stayed silent on the far likelier case, a merge mid-conflict.
+  // `ls-files -u` prints `<mode> <sha> <stage>\t<path>`; there is no `--name-only` for it.
+  const unmerged = spawnSync("git", ["-C", path, "ls-files", "-u"], { encoding: "utf8" })
+  const unmergedPaths = [
+    ...new Set(
+      (unmerged.stdout ?? "")
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => line.slice(line.indexOf("\t") + 1))
+        .filter(Boolean),
+    ),
+  ]
+  if (unmergedPaths.length > 0) return unmergedPaths
   const diff = spawnSync("git", ["-C", path, "diff", "--cached", "-U0"], { encoding: "utf8" })
   if (diff.status !== 0) return []
   const files: Array<string> = []
@@ -343,6 +358,30 @@ const WORKSPACE_PATHS = [".factory/", ".git/", ".room/", "node_modules/"]
  * a pending contract names it; otherwise it is scratch (`__probe.mjs`, a second README rewrite)
  * and is left for its author. The sweep must not turn experimentation into history.
  */
+/**
+ * Conflict markers already committed at HEAD.
+ *
+ * A worker that merges and commits against the contract, or a human resolving by hand, bypasses
+ * the ship check entirely; the markers then sit in history and every suite that loads the file
+ * dies at parse time. One grep at pass start is cheaper than that.
+ */
+export const committedConflict = (path: string): ReadonlyArray<string> => {
+  const found = spawnSync(
+    "git",
+    ["-C", path, "grep", "-l", "-E", "^(<<<<<<<|>>>>>>>)", "HEAD", "--"],
+    { encoding: "utf8" },
+  )
+  if (found.stdout === undefined) return []
+  return [
+    ...new Set(
+      found.stdout
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => line.replace(/^HEAD:/u, "")),
+    ),
+  ]
+}
+
 export const selectShipPaths = async (input: {
   readonly id: string
   readonly status: string

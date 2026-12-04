@@ -17,6 +17,7 @@ import { newestDesk } from "./truth.ts"
 import { appendEvent, consumeEvents, readEvents, type Event } from "./events.ts"
 import {
   changedPaths,
+  committedConflict,
   dirtyRefusal,
   stagedConflict,
   subjectForDetailed,
@@ -1451,6 +1452,18 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
       existsSync(path.startsWith("/") ? path : join(record.path, path))
     )
   })()
+  // Markers already in history: the ship guard only sees what it is about to commit, so a
+  // merge a worker or a human concluded by hand is invisible to it. One grep per pass.
+  const committed = committedConflict(record.path)
+  if (committed.length > 0)
+    return {
+      ok: false,
+      reason:
+        "CommittedConflictMarkers: " +
+        committed.slice(0, 5).join(", ") +
+        (committed.length > 5 ? " (+ " + (committed.length - 5) + " more)" : "") +
+        " — resolve them before a pass can build on that tree",
+    }
   const startHeadResult = spawnSync("git", ["-C", record.path, "rev-parse", "HEAD"], {
     encoding: "utf8",
   })
