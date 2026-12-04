@@ -19,6 +19,7 @@ import {
   changedPaths,
   committedConflict,
   dirtyRefusal,
+  mergeBodyRefusal,
   mergeFacts,
   stagedConflict,
   subjectForDetailed,
@@ -1844,6 +1845,27 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
           () => undefined,
         )
         const answered = supplied === undefined ? "" : supplied.trim()
+        // Mandatory for a merge: the conflict list exists only in the pass's memory once resolved.
+        const needed = mergeBodyRefusal({ merging, answered })
+        if (needed !== undefined) {
+          const journal = await snapshotJournal({
+            id: record.id,
+            pass,
+            at: input.at,
+            status: "failed",
+            home: input.home,
+          })
+          const failed: Receipt = {
+            ...receipt,
+            status: "failed",
+            exit: -1,
+            journal,
+            filesTouched: selection.paths,
+            bodyGenerated: true,
+          }
+          await writeReceipt({ id: input.id, receipt: failed, home: input.home })
+          return { ok: false, reason: needed, receipt: failed }
+        }
         const generated = answered === ""
         bodyGenerated = generated
         // One call: the merge's parents and staged delta, or nothing when this is not a merge.

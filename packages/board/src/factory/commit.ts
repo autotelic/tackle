@@ -407,6 +407,23 @@ export const mergeFacts = (
   }
 }
 
+/**
+ * Whether a merge needs a body before it may be committed.
+ *
+ * `MERGE_HEAD` present means a merge stopped rather than auto-committing — in practice because a
+ * conflict needed a human or a pass to resolve it — and the conflicted paths are visible only to
+ * whoever resolved them. Three merges in one evening were committed with an empty body and the
+ * knowledge lost. A fast-forward, or a clean merge git concluded itself, has no MERGE_HEAD and is
+ * never asked; a deliberate `--no-commit` clean merge is asked and can answer 'no conflicts'.
+ */
+export const mergeBodyRefusal = (input: {
+  readonly merging: boolean
+  readonly answered: string
+}): string | undefined =>
+  input.merging && input.answered.trim() === ""
+    ? "MergeBodyRequired: this pass resolved a merge and the conflicted paths are visible only to you now — list them (and the side you kept, where it is knowable) in $FACTORY_COMMIT_BODY; write 'no conflicts' if the merge was clean"
+    : undefined
+
 export const selectShipPaths = async (input: {
   readonly id: string
   readonly status: string
