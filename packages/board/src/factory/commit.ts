@@ -359,27 +359,24 @@ const WORKSPACE_PATHS = [".factory/", ".git/", ".room/", "node_modules/"]
  * and is left for its author. The sweep must not turn experimentation into history.
  */
 /**
- * Conflict markers already committed at HEAD.
+ * Conflict markers in the tree a pass is about to build on.
  *
- * A worker that merges and commits against the contract, or a human resolving by hand, bypasses
- * the ship check entirely; the markers then sit in history and every suite that loads the file
- * dies at parse time. One grep at pass start is cheaper than that.
+ * A worker that merges and commits against the contract, or a human resolving by hand, bypasses the
+ * ship check entirely. The scan is the WORKTREE, not HEAD, on purpose: markers committed earlier and
+ * already fixed on disk are harmless (the ship commits the fix), while markers still in the files are
+ * exactly the tree that no suite can parse. Scanning HEAD would refused the very pass that repairs
+ * them.
  */
 export const committedConflict = (path: string): ReadonlyArray<string> => {
   const found = spawnSync(
     "git",
-    ["-C", path, "grep", "-l", "-E", "^(<<<<<<<|>>>>>>>)", "HEAD", "--"],
-    { encoding: "utf8" },
+    ["-C", path, "grep", "-l", "-E", "^(<<<<<<<|>>>>>>>)", "--", "."],
+    {
+      encoding: "utf8",
+    },
   )
   if (found.stdout === undefined) return []
-  return [
-    ...new Set(
-      found.stdout
-        .split("\n")
-        .filter(Boolean)
-        .map((line) => line.replace(/^HEAD:/u, "")),
-    ),
-  ]
+  return [...new Set(found.stdout.split("\n").filter(Boolean))]
 }
 
 export const selectShipPaths = async (input: {

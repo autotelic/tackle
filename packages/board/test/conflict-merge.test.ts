@@ -54,6 +54,9 @@ test("markers committed at HEAD are found, so a pass refuses to build on them", 
     git(["add", "-A"])
     git(["-c", "user.email=a@b.c", "-c", "user.name=a", "commit", "-qm", "unfinished merge"])
     expect(committedConflict(repo)).toEqual(["f.ts"])
+    // Once the file is fixed on disk, the marker is history; the pass that repairs it must run.
+    writeFileSync(join(repo, "f.ts"), "const a = 1\n")
+    expect(committedConflict(repo)).toEqual([])
   } finally {
     rmSync(repo, { recursive: true, force: true })
   }

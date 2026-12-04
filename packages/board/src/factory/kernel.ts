@@ -1794,6 +1794,44 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
           await writeReceipt({ id: input.id, receipt: failed, home: input.home })
           return { ok: false, reason: "ConflictMarkers: " + conflicts.join(", "), receipt: failed }
         }
+        // A resolution is not finished when it is staged; it is finished when it loads. Only for a
+        // merge, because that is the one commit where a conflict region can be staged after an edit
+        // that did not take — and then a suite reports the green it saw before the merge.
+        if (merging) {
+          const broken: Array<string> = []
+          for (const path of selection.paths.filter((file) => /\.(?:js|mjs|cjs)$/u.test(file))) {
+            const check = spawnSync(process.execPath, ["--check", join(record.path, path)], {
+              encoding: "utf8",
+            })
+            if (check.status === 0) continue
+            const detail =
+              (check.stderr ?? "").split("\n").find((line) => line.includes("SyntaxError")) ??
+              "does not parse"
+            broken.push(path + ": " + detail.trim())
+          }
+          if (broken.length > 0) {
+            const journal = await snapshotJournal({
+              id: record.id,
+              pass,
+              at: input.at,
+              status: "failed",
+              home: input.home,
+            })
+            const failed: Receipt = {
+              ...receipt,
+              status: "failed",
+              exit: -1,
+              journal,
+              filesTouched: selection.paths,
+            }
+            await writeReceipt({ id: input.id, receipt: failed, home: input.home })
+            return {
+              ok: false,
+              reason: "MergeResolutionBroken: " + broken.join("; "),
+              receipt: failed,
+            }
+          }
+        }
         const skipHook = record.phase === "build" || merging
         // An empty body is a field that exists and says nothing: a reviewer cannot tell 'nothing
         // changed' from 'not checked'. A pass that answers its brief's question writes that answer
