@@ -152,6 +152,13 @@ running pass, so a critical path beats every interval and an idle one goes quiet
 - one item cross-posted to two surfaces;
 - autonomy widening because more people can watch (`docs/slack.md` §5);
 - a digest that reads like activity (“3 passes run!”) instead of state (“checkpoint 12m ago”).
+- a write that reports success and does not persist. Every read-modify-write — the event log, the
+  schedule, the record — holds one lock, re-reads inside it, writes a per-process temp, and is
+  proven by a test with N writers and one assertion that nothing was lost. Two instances of this
+  family shipped: a queue that accepted and forgot, and a schedule merge that renamed nothing.
+- a cap that only the polite path respects. The fleet limit is the shop's, recorded in the
+  daemon's lock, and every starter compares against the recorded value rather than its own
+  environment — otherwise a daemon at four and a CLI at five both get five slots.
 
 ## 8. Open
 
