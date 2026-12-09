@@ -166,6 +166,10 @@ running pass, so a critical path beats every interval and an idle one goes quiet
   the branch it was cut from, and the foreign-path guard cannot separate them. The guard exists
   for concurrent edits by another live stream; narrowing the brief is the tool when two streams
   are both working in one file. Two rules that look alike and mean different things.
+- a count reported without its unit. `filesTouched` is the paths the commit names, where a rename
+  is one entry (`R093 old → new`); `git status` names both ends, so the same change reads as two
+  paths in one place and three in another. Neither is wrong, and a reader told which is being
+  counted never has to reconcile them.
 - a cap that only the polite path respects. The fleet limit is the shop's, recorded in the
   daemon's lock, and every starter compares against the recorded value rather than its own
   environment — otherwise a daemon at four and a CLI at five both get five slots.
