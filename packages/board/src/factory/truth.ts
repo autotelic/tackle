@@ -96,6 +96,12 @@ export interface WorkstreamTruth {
   readonly continuity: string
   /** A sweep the daemon refused, with the reason; null when the last sweep ran or none was due. */
   readonly sweep: { readonly at: string; readonly reason: string } | null
+  /** A pass refused on unexplained paths: what it saw, and why. Null when the guard let it through. */
+  readonly dirty: {
+    readonly at: string
+    readonly paths: ReadonlyArray<string>
+    readonly reason: string
+  } | null
 }
 
 /**
@@ -143,6 +149,9 @@ export const truthOf = (input: {
   readonly activity: Activity
   readonly desk: ReadonlyArray<DeskItem>
   readonly sweep?: { readonly at: string; readonly reason: string } | undefined
+  readonly dirty?:
+    | { readonly at: string; readonly paths: ReadonlyArray<string>; readonly reason: string }
+    | undefined
   readonly continuity?: string | undefined
 }): WorkstreamTruth => {
   const pass = input.activity.lastPass
@@ -168,6 +177,7 @@ export const truthOf = (input: {
     held: heldBy({ phase: input.activity.phase, item: openItem }),
     continuity: input.continuity ?? "",
     sweep: input.sweep ?? null,
+    dirty: input.dirty ?? null,
     lastReceipt:
       pass === null
         ? null

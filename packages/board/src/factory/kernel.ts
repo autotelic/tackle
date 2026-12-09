@@ -931,6 +931,7 @@ const promptOf = (input: {
           "If this pass's brief asks a question — does moving the calls change an error path, does this table stay empty — write one paragraph answering it to `$FACTORY_COMMIT_BODY` before you stop. The factory puts it in the commit body; a question answered only in the transcript is unanswered in the record.",
           "If you resolved a merge conflict, write the conflicted paths — and which side you kept where it is knowable — to `$FACTORY_COMMIT_BODY`. The factory can record the parents and the changed files after the fact; once you have resolved the conflict it cannot see what collided.",
           "If a step needs the container runtime and `docker info` fails, stop and report `ContainerRuntimeDown` in one line; do not retry and do not wait. The factory checks this before the pass on a workstream with a reserved database port, so a failure here is new — say it, do not work around it.",
+          "If this pass changes no file — a verify-and-close pass — write what you verified, and the ticket and state you moved, to `$FACTORY_COMMIT_BODY`. The factory cannot see a Linear transition: a pass with no file change and no body is recorded as no work, and three of those retire the event to a desk card.",
           "A human may append to `$FACTORY_STEER` while you work. The harness hands each new note to you before your next turn; obey it before your own plan. Do not use a slash command for steering, and do not wait for a new event.",
         ]),
     "If a commit is already pushed and a mechanical gate failed afterward, do not redo the work. Report the gate with the commit, and resolve the stale event explicitly instead of replaying the committed change.",
@@ -1432,7 +1433,11 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   })()
   const prior =
     pass > 1 ? await priorReceipt({ id: record.id, pass: pass - 1, home: input.home }) : undefined
-  const unexplained = unexplainedPaths(dirtyAtStart, prior?.filesTouched ?? [])
+  // Generated output is not dirt a pass must explain: a single-file test run leaves build output
+  // behind, and refusing on it teaches workarounds. Gitignored paths never reach here at all
+  // (`git status` omits them); these are the families the factory itself regenerates.
+  const explainable = dirtyAtStart.filter((path) => !isGenerated(path))
+  const unexplained = unexplainedPaths(explainable, prior?.filesTouched ?? [])
   // Strict by default; the daemon may run in observation mode for a fleet that still has
   // unexplained dirt, and a workstream that has been swept sets its own strictness regardless.
   const refuseDirty =
@@ -1440,11 +1445,15 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     (process.env["FACTORY_ALLOW_DIRTY"] !== "1" ||
       process.env["FACTORY_STRICT_DIRTY"] === "1" ||
       record.strictDirty === true)
-  if (refuseDirty)
-    return {
-      ok: false,
-      reason: dirtyRefusal({ unexplained, prior }),
-    }
+  const dirtyNote = workstreamDir(input.home) + "/" + record.id + ".dirty.json"
+  if (refuseDirty) {
+    const reason = dirtyRefusal({ unexplained, prior })
+    // A refusal that exists only in the daemon log is a refusal nobody can act on; `status --json`
+    // serves this as `dirty`.
+    await writeFile(dirtyNote, JSON.stringify({ at: input.at, paths: unexplained, reason }) + "\n")
+    return { ok: false, reason }
+  }
+  await rm(dirtyNote, { force: true }).catch(() => undefined)
   // A merge commit is the one commit whose staged set is the parent's backlog: the hook's
   // changed-set is the worktree against HEAD, so `lint-errors:changed` says nothing changed while
   // lint-staged flags the parent's files, and the merge can never conclude. Skip the hook for a
@@ -1807,6 +1816,11 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
               detail.eventTickets.join(", "),
           )
         const added = stageShipPaths({ path: record.path, scratch: selection.scratch })
+        // The pass's own words, read once and used by both the emptiness check and the body.
+        const suppliedBody = await readFile(process.env["FACTORY_COMMIT_BODY"] ?? "", "utf8").catch(
+          () => undefined,
+        )
+        const answered = suppliedBody === undefined ? "" : suppliedBody.trim()
         // Nothing staged is no work, not a failed commit. `git commit` would exit non-zero with
         // 'nothing to commit', producing a failed receipt the no-work cap does not count — so a
         // duplicate pass (its work already committed by the pass before) would loop invisibly.
@@ -1819,20 +1833,30 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
             status: "failed",
             home: input.home,
           })
-          const failed: Receipt = {
+          // A pass that changes no file is not automatically no work: verifying a ticket and
+          // closing it is a delivery the factory cannot see in Linear. The evidence it CAN see is
+          // a body the pass wrote and a desk item or report it raised — the triple absence is the
+          // cap's signal, not a missing commit.
+          const reported =
+            answered !== "" ||
+            (await producedDecision({ id: record.id, since: receipt.at, home: input.home }))
+          const shipped: Receipt = {
             ...receipt,
-            status: "failed",
+            status: "done",
             exit: 0,
-            noWork: true,
             journal,
             filesTouched: [],
             testsShipped: [],
+            ...(reported ? {} : { noWork: true }),
+            ...(answered === "" ? {} : { bodyGenerated: false }),
           }
-          await writeReceipt({ id: input.id, receipt: failed, home: input.home })
+          await writeReceipt({ id: input.id, receipt: shipped, home: input.home })
           return {
             ok: false,
-            reason: "NothingToCommit: the ship staged no change",
-            receipt: failed,
+            reason:
+              "NothingToCommit: the ship staged no change" +
+              (reported ? " (the pass reported what it did)" : " and the pass reported nothing"),
+            receipt: shipped,
           }
         }
         // Build may commit code that does not compile. The repo's pre-commit hook runs the whole
@@ -2024,10 +2048,6 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
         // here; otherwise the factory writes what the receipt knows and marks it as generated —
         // never refusing over prose.
         const shippedTests = testFilesOf(selection.paths)
-        const supplied = await readFile(process.env["FACTORY_COMMIT_BODY"] ?? "", "utf8").catch(
-          () => undefined,
-        )
-        const answered = supplied === undefined ? "" : supplied.trim()
         // Mandatory for a merge: the conflict list exists only in the pass's memory once resolved.
         const needed = mergeBodyRefusal({ merging, answered })
         if (needed !== undefined) {

@@ -197,6 +197,7 @@ test("done and idle workstreams report nothing pretending to be activity", () =>
       pending: [],
       continuity: "",
       sweep: null,
+      dirty: null,
       openDesk: null,
       held: null,
       lastReceipt: null,

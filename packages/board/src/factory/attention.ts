@@ -1,6 +1,8 @@
 import { watch, type FSWatcher } from "node:fs"
 import { activityOf } from "./activity.ts"
 import { deskDir, listDesk, type DeskItem } from "./desk.ts"
+import { readFile } from "node:fs/promises"
+import { join } from "node:path"
 import { continuityFile } from "./continuity.ts"
 import { readSweepRefusal } from "./sweep.ts"
 import { factoryHome, listWorkstreams, workstreamDir, type Workstream } from "./store.ts"
@@ -43,6 +45,36 @@ export interface Status {
   readonly desk: ReadonlyArray<DeskItem>
 }
 
+/** The refusal note a pass writes when the dirty guard stops it, if there is one. */
+const readDirtyRefusal = async (input: {
+  readonly id: string
+  readonly home?: string | undefined
+}): Promise<{ at: string; paths: ReadonlyArray<string>; reason: string } | undefined> => {
+  const file = join(workstreamDir(input.home), input.id + ".dirty.json")
+  const text = await readFile(file, "utf8").catch(() => undefined)
+  if (text === undefined) return undefined
+  // oxlint-disable-next-line plumb-effect/no-try-catch -- a malformed note is not a refusal
+  try {
+    const decoded: unknown = JSON.parse(text)
+    if (typeof decoded !== "object" || decoded === null) return undefined
+    const value = decoded as {
+      readonly at?: unknown
+      readonly reason?: unknown
+      readonly paths?: unknown
+    }
+    if (typeof value.at !== "string" || typeof value.reason !== "string") return undefined
+    return {
+      at: value.at,
+      reason: value.reason,
+      paths: Array.isArray(value.paths)
+        ? value.paths.filter((entry): entry is string => typeof entry === "string")
+        : [],
+    }
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * Read every record and the truth beside it.
  *
@@ -67,6 +99,7 @@ export const servedStatus = async (input?: {
         desk: desk.filter((item) => item.workstream === record.id),
         sweep: await readSweepRefusal({ id: record.id, home: input?.home }),
         continuity: continuityFile({ id: record.id, room: record.room, home: input?.home }),
+        dirty: await readDirtyRefusal({ id: record.id, home: input?.home }),
       }),
     })),
   )

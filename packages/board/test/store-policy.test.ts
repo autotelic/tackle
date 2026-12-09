@@ -2,7 +2,7 @@ import { expect, test } from "vitest"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { OPERATOR_OWNED, readWorkstream, writeWorkstream } from "../src/factory/store.ts"
+import { OPERATOR_OWNED, PASS_OWNED, readWorkstream, writeWorkstream } from "../src/factory/store.ts"
 
 const record = (over: Record<string, unknown> = {}) => ({
   version: 1 as const,
@@ -59,9 +59,10 @@ test("every operator control has a fixture, so a new one fails here and not in p
   // `deps` were simply absent from the merge. A field added to OPERATOR_OWNED without a fixture
   // fails this test instead of vanishing during a pass.
   const covered = new Set([...Object.keys(FIXTURES), ...NOT_EXERCISED])
-  expect([...OPERATOR_OWNED].filter((key) => !covered.has(key))).toEqual([])
+  const owned: ReadonlyArray<string> = [...OPERATOR_OWNED, ...PASS_OWNED]
+  expect(owned.filter((key) => !covered.has(key))).toEqual([])
   expect(
-    [...covered].filter((key) => !(OPERATOR_OWNED as ReadonlyArray<string>).includes(key)),
+    [...covered].filter((key) => !owned.includes(key)),
   ).toEqual([])
 })
 

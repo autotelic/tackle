@@ -361,12 +361,7 @@ export const listWorkstreams = async (input?: { readonly home?: string | undefin
 export const OPERATOR_OWNED = [
   "budgets",
   "room",
-  "ports",
   "notify",
-  "desk",
-  "phase",
-  "cursors",
-  "gates",
   "conventions",
   "readiness",
   "autonomy",
@@ -378,6 +373,23 @@ export const OPERATOR_OWNED = [
   "linearProjectId",
   "linearUrl",
   "deps",
+] as const satisfies ReadonlyArray<keyof Workstream>
+
+/**
+ * Fields a pass owns, so a stale write may move them and a fresh one may advance them.
+ *
+ * These are merged only when the pass's copy is older than the file. `phase` is here because a
+ * pass blocks and unblocks by writing it; `cursors` because a ship advances them. Everything in
+ * OPERATOR_OWNED is merged unconditionally instead: a pass stamps `updatedAt` with its own clock
+ * while carrying a copy taken at pass start, so "newer timestamp" does not mean "later read",
+ * and a control set during the pass was being clobbered by a pass that claimed to be newer.
+ */
+export const PASS_OWNED = [
+  "ports",
+  "desk",
+  "phase",
+  "cursors",
+  "gates",
 ] as const satisfies ReadonlyArray<keyof Workstream>
 
 export const writeWorkstream = async (input: {
@@ -398,19 +410,28 @@ export const writeWorkstream = async (input: {
   // Merged from the list, not written field by field: a new operator control added to
   // OPERATOR_OWNED is protected by construction, and a test asserts the list has a fixture for
   // every key, so the next field fails a test instead of vanishing during a pass.
-  const operator: Partial<Workstream> = stale
-    ? Object.fromEntries(OPERATOR_OWNED.map((key) => [key, current[key]]))
-    : {}
-  const record: Workstream = stale
-    ? {
-        ...input.record,
-        ...operator,
-        // A block is allocated once: a pass that started before the allocation must not publish
-        // a record without one, so the operator's absence does not erase it.
-        ports: current.ports ?? input.record.ports,
-        updatedAt: current.updatedAt,
-      }
-    : input.record
+  const operator: Partial<Workstream> =
+    current === undefined || input.control === true
+      ? {}
+      : (Object.fromEntries(
+          OPERATOR_OWNED.map((key) => [key, current[key]]),
+        ) as Partial<Workstream>)
+  const passOwned: Partial<Workstream> =
+    stale && current !== undefined
+      ? (Object.fromEntries(PASS_OWNED.map((key) => [key, current[key]])) as Partial<Workstream>)
+      : {}
+  const record: Workstream =
+    current === undefined || input.control === true
+      ? input.record
+      : {
+          ...input.record,
+          ...operator,
+          ...passOwned,
+          // A block is allocated once: a pass that started before the allocation must not publish
+          // a record without one, so the operator's absence does not erase it.
+          ports: current.ports ?? input.record.ports,
+          updatedAt: input.record.updatedAt,
+        }
   const path = workstreamFile({ id: record.id, home: input.home })
   const temporary = path + ".tmp"
   await writeFile(temporary, JSON.stringify(record, null, 2) + "\n")
