@@ -309,6 +309,16 @@ export const subjectForDetailed = async (input: {
   })
   if (own.length > 0)
     return { subject: own[0]!, source: "own-event", eventTickets: own, subjectTicket: own[0]! }
+  // The pass ran on events that carry no ticket — a brief. Naming a ticket here would be the
+  // path-match defect one level earlier: the brief is what the pass served, and the fallback says
+  // so rather than borrowing a ticket from a path in the tree.
+  if ((input.events ?? []).length > 0)
+    return {
+      subject: input.id + " worktree (pass " + input.pass + ")",
+      source: "fallback",
+      eventTickets: own,
+      subjectTicket: undefined,
+    }
   // A generated catalogue is not evidence of a ticket: path matching over it names whatever
   // contract mentions `tools/ui-catalog/…`, which is how a catalogue regeneration landed under a
   // ticket about honest status. Generated paths are excluded; a diff of only those names nothing.

@@ -144,18 +144,28 @@ test("the subject says where it came from, so a hub can tell an inference from a
     expect(own.subject).toBe("AUT-291")
     expect(own.source).toBe("own-event")
     expect(own.eventTickets).toEqual(["AUT-291"])
-    // A chat task carries no identifier, so the same file is attributed by path — and the
-    // receipt can say so instead of letting a hub read an inference as a fact.
-    const inferred = await subjectForDetailed({
+    // A brief carries no identifier, so the pass names the brief rather than borrowing a ticket
+    // from a path in the tree — the path-match defect one level earlier.
+    const brief = await subjectForDetailed({
       id: "ws",
       home,
       changed: ["packages/a.ts"],
       pass: 10,
       events: ["chat:no-ticket"],
     })
+    expect(brief.source).toBe("fallback")
+    expect(brief.subjectTicket).toBeUndefined()
+    expect(brief.subject).toBe("ws worktree (pass 10)")
+    // With no events supplied at all — a sweep or a resumed ship — path matching is still the only
+    // evidence there is, and the receipt says it was an inference.
+    const inferred = await subjectForDetailed({
+      id: "ws",
+      home,
+      changed: ["packages/a.ts"],
+      pass: 11,
+    })
     expect(inferred.source).toBe("path-match")
     expect(inferred.subjectTicket).toBe("AUT-291")
-    expect(inferred.eventTickets).toEqual([])
   } finally {
     rmSync(home, { recursive: true, force: true })
   }

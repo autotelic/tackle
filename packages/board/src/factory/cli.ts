@@ -191,6 +191,12 @@ const lastCompressAt = async (id: string): Promise<string | undefined> => {
   return undefined
 }
 
+const writeOperator = async (input: {
+  readonly record: Workstream
+  readonly home?: string | undefined
+  readonly control?: true | undefined
+}): Promise<void> => writeWorkstream({ ...input, control: true })
+
 const fail = (message: string): never => {
   console.error("factory: " + message)
   process.exit(1)
@@ -667,7 +673,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       retired.id.startsWith("linear:") &&
       Date.parse(retired.at) > Date.parse(record.cursors.linear || "1970-01-01T00:00:00.000Z")
     if (advanced && record !== undefined && retired !== undefined) {
-      await writeWorkstream({
+      await writeOperator({
         record: { ...record, cursors: { ...record.cursors, linear: retired.at } },
       })
     }
@@ -1005,7 +1011,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       const item = await readDesk({ id: parsed.values.item })
       if (item !== undefined) {
         const record = await readWorkstream({ id: item.workstream })
-        if (record !== undefined) await writeWorkstream({ record: { ...record, updatedAt: at } })
+        if (record !== undefined) await writeOperator({ record: { ...record, updatedAt: at } })
       }
       console.log("factory: answered " + parsed.values.item + " = " + parsed.values.choice)
       return
@@ -1154,7 +1160,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       return fail("room needs --id, --room and --room-root")
     const record = await readWorkstream({ id })
     if (record === undefined) return fail("WorkstreamNotFound")
-    await writeWorkstream({
+    await writeOperator({
       record: { ...record, room: { id: room, root }, updatedAt: new Date().toISOString() },
       control: true,
     })
@@ -1172,7 +1178,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     if (id === undefined || worker === undefined) return fail("worker needs --id and --worker")
     const record = await readWorkstream({ id })
     if (record === undefined) return fail("WorkstreamNotFound")
-    await writeWorkstream({
+    await writeOperator({
       record: { ...record, worker, updatedAt: new Date().toISOString() },
     })
     console.log("factory: " + record.id + " worker set")
@@ -1192,7 +1198,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       return fail("--linear-url must start with https://linear.app/")
     const record = await readWorkstream({ id })
     if (record === undefined) return fail("WorkstreamNotFound")
-    await writeWorkstream({
+    await writeOperator({
       record: { ...record, linearUrl: url, updatedAt: new Date().toISOString() },
     })
     console.log("factory: " + record.id + " linear link set")
@@ -1212,7 +1218,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     if (parsed.values.id === undefined) return fail("cursor needs --id")
     const record = await readWorkstream({ id: parsed.values.id })
     if (record === undefined) return fail("WorkstreamNotFound")
-    await writeWorkstream({
+    await writeOperator({
       record: {
         ...record,
         cursors: {
@@ -1240,7 +1246,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       return fail("--priority must be normal or high")
     const record = await readWorkstream({ id })
     if (record === undefined) return fail("WorkstreamNotFound")
-    await writeWorkstream({
+    await writeOperator({
       record: { ...record, schedulingPriority: priority, updatedAt: new Date().toISOString() },
       control: true,
     })
@@ -1295,7 +1301,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       if (closed.status !== 0)
         return fail("gh pr close failed: " + (closed.stderr || closed.stdout).trim())
     }
-    await writeWorkstream({
+    await writeOperator({
       record: { ...record, phase: "done", updatedAt: new Date().toISOString() },
     })
     console.log(
@@ -1324,7 +1330,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     if (record === undefined) return fail("WorkstreamNotFound")
     if (parsed.values.off) {
       const { ignore: _cleared, ...rest } = record
-      await writeWorkstream({ record: rest })
+      await writeOperator({ record: rest })
       console.log("factory: " + record.id + " ignore cleared")
       return
     }
@@ -1349,7 +1355,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
         (process.env["USER"] ?? "user") + "@" + hostname(),
       at: new Date().toISOString(),
     }
-    await writeWorkstream({ record: { ...record, ignore } })
+    await writeOperator({ record: { ...record, ignore } })
     console.log(
       "factory: " + record.id + " suppresses " + kinds.join(", ") + " (" + ignore.reason + ")",
     )
@@ -1367,11 +1373,11 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     if (record === undefined) return fail("WorkstreamNotFound")
     if (parsed.values.observe) {
       const { strictDirty: _cleared, ...rest } = record
-      await writeWorkstream({ record: rest })
+      await writeOperator({ record: rest })
       console.log("factory: " + record.id + " dirty-tree guard observes")
       return
     }
-    await writeWorkstream({ record: { ...record, strictDirty: true } })
+    await writeOperator({ record: { ...record, strictDirty: true } })
     console.log("factory: " + record.id + " dirty-tree guard refuses unexplained paths")
     return
   }
@@ -1390,7 +1396,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     if (text === undefined) return fail("conventions file not found: " + path)
     const at = new Date().toISOString()
     const sha = createHash("sha256").update(text).digest("hex")
-    await writeWorkstream({
+    await writeOperator({
       record: { ...record, conventions: { path, sha, at }, updatedAt: at },
       control: true,
     })
@@ -1597,7 +1603,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
                 ),
               }),
         }
-    await writeWorkstream({
+    await writeOperator({
       record: { ...record, notify, updatedAt: new Date().toISOString() },
       control: true,
     })
@@ -1626,7 +1632,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     if (text === undefined) return fail("gates file not found: " + parsed.values.file)
     const decoded = Schema.decodeResult(Schema.fromJsonString(Gates))(text)
     if (Result.isFailure(decoded)) return fail("gates file does not decode")
-    await writeWorkstream({
+    await writeOperator({
       record: { ...record, gates: decoded.success, updatedAt: new Date().toISOString() },
       control: true,
     })
@@ -1681,7 +1687,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
           " and the head has not moved. Land the branch, or commit the work that would give a cut something to read",
       )
     const at = new Date().toISOString()
-    await writeWorkstream({
+    await writeOperator({
       record: { ...record, phase: "compress", updatedAt: at },
       control: true,
     })
@@ -1791,7 +1797,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
         )
     }
 
-    await writeWorkstream({
+    await writeOperator({
       record: { ...record, phase: parsed.values.set, updatedAt: new Date().toISOString() },
       control: true,
     })
@@ -1830,7 +1836,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       return fail("--wall-minutes must be zero or a positive number")
     const record = await readWorkstream({ id })
     if (record === undefined) return fail("unknown workstream " + id)
-    await writeWorkstream({
+    await writeOperator({
       record: {
         ...record,
         budgets: {
