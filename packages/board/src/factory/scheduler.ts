@@ -1,5 +1,5 @@
 import { join } from "node:path"
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { humanLaneHold } from "./ledger.ts"
@@ -228,19 +228,54 @@ export const readScheduleState = async (input?: {
   return Result.isSuccess(decoded) ? decoded.success : EMPTY
 }
 
+/**
+ * One writer at a time on the schedule.
+ *
+ * Its own lost update, seen in the daemon log as `ENOENT rename schedule.json.tmp`: two starters
+ * each wrote the same temporary and renamed it, so one renamed nothing and one stamp vanished.
+ * The temporary is per process now, and the read-merge-write holds the lock.
+ */
+const withScheduleLock = async <A>(home: string | undefined, run: () => Promise<A>): Promise<A> => {
+  const dir = join(home ?? factoryHome(), "fleet")
+  const path = join(dir, "schedule.lock")
+  await mkdir(dir, { recursive: true })
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    const claimed = await writeFile(path, String(process.pid), { flag: "wx" }).then(
+      () => true,
+      () => false,
+    )
+    if (claimed) {
+      // oxlint-disable-next-line plumb-effect/no-try-catch -- the lock must be released
+      try {
+        return await run()
+      } finally {
+        await rm(path, { force: true }).catch(() => undefined)
+      }
+    }
+    const stale = await stat(path)
+      .then((info) => Date.now() - info.mtimeMs > 30_000)
+      .catch(() => true)
+    if (stale) await rm(path, { force: true })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  throw new Error("schedule is locked: " + path)
+}
+
 /** Record that a workstream started a pass now, merging with the other workstreams' stamps. */
 export const recordPassStart = async (input: {
   readonly id: string
   readonly at: string
   readonly home?: string | undefined
 }): Promise<void> => {
-  const state = await readScheduleState({ home: input.home })
-  const path = scheduleStateFile(input.home)
-  await mkdir(join(input.home ?? factoryHome(), "fleet"), { recursive: true })
-  const temporary = path + ".tmp"
-  await writeFile(
-    temporary,
-    JSON.stringify({ lastStarted: { ...state.lastStarted, [input.id]: input.at } }, null, 2) + "\n",
-  )
-  await rename(temporary, path)
+  await withScheduleLock(input.home, async () => {
+    const state = await readScheduleState({ home: input.home })
+    const path = scheduleStateFile(input.home)
+    const temporary = path + "." + String(process.pid) + ".tmp"
+    await writeFile(
+      temporary,
+      JSON.stringify({ lastStarted: { ...state.lastStarted, [input.id]: input.at } }, null, 2) +
+        "\n",
+    )
+    await rename(temporary, path)
+  })
 }
