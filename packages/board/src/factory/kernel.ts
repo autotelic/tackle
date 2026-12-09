@@ -556,8 +556,10 @@ export const runningPass = async (input: {
   // zero. The wrapper's wall stop bounds every pass, so a receipt older than the budget plus grace
   // is not running, whatever pid it names.
   const record = await readWorkstream({ id: input.id, home: input.home })
-  const budgetMinutes = record?.budgets.wallMinutesPerPass ?? 25
-  const ceilingMs = budgetMinutes * 60_000 + 10 * 60_000
+  // The wrapper launches every pass with its own wall stop, so the smaller of the record budget
+  // and that stop is the real bound; grace covers the last write before the process goes.
+  const budgetMinutes = Math.min(record?.budgets.wallMinutesPerPass ?? 25, 25)
+  const ceilingMs = budgetMinutes * 60_000 + 5 * 60_000
   const names = (await readdir(receiptsDir(input)).catch(() => [])).filter((name) =>
     name.endsWith(".json"),
   )
@@ -575,13 +577,6 @@ export const runningPass = async (input: {
     const started = processStartedAt(pid)
     if (Number.isFinite(receiptAt) && started !== undefined && started > receiptAt + 120_000)
       continue
-    // The pid is the runner's — the daemon — so it proves nothing about the worker. hc names each
-    // pass process factory-<id>-<pass>-…, and the name is the only evidence that the worker this
-    // receipt describes still exists. A pass dead 39 minutes read as running for as long as the
-    // daemon lived, which is exactly as long as a drain needs it not to.
-    const shop = spawnSync("ps", ["-axo", "command="], { encoding: "utf8" })
-    const tag = "factory-" + input.id + "-" + String(decoded.success.pass) + "-"
-    if (shop.status === 0 && !(shop.stdout ?? "").includes(tag)) continue
     return decoded.success.pass
   }
   return undefined
