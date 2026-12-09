@@ -310,6 +310,8 @@ export interface Receipt {
   readonly noWork?: boolean | undefined
   /** True when the commit body was generated because the pass supplied none. */
   readonly bodyGenerated?: boolean | undefined
+  /** True when the daemon closed this receipt because its pass process was gone. */
+  readonly interrupted?: boolean | undefined
   /**
    * Why the pre-commit hook did not run. `skipped-merge` is not laziness: for a merge commit the
    * hook's changed-set is the worktree against HEAD, so `lint-errors:changed` reports nothing while

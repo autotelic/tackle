@@ -3,7 +3,7 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { spawn, spawnSync } from "node:child_process"
 import { closeSync, openSync } from "node:fs"
-import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises"
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { factoryHome, listWorkstreams, schedulingPriorityOf, workstreamDir } from "./store.ts"
 import { readEvents, type Event } from "./events.ts"
@@ -20,6 +20,7 @@ import { alive } from "@autotelic/room/run"
 import { runningPass } from "./kernel.ts"
 import { sweepDirty } from "./sweep.ts"
 import { claimedLive, readClaims } from "./events.ts"
+import { receiptsDir } from "./kernel.ts"
 import { ignoredBy } from "./watch.ts"
 import { queueOpenSet, watchOnce } from "./watch.ts"
 
@@ -92,6 +93,58 @@ export const startDaemon = async (input: {
     ) + "\n",
   )
   return child.pid ?? -1
+}
+
+/**
+ * Close a receipt whose pass process is gone.
+ *
+ * A pass that dies between its commit and its terminal write leaves `status: running` forever:
+ * the slot is released, the work landed, and the file still says the pass is going. That is the
+ * same family as `done` without a commit — a status that outlives its truth — and it is invisible
+ * to the no-work cap, which counts receipts. The newest receipt is the only one that can be
+ * running, so one read per workstream per tick is enough.
+ */
+const reconcileReceipt = async (input: {
+  readonly id: string
+  readonly home?: string | undefined
+}): Promise<void> => {
+  const dir = receiptsDir({ id: input.id, home: input.home })
+  const names = (await readdir(dir).catch(() => [] as Array<string>))
+    .filter((name) => name.endsWith(".json"))
+    .sort()
+  const last = names.at(-1)
+  if (last === undefined) return
+  const path = join(dir, last)
+  const text = await readFile(path, "utf8").catch(() => undefined)
+  if (text === undefined) return
+  // oxlint-disable-next-line plumb-effect/no-try-catch -- a malformed receipt is not a pass
+  try {
+    const receipt: unknown = JSON.parse(text)
+    if (typeof receipt !== "object" || receipt === null) return
+    const value = receipt as {
+      readonly status?: unknown
+      readonly pid?: unknown
+      readonly pass?: unknown
+    }
+    if (value.status !== "running") return
+    if (typeof value.pid === "number" && alive(value.pid)) return
+    await writeFile(
+      path,
+      JSON.stringify(
+        { ...(receipt as object), status: "failed", exit: -1, interrupted: true },
+        null,
+        2,
+      ) + "\n",
+    )
+    console.log(
+      "factory daemon: " +
+        input.id +
+        " closed interrupted receipt pass " +
+        String(value.pass ?? last),
+    )
+  } catch {
+    return
+  }
 }
 
 /** Poll every workstream until stopped; this is the always-on shop, not a session. */
@@ -195,6 +248,7 @@ export const runDaemon = async (input: {
     for (const record of await listWorkstreams({ home: input.home })) {
       if (driving.has(record.id)) continue
       driving.add(record.id)
+      await reconcileReceipt({ id: record.id, home: input.home }).catch(() => undefined)
       const lock = join(workstreamDir(input.home), record.id + ".pass.lock")
       const lockPid = Number(await readFile(lock, "utf8").catch(() => ""))
       if (lockPid > 0) {
