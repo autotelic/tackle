@@ -16,7 +16,13 @@ import {
   Provenance,
   type Event,
 } from "./events.ts"
-import { isProtectedPath, passesUsed, runPass, type PassOutcome } from "./kernel.ts"
+import {
+  isProtectedPath,
+  latestLinearWrites,
+  passesUsed,
+  runPass,
+  type PassOutcome,
+} from "./kernel.ts"
 import { readWorkstream, writeWorkstream, type Workstream } from "./store.ts"
 import { answerDesk, listAnswers, listDesk, raiseDesk, readDesk } from "./desk.ts"
 import { Report } from "./report.ts"
@@ -591,7 +597,16 @@ export const queueOpenSet = async (input: {
   // already-dismissed open issue, because `linearEvents` — the function that applies the cursor —
   // is not the path this poll takes.
   const pattern = record.ignore?.kind
-  const eligible = open.filter((item) => !linearIssueHeld(item))
+  // Our own Linear writes are not new work. The cursor cannot tell 'someone else updated this'
+  // from 'we commented on it a second ago', which is how one event was dispatched 934 times; a
+  // pass-reported write with the API's id is the evidence the cursor lacks.
+  const writes = await latestLinearWrites({ id: input.id, home: input.home })
+  const ourEcho = (issue: { readonly identifier: string; readonly updatedAt: string }): boolean =>
+    writes.some(
+      (write) =>
+        write.issue === issue.identifier && Date.parse(issue.updatedAt) <= Date.parse(write.at),
+    )
+  const eligible = open.filter((item) => !linearIssueHeld(item) && !ourEcho(item))
   const candidates = eligible
     .sort(
       (left, right) =>

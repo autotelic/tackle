@@ -336,6 +336,8 @@ export interface Receipt {
   readonly hook?: "skipped-merge" | undefined
   /** True when every path the commit touched is factory-generated. */
   readonly generatedOnly?: boolean | undefined
+  /** The Linear writes this pass reported, with the ids the API returned. */
+  readonly linearWrites?: ReadonlyArray<LinearWrite> | undefined
   /** The commit subject, and whether it came from the pass's event, a path match, or the fallback. */
   readonly subject?: string | undefined
   readonly subjectSource?: "own-event" | "path-match" | "fallback" | undefined
@@ -616,6 +618,80 @@ const PriorNoWork = Schema.Struct({
 })
 
 /** Whether the receipt for `pass` records a no-work pass; a missing one is no claim. */
+/**
+ * The Linear writes a pass reported, read from the file the factory names for it.
+ *
+ * The pass writes one JSON object per comment or state move, and the id is the one Linear
+ * returned — not the pass's own claim. A pass can lie about what it did; it cannot invent the
+ * identifier the API gave back. The receipt carries these, and the poller uses them to stop
+ * re-queueing our own echoes.
+ */
+export interface LinearWrite {
+  readonly at: string
+  readonly issue: string
+  readonly kind: "comment" | "state"
+  readonly from?: string | undefined
+  readonly to?: string | undefined
+  readonly id: string
+}
+
+export const readLinearWrites = async (path: string): Promise<ReadonlyArray<LinearWrite>> => {
+  const text = await readFile(path, "utf8").catch(() => undefined)
+  if (text === undefined) return []
+  const writes: Array<LinearWrite> = []
+  for (const line of text.split("\n")) {
+    if (line.trim() === "") continue
+    // oxlint-disable-next-line plumb-effect/no-try-catch -- a malformed line is not a write
+    try {
+      const value: unknown = JSON.parse(line)
+      if (typeof value !== "object" || value === null) continue
+      const entry = value as Record<string, unknown>
+      if (
+        typeof entry.at !== "string" ||
+        typeof entry.issue !== "string" ||
+        typeof entry.id !== "string" ||
+        (entry.kind !== "comment" && entry.kind !== "state")
+      )
+        continue
+      writes.push({
+        at: entry.at,
+        issue: entry.issue,
+        kind: entry.kind,
+        ...(typeof entry.from === "string" ? { from: entry.from } : {}),
+        ...(typeof entry.to === "string" ? { to: entry.to } : {}),
+        id: entry.id,
+      })
+    } catch {
+      continue
+    }
+  }
+  return writes
+}
+
+/** The writes the newest receipt for this workstream reported. */
+export const latestLinearWrites = async (input: {
+  readonly id: string
+  readonly home?: string | undefined
+}): Promise<ReadonlyArray<LinearWrite>> => {
+  const dir = receiptsDir(input)
+  const names = (await readdir(dir).catch(() => [] as Array<string>))
+    .filter((name) => name.endsWith(".json"))
+    .sort()
+  const last = names.at(-1)
+  if (last === undefined) return []
+  const text = await readFile(join(dir, last), "utf8").catch(() => undefined)
+  if (text === undefined) return []
+  // oxlint-disable-next-line plumb-effect/no-try-catch -- an old receipt is not a write
+  try {
+    const decoded: unknown = JSON.parse(text)
+    if (typeof decoded !== "object" || decoded === null) return []
+    const value = (decoded as { readonly linearWrites?: unknown }).linearWrites
+    return Array.isArray(value) ? (value as ReadonlyArray<LinearWrite>) : []
+  } catch {
+    return []
+  }
+}
+
 /**
  * How many consecutive passes ended with no work, newest first.
  *
@@ -932,6 +1008,7 @@ const promptOf = (input: {
           "If you resolved a merge conflict, write the conflicted paths — and which side you kept where it is knowable — to `$FACTORY_COMMIT_BODY`. The factory can record the parents and the changed files after the fact; once you have resolved the conflict it cannot see what collided.",
           "If a step needs the container runtime and `docker info` fails, stop and report `ContainerRuntimeDown` in one line; do not retry and do not wait. The factory checks this before the pass on a workstream with a reserved database port, so a failure here is new — say it, do not work around it.",
           "If this pass changes no file — a verify-and-close pass — write what you verified, and the ticket and state you moved, to `$FACTORY_COMMIT_BODY`. The factory cannot see a Linear transition: a pass with no file change and no body is recorded as no work, and three of those retire the event to a desk card.",
+          'When you comment on or move a Linear issue, append one line of JSON to `$FACTORY_LINEAR_WRITES`: {"at": ISO8601, "issue": "AUT-123", "kind": "comment" or "state", "from": "old state", "to": "new state", "id": "the id Linear returned"}. The id Linear returned, not your own claim: the receipt carries it, and the poller uses it to stop re-queueing our own echoes as new work.',
           "A human may append to `$FACTORY_STEER` while you work. The harness hands each new note to you before your next turn; obey it before your own plan. Do not use a slash command for steering, and do not wait for a new event.",
         ]),
     "If a commit is already pushed and a mechanical gate failed afterward, do not redo the work. Report the gate with the commit, and resolve the stale event explicitly instead of replaying the committed change.",
@@ -1578,6 +1655,13 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
       input.home ?? factoryHome(),
       "bodies",
       record.id + "-p" + pass + ".md",
+    ),
+    // One JSON object per Linear write the pass makes, id included: the factory cannot read the
+    // MCP traffic, and without this the poller cannot tell our own echo from new work.
+    FACTORY_LINEAR_WRITES: join(
+      input.home ?? factoryHome(),
+      "linear-writes",
+      record.id + "-p" + pass + ".json",
     ),
     FACTORY_STEER:
       room === undefined
@@ -2412,6 +2496,9 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
           report: compressReport,
         })
       : undefined
+  const linearWrites = await readLinearWrites(
+    join(input.home ?? factoryHome(), "linear-writes", record.id + "-p" + pass + ".json"),
+  )
   const done: Receipt = {
     ...receipt,
     status: "done",
@@ -2425,6 +2512,7 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     pushedAt: pushed ? commitAt : undefined,
     quality: { before, after, regressed },
     journal,
+    ...(linearWrites.length === 0 ? {} : { linearWrites }),
     // From the commit the receipt names, not the tree: a receipt whose files are the working
     // tree reports work the commit does not contain, and every reader takes it as scope.
     filesTouched: shippedFromCommit.length > 0 ? shippedFromCommit : changed,
