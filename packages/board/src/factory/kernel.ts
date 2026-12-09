@@ -551,6 +551,13 @@ export const runningPass = async (input: {
   readonly id: string
   readonly home?: string | undefined
 }): Promise<number | undefined> => {
+  // The receipt records the RUNNER's pid, and the runner is the daemon: alive long after a worker
+  // died, so liveness alone called a 36-minute-dead pass "running" and a drain could never reach
+  // zero. The wrapper's wall stop bounds every pass, so a receipt older than the budget plus grace
+  // is not running, whatever pid it names.
+  const record = await readWorkstream({ id: input.id, home: input.home })
+  const budgetMinutes = record?.budgets.wallMinutesPerPass ?? 25
+  const ceilingMs = budgetMinutes * 60_000 + 10 * 60_000
   const names = (await readdir(receiptsDir(input)).catch(() => [])).filter((name) =>
     name.endsWith(".json"),
   )
@@ -559,11 +566,12 @@ export const runningPass = async (input: {
     if (text === undefined) continue
     const decoded = Schema.decodeResult(Schema.fromJsonString(RunningReceipt))(text)
     if (Result.isFailure(decoded) || decoded.success.status !== "running") continue
+    const receiptAt = Date.parse(decoded.success.at ?? "")
+    if (Number.isFinite(receiptAt) && Date.now() - receiptAt > ceilingMs) continue
     const pid = decoded.success.pid
     if (pid === undefined || !alive(pid)) continue
     // A recycled pid is alive but is not this pass. Compare the process start with the receipt:
     // a process that started well after the pass began cannot be its worker.
-    const receiptAt = Date.parse(decoded.success.at ?? "")
     const started = processStartedAt(pid)
     if (Number.isFinite(receiptAt) && started !== undefined && started > receiptAt + 120_000)
       continue
