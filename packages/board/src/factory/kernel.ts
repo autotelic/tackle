@@ -2351,6 +2351,30 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     }
     await writeReceipt({ id: record.id, receipt: failed, home: input.home })
     if (parked) {
+      // A card parks its own event, not the stream: a credential question about one ticket has no
+      // business stopping the other twenty. Blocking is the exception, for a tree or a protected
+      // change, and it is recorded with its reason.
+      const BLOCKING = ["strict-tree", "protected-change"]
+      const card = newestDesk(
+        (await listDesk({ home: input.home })).filter((item) => item.workstream === record.id),
+      )
+      const held = receipt.events[0]
+      if (card !== null && !BLOCKING.includes(card.kind) && held !== undefined) {
+        await writeWorkstream({
+          record: {
+            ...record,
+            ignore: {
+              kind: held,
+              reason: "card " + card.id + " (" + card.kind + "): awaiting answer",
+              by: record.id,
+              at: input.at,
+            },
+            updatedAt: input.at,
+          },
+          home: input.home,
+        })
+        return { ok: false, reason: "blocked-on-desk", receipt: failed }
+      }
       // Do not stack a no-work card on the hold that already explains the silence.
       await writeWorkstream({
         record: { ...record, phase: "blocked", updatedAt: input.at },

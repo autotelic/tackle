@@ -1032,7 +1032,18 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       const item = await readDesk({ id: parsed.values.item })
       if (item !== undefined) {
         const record = await readWorkstream({ id: item.workstream })
-        if (record !== undefined) await writeOperator({ record: { ...record, updatedAt: at } })
+        if (record !== undefined) {
+          // The card held one event, not the stream: answering it releases that event and leaves
+          // every other pending event runnable. Anything else in `ignore` was set for another reason.
+          const held =
+            record.ignore !== undefined && record.ignore.reason.startsWith("card " + item.id)
+              ? undefined
+              : record.ignore
+          await writeOperator({
+            record: { ...record, ...(held === undefined ? {} : { ignore: held }), updatedAt: at },
+            control: true,
+          })
+        }
       }
       console.log("factory: answered " + parsed.values.item + " = " + parsed.values.choice)
       return
