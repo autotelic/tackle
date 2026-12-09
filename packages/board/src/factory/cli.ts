@@ -1303,8 +1303,19 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     const sub = argv[1]
     if (sub === "stop") {
       if (argv.includes("--drain")) {
+        // Drain AND stop: a command that returns success without stopping made `stop --drain ||
+        // stop` a no-op, and the marker it left could silence dispatch for as long as the caller
+        // took to notice. Now the wait is the command's.
         await writeFile(join(factoryHome(), "drain"), new Date().toISOString())
         console.log("factory: daemon draining (no new passes; live passes finish)")
+        for (let waited = 0; waited < 240; waited += 1) {
+          const active = await servedStatus()
+          const live = active.rows.filter((row) => row.truth.running !== null).length
+          if (live === 0) break
+          await new Promise((resolve) => setTimeout(resolve, 15_000))
+        }
+        console.log("factory: daemon " + (await stopDaemon()))
+        await rm(join(factoryHome(), "drain"), { force: true })
         return
       }
       console.log("factory: daemon " + (await stopDaemon()))
