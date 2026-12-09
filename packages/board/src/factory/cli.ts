@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { readdir, readFile } from "node:fs/promises"
 import { hostname } from "node:os"
+import { rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { parseArgs } from "node:util"
@@ -52,6 +53,7 @@ import {
   type Workstream,
 } from "./store.ts"
 import { attentionText, sendSession } from "./notify.ts"
+import { factoryHome } from "./store.ts"
 import { deliverReport, fingerprintOf, ReportKind, writeReport, type Report } from "./report.ts"
 import {
   answerDesk,
@@ -1276,10 +1278,17 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
   if (command === "daemon") {
     const sub = argv[1]
     if (sub === "stop") {
+      if (argv.includes("--drain")) {
+        await writeFile(join(factoryHome(), "drain"), new Date().toISOString())
+        console.log("factory: daemon draining (no new passes; live passes finish)")
+        return
+      }
       console.log("factory: daemon " + (await stopDaemon()))
       return
     }
     if (sub !== "start" && sub !== "run") return fail("daemon needs start, run or stop")
+    // A fresh daemon takes new work; the marker existed only to reach the lull.
+    await rm(join(factoryHome(), "drain"), { force: true })
     const parsed = parseArgs({
       args: argv.slice(2),
       options: {

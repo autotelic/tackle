@@ -346,6 +346,13 @@ export const runDaemon = async (input: {
   const dispatching = new Set<string>()
   let scanning = false
   const dispatch = async (): Promise<void> => {
+    // A drained shop takes no new work but keeps supervising live passes; the restart then waits
+    // for a lull that a saturated fleet never gives on its own.
+    const drained = await stat(join(input.home ?? factoryHome(), "drain")).then(
+      () => true,
+      () => false,
+    )
+    if (drained) return
     if (scanning) return
     scanning = true
     try {
