@@ -1,0 +1,89 @@
+# An isolated app, and what "healthy" has to mean
+
+> Recorded from Ted's list on 2026-12-09, in the order each item cost us passes. Every item is
+> the same defect class the receipts had all evening: **"healthy" meaning something weaker than
+> what the user needs.** An isolated instance is only healthy when the thing the user would do
+> — connect, open the page, attach to the log — is what was proven.
+
+## 1. Pin the container engine, and name it
+
+This machine runs **colima**. The shell exports
+`DOCKER_HOST=unix:///…/podman/podman-machine-default-api.sock` (podman, dead), so a plain `docker`
+fails while colima is healthy. Two streams lost passes to _"Cannot connect to the Docker daemon"_
+without the message naming **which** daemon.
+
+- Pin explicitly: `DOCKER_CONTEXT=colima`, or unset `DOCKER_HOST` for the child.
+- Say which engine answered (`docker context show` + the engine version) in anything that claims a
+  runtime is up.
+- The factory already strips `DOCKER_HOST` from a pass's environment and checks `docker info`
+  before a pass on a workstream with a reserved database port; an isolated instance must do both
+  for itself.
+
+## 2. Host reachability is not container health
+
+`docker ps` shows `shakti-test-shakti-test-1` healthy and `docker port` shows `0.0.0.0:5433`,
+while `nc 127.0.0.1 5433` is refused and the reset script gets `ECONNREFUSED` — colima's publish
+is broken from the host.
+
+- Prove reachability with a **connection from the host** (`psql`, `nc -z` with a timeout), not
+  with `docker ps`.
+- When it fails, say which half failed: _"container up, host connection refused on 5433"_ is a
+  different message from _"container down"_, and the fix is different too.
+
+## 3. The app must answer on the port it claims
+
+`index.ts:44` passes `-p $PORT` only outside development, so a dev server binds its own default and
+the reserved `ports` block is decorative (PR #1968 fixes it).
+
+- Health is a **response on the reserved port** (`/health` or the app's root), not a process that
+  started.
+- Until #1968 lands, an instance that cannot bind the reserved port must say so rather than
+  report healthy on a different one.
+
+## 4. Servers live in tmux, one session per workstream
+
+Per Ted: `pnpm dev:tmux:start` / `:stop`, one session per workstream, never a bare background
+process. **A dev server you cannot attach to is a server you cannot read.**
+
+- The instance owns the session name and says how to attach (`tmux attach -t <name>`).
+- Teardown kills the session; a process detached from its session is unowned.
+
+## 5. One tree per writer
+
+A chief and a pass share one worktree today; `strictDirty` is the guard until per-pass worktrees
+exist. Two refinements learned the hard way:
+
+- **exclude generated families** from the dirty check (`tools/ui-catalog/`, `docs/policy-snapshots/`,
+  `pnpm-lock.yaml`, `.treadle/`, `.joggle/`), so a test run's output cannot refuse a pass;
+- **do not exclude `dist/` or `coverage/`** — plumb commits its `dist`, and a change there is real
+  work. A repo that generates them should gitignore them; that is a repo decision, not a kernel
+  one.
+
+## 6. Generate the environment, never borrow one
+
+`doppler secrets --project forestbuilder` answers _"Could not find requested project"_ for this
+CLI, so no stream can boot the app from committed config. A local instance needs **valid** values,
+not production ones.
+
+- Generate the KEK and session secrets for the instance.
+- Point `DATABASE_URL` at the instance's own container and port.
+- Never read another workstream's env; an instance that shares a database is not isolated.
+
+## 7. Name it, and make teardown idempotent
+
+Every isolated instance needs a name, a port, a container set and a teardown that can run twice.
+The failure we hit repeatedly is a previous instance still holding a port (`:3000` held by a
+different clone) with nobody able to say whose it was.
+
+- The name derives from the workstream id, so two workstreams cannot collide by construction.
+- Teardown is idempotent and reports what it found, including instances it did not start.
+- A port already held names its holder, or the next reader learns nothing.
+
+## What exists today, and what the work is
+
+`factory up --id <ws> --service <field>=<command> [--health <path>]` already reserves the port
+block, exports `PORT` / `CONSTRAINT_PORT` / `PORT_<FIELD>`, health-checks, records pids and logs,
+and `factory down` stops them. What it does not do is the seven things above: it reports the
+health of a _process_, not of a _connection_, an _answer on the reserved port_, or an _attachable
+session_. Those are the requirements this document states, and the gap between them and `up` is
+the work.
