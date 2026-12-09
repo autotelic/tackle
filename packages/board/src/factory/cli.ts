@@ -1488,7 +1488,13 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       const single = rows.length === 1 ? rows[0]! : undefined
       const text =
         single === undefined
-          ? ["factory attention — " + rows.length + " workstreams", ...rows.map(lineOf)].join("\n")
+          ? [
+              "factory attention — " +
+                rows.length +
+                " workstreams · observed " +
+                new Date().toISOString(),
+              ...rows.map(lineOf),
+            ].join("\n")
           : attentionText({
               id: single.record.id,
               phase: single.record.phase,
@@ -1502,6 +1508,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
               lastPass: single.truth.lastReceipt?.pass ?? null,
               remote: remoteHead(single.record),
               reds: redsOf(single),
+              observedAt: new Date().toISOString(),
             })
       const beating = rows.some((row) => beatFor.has(row.record.id) && row.truth.running !== null)
       const allDone = rows.every((row) => row.record.phase === "done")
@@ -1529,13 +1536,19 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     if (parsed.values.once || initialSend === "stopped") return
     for (;;) {
       const seconds = Math.ceil(interval / 1000)
+      // The wait is unconditional. A send used to skip it, so a `--heartbeat-for` stream with a
+      // live pass sent six identical messages inside one second — a cadence that floods costs the
+      // attention it was built to protect.
       const changed =
-        ids.length === 1 ? (await waitForAttention({ seconds, id: ids[0]! })).changed : false
+        ids.length === 1
+          ? (await waitForAttention({ seconds, id: ids[0]! })).changed
+          : await new Promise<boolean>((resolve) => {
+              setTimeout(() => resolve(false), seconds * 1000)
+            })
       const sent = await tick(false)
       if (sent === "stopped") return
       if (sent === "sent") interval = initial
       else if (!changed) interval = Math.min(interval * 2, maximum)
-      else await new Promise((resolve) => setTimeout(resolve, seconds * 1000))
     }
   }
 

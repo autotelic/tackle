@@ -328,6 +328,8 @@ export interface AttentionFields {
   readonly remote?: string | null | undefined
   /** Known reds: failing readiness checks plus pending check-failed events. */
   readonly reds?: number | undefined
+  /** The instant this observation was taken; two heartbeats can otherwise disagree about running. */
+  readonly observedAt?: string | undefined
 }
 
 /**
@@ -337,6 +339,7 @@ export interface AttentionFields {
 export const attentionText = (input: AttentionFields): string =>
   [
     "factory " + input.id + " attention",
+    ...(input.observedAt === undefined ? [] : ["observed " + input.observedAt]),
     "phase " + input.phase,
     "running " + (input.runningPass === null ? "none" : "pass #" + input.runningPass),
     "pending " + input.pendingEvents,
