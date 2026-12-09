@@ -1463,6 +1463,22 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     }): number =>
       (row.record.readiness?.checks?.filter((check) => check.exit !== 0).length ?? 0) +
       row.truth.pending.filter((event) => event.kind === "check-failed").length
+    // A stream with feature work that is not running is either cooling down or starved; the
+    // reader should not have to ask which. Ten minutes is the cooldown plus one poll.
+    const starvedOf = (row: {
+      readonly record: Workstream
+      readonly truth: WorkstreamTruth
+    }): string | null => {
+      const features = row.truth.pending.filter((event) =>
+        ["task", "issue", "review", "comment", "parent", "merge-conflict"].includes(event.kind),
+      ).length
+      if (features === 0 || row.truth.running !== null) return null
+      if (row.record.phase === "done" || row.record.phase === "blocked") return null
+      const last =
+        row.truth.lastReceipt?.at === undefined ? 0 : Date.parse(row.truth.lastReceipt.at)
+      const age = last === 0 ? Infinity : (Date.now() - last) / 60_000
+      return age >= 10 ? Math.round(age) + "m" : null
+    }
     const lineOf = (row: {
       readonly record: Workstream
       readonly truth: WorkstreamTruth
@@ -1482,6 +1498,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
         "lastPassSha " + row.record.head.slice(0, 8),
         "remote " + (remoteHead(row.record) ?? "unknown"),
         "reds " + redsOf(row),
+        ...(starvedOf(row) === null ? [] : ["STARVED " + starvedOf(row)]),
       ].join("  ")
     let lastText: string | null = null
     const tick = async (force: boolean): Promise<"sent" | "same" | "failed" | "stopped"> => {
