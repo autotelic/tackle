@@ -564,6 +564,14 @@ export const authoredPaths = (input: {
   ]
 }
 
+/** Test files among the shipped paths: the ones a scoped run can check in seconds. */
+export const testTargetsOf = (paths: ReadonlyArray<string>): ReadonlyArray<string> =>
+  paths.filter(
+    (path) =>
+      /(?:^|\/)(?:test|tests|__tests__)\/.*\.(?:test|spec)\.[cm]?[jt]sx?$/u.test(path) ||
+      /\/[^/]+\.(?:test|spec)\.[cm]?[jt]sx?$/u.test(path),
+  )
+
 export const selectShipPaths = async (input: {
   readonly id: string
   readonly status: string
