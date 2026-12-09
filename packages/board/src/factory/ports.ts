@@ -62,6 +62,37 @@ export const blockForSlot = (slot: number): PortBlock => {
 export const blockPorts = (block: PortBlock): readonly number[] =>
   PORT_FIELDS.map((field) => block[field])
 
+/**
+ * Whether nothing answers on a port, asked by connecting rather than by `docker ps`.
+ *
+ * colima's host forward drops while the container still reports healthy, so the only question
+ * worth asking is the one the pass will ask in twenty minutes: does the port answer?
+ */
+export const portRefuses = async (input: {
+  readonly port: number
+  readonly host?: string | undefined
+  readonly timeoutMs?: number | undefined
+}): Promise<boolean> => {
+  const { connect } = await import("node:net")
+  return new Promise((resolve) => {
+    const socket = connect({
+      port: input.port,
+      host: input.host ?? "127.0.0.1",
+      timeout: input.timeoutMs ?? 800,
+    })
+    let settled = false
+    const finish = (refused: boolean) => {
+      if (settled) return
+      settled = true
+      socket.destroy()
+      resolve(refused)
+    }
+    socket.once("connect", () => finish(false))
+    socket.once("timeout", () => finish(true))
+    socket.once("error", () => finish(true))
+  })
+}
+
 const overlaps = (a: PortBlock, b: PortBlock): boolean => {
   const taken = new Set(blockPorts(a))
   return blockPorts(b).some((port) => taken.has(port))
