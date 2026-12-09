@@ -1,7 +1,7 @@
 import { Data } from "effect"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
-import { spawn } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { closeSync, openSync } from "node:fs"
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path"
@@ -29,6 +29,27 @@ class DaemonError extends Data.TaggedError("DaemonError")<{ readonly detail: str
 /** The one-owner lock for a factory daemon on this machine. */
 export const daemonLock = (home: string = factoryHome()): string => join(home, "shop.lock")
 
+/**
+ * Every live `factory daemon run` on this machine, found by examining processes.
+ *
+ * The lock names ONE daemon, and it names it from the moment a start wrote it — so a second
+ * daemon started while the lock was stale keeps running while the lock names the dead one. Twice
+ * in one morning a hub concluded the fleet was down while two passes ran. The lock is a claim;
+ * the process table is the check.
+ */
+export const daemonPids = (): ReadonlyArray<number> => {
+  const ps = spawnSync("ps", ["-axo", "pid=,command="], { encoding: "utf8" })
+  if (ps.status !== 0) return []
+  const found: Array<number> = []
+  for (const line of (ps.stdout ?? "").split("\n")) {
+    if (!/\bdaemon run\b/u.test(line)) continue
+    if (!/factory/u.test(line)) continue
+    const pid = Number(line.trim().split(/\s+/u)[0])
+    if (Number.isFinite(pid) && pid !== process.pid) found.push(pid)
+  }
+  return found
+}
+
 /** Start the daemon detached; one per FACTORY_HOME. */
 export const startDaemon = async (input: {
   readonly worker: string
@@ -36,12 +57,11 @@ export const startDaemon = async (input: {
   readonly home?: string | undefined
 }): Promise<number> => {
   await mkdir(input.home ?? factoryHome(), { recursive: true })
-  const existing = await readFile(daemonLock(input.home), "utf8").catch(() => undefined)
-  if (existing !== undefined) {
-    const pid = Number(JSON.parse(existing).pid)
-    if (Number.isFinite(pid) && alive(pid))
-      throw new DaemonError({ detail: "factory daemon already running: " + pid })
-  }
+  // The process table, not the lock: a stale lock let a second daemon start and then named the
+  // wrong one for hours.
+  const [running] = daemonPids()
+  if (running !== undefined)
+    throw new DaemonError({ detail: "factory daemon already running: " + running })
   const log = openSync(join(input.home ?? factoryHome(), "daemon.log"), "a")
   const child = spawn(
     process.execPath,
@@ -360,10 +380,8 @@ export const runDaemon = async (input: {
 export const stopDaemon = async (input?: {
   readonly home?: string | undefined
 }): Promise<string> => {
-  const text = await readFile(daemonLock(input?.home), "utf8").catch(() => undefined)
-  if (text === undefined) return "not running"
-  const pid = Number(JSON.parse(text).pid)
-  if (Number.isFinite(pid) && alive(pid)) process.kill(pid, "SIGTERM")
+  const pids = daemonPids()
+  for (const pid of pids) process.kill(pid, "SIGTERM")
   await rm(daemonLock(input?.home), { force: true })
-  return "stopped " + pid
+  return pids.length === 0 ? "not running" : "stopped " + pids.join(", ")
 }
