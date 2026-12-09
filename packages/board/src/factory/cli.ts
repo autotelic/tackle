@@ -1439,6 +1439,24 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     // A stream can ask for a beat only while it is busy: the critical path wants a fixed cadence
     // during a pass and adaptive silence once it is idle.
     const beatFor = new Set(parsed.values["heartbeat-for"] ?? [])
+    // What origin holds now, read per tick. A failed read is 'unknown', never a stale sha: the
+    // record's head is the last ship's observation and five commits can land after it.
+    const remoteHead = (record: Workstream): string | undefined => {
+      const result = spawnSync("git", ["-C", record.path, "ls-remote", "origin", record.branch], {
+        encoding: "utf8",
+        timeout: 8000,
+      })
+      if (result.status !== 0) return undefined
+      const sha = ((result.stdout ?? "").trim().split("\n")[0] ?? "").split(/\s+/u)[0] ?? ""
+      return /^[0-9a-f]{7,40}$/u.test(sha) ? sha : undefined
+    }
+    // Known reds: what the last readiness record failed, plus check-failed events still pending.
+    const redsOf = (row: {
+      readonly record: Workstream
+      readonly truth: WorkstreamTruth
+    }): number =>
+      (row.record.readiness?.checks?.filter((check) => check.exit !== 0).length ?? 0) +
+      row.truth.pending.filter((event) => event.kind === "check-failed").length
     const lineOf = (row: {
       readonly record: Workstream
       readonly truth: WorkstreamTruth
@@ -1455,7 +1473,9 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
             row.truth.held.reason +
             (row.truth.held.deskId === null ? "" : " (" + row.truth.held.deskId + ")"),
         "checkpoint " + row.record.checkpoint.sha.slice(0, 8),
-        "head " + row.record.head.slice(0, 8),
+        "lastPassSha " + row.record.head.slice(0, 8),
+        "remote " + (remoteHead(row.record) ?? "unknown"),
+        "reds " + redsOf(row),
       ].join("  ")
     let lastText: string | null = null
     const tick = async (force: boolean): Promise<"sent" | "same" | "failed" | "stopped"> => {
@@ -1480,6 +1500,8 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
               checkpoint: single.record.checkpoint.sha ?? null,
               commit: single.record.head ?? null,
               lastPass: single.truth.lastReceipt?.pass ?? null,
+              remote: remoteHead(single.record),
+              reds: redsOf(single),
             })
       const beating = rows.some((row) => beatFor.has(row.record.id) && row.truth.running !== null)
       const allDone = rows.every((row) => row.record.phase === "done")
