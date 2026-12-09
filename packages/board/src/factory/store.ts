@@ -113,6 +113,19 @@ export const Workstream = Schema.Struct({
   room: Schema.optional(RoomBinding),
   /** The reserved {ui, rest, db, proxy} block; absent is a workstream with no stack yet. */
   ports: Schema.optional(PortBlock),
+  /**
+   * The fixture a pass needs before it can do anything: a port that must answer, and the command
+   * that makes it. A block is an allocation; this is a fact about the repository, declared by
+   * whoever knows it — which is why it is not inferred from a convention.
+   */
+  fixture: Schema.optional(
+    Schema.Struct({
+      host: Schema.optional(Schema.String),
+      port: Schema.Finite,
+      /** The command that brings it back; named in the refusal so the error is the fix. */
+      start: Schema.optional(Schema.String),
+    }),
+  ),
   /** The session a finished pass reports to; absent is a workstream nobody is told about. */
   notify: Schema.optional(Notify),
   label: Schema.String,
@@ -534,7 +547,12 @@ export const reservePortBlock = async (input: {
     input.record.ports === undefined
       ? allocatePortBlock(others)
       : claimPortBlock(input.record.ports, others)
-  const record: Workstream = { ...input.record, ports }
+  // A declared fixture wins; otherwise the block's db port is the fact the record now knows.
+  const record: Workstream = {
+    ...input.record,
+    ports,
+    ...(input.record.fixture === undefined ? { fixture: { port: ports.db } } : {}),
+  }
   await writeWorkstream({ record, home: input.home })
   return record
 }

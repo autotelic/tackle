@@ -115,6 +115,7 @@ const usage = [
   "  factory event --id <id> --kind <kind> [--payload <json>] [--at <iso>] [--source linear|chat|signal --ref <ref> --title <text> --evidence <passage>]",
   "  factory queue --id <id> [--text <brief> | --file <path>] [--split] [--source chat|signal] [--at <iso>]",
   "  factory event retire --id <id> --event <event-id>",
+  "  factory fixture --id <id> --port <n> [--host <h>] [--start <command>] | --clear",
   "  factory event resolve --id <id> --event <event-id> --reason <text>",
   "  factory adopt-commits --id <id> --from <ref> --commits <sha,sha> [--policy keep-parent|prefer-source] --expected-head <sha>",
   "  factory run --id <id> --worker <command> [--event <event-id>] [--at <iso>]",
@@ -1276,6 +1277,46 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     return
   }
 
+  if (command === "fixture") {
+    const parsed = parseArgs({
+      args: argv.slice(1),
+      options: {
+        id: { type: "string" },
+        port: { type: "string" },
+        host: { type: "string" },
+        start: { type: "string" },
+        clear: { type: "boolean" },
+      },
+      allowPositionals: false,
+    })
+    if (parsed.values.id === undefined) return fail("fixture needs --id")
+    const record = await readWorkstream({ id: parsed.values.id })
+    if (record === undefined) return fail("WorkstreamNotFound")
+    if (parsed.values.clear === true) {
+      await writeOperator({
+        record: { ...record, fixture: undefined, updatedAt: new Date().toISOString() },
+        control: true,
+      })
+      console.log("factory: " + record.id + " fixture cleared")
+      return
+    }
+    const port = Number(parsed.values.port)
+    if (!Number.isInteger(port) || port <= 0) return fail("fixture needs --port <number>")
+    await writeOperator({
+      record: {
+        ...record,
+        fixture: {
+          port,
+          ...(parsed.values.host === undefined ? {} : { host: parsed.values.host }),
+          ...(parsed.values.start === undefined ? {} : { start: parsed.values.start }),
+        },
+        updatedAt: new Date().toISOString(),
+      },
+      control: true,
+    })
+    console.log("factory: " + record.id + " fixture at 127.0.0.1:" + String(port))
+    return
+  }
   if (command === "priority") {
     const parsed = parseArgs({
       args: argv.slice(1),

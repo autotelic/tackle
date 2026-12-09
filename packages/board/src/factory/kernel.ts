@@ -4,7 +4,7 @@ import { homedir } from "node:os"
 import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { alive } from "@autotelic/room/run"
-import { portRefuses } from "./ports.ts"
+import { fixtureRefusal, portRefuses } from "./ports.ts"
 import { Match } from "effect"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
@@ -1318,14 +1318,13 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   // The cheapest refusal in the harness: a pass that discovers its database is unreachable
   // twenty minutes in has burned the pass, and colima's forward drops silently three times a
   // night. Ask the port, name the command, spend a second.
-  if (record.ports !== undefined && (await portRefuses({ port: record.ports.db })))
-    return {
-      ok: false,
-      reason:
-        "FixtureUnreachable: 127.0.0.1:" +
-        String(record.ports.db) +
-        " refused — run `pnpm test:start` (colima publish can drop while the container reports healthy; see AUT-667)",
-    }
+  const fixture =
+    record.fixture ?? (record.ports === undefined ? undefined : { port: record.ports.db })
+  if (
+    fixture !== undefined &&
+    (await portRefuses({ port: fixture.port, host: fixture.host ?? "127.0.0.1" }))
+  )
+    return { ok: false, reason: fixtureRefusal(fixture) }
   if (record.phase === "blocked") {
     // A refusal that names the state and not the question is the failure every chief reported:
     // "WorkstreamBlocked" is not an answer to "why can I not run this".

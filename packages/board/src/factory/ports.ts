@@ -93,6 +93,20 @@ export const portRefuses = async (input: {
   })
 }
 
+/** The refusal a pass gets when its fixture is silent: the state, the port, and the fix. */
+export const fixtureRefusal = (fixture: {
+  readonly host?: string | undefined
+  readonly port: number
+  readonly start?: string | undefined
+}): string =>
+  "FixtureUnreachable: " +
+  (fixture.host ?? "127.0.0.1") +
+  ":" +
+  String(fixture.port) +
+  " refused — run `" +
+  (fixture.start ?? "pnpm test:start") +
+  "` (colima publish can drop while the container reports healthy; see AUT-667)"
+
 const overlaps = (a: PortBlock, b: PortBlock): boolean => {
   const taken = new Set(blockPorts(a))
   return blockPorts(b).some((port) => taken.has(port))

@@ -177,6 +177,35 @@ const run = (input: { readonly command: string; readonly args: ReadonlyArray<str
 }
 
 /** Read GitHub reviews and issue comments after the cursor. */
+/**
+ * Whether a comment or review was written by our own account.
+ *
+ * A verbose PR comment comes back as a github:comment event, the pass reads it as a finding,
+ * produces noWork, and a desk card opens: a pass spent reading ourselves. The identity is read
+ * once per process (FACTORY_SELF_LOGIN, else gh api user); a failed read drops nothing, because
+ * an unknown self must not silence a real comment.
+ */
+export const sameAuthor = (author: string | undefined, self: string | undefined): boolean =>
+  author !== undefined && self !== undefined && author.toLowerCase() === self.toLowerCase()
+
+let selfResolved = false
+let selfLoginValue: string | undefined
+const selfAccount = (): string | undefined => {
+  if (selfResolved) return selfLoginValue
+  selfResolved = true
+  const declared = process.env["FACTORY_SELF_LOGIN"] ?? ""
+  if (declared.trim() !== "") {
+    selfLoginValue = declared.trim()
+    return selfLoginValue
+  }
+  const run = spawnSync("gh", ["api", "user", "-q", ".login"], {
+    encoding: "utf8",
+    timeout: 5000,
+  })
+  const login = run.status === 0 ? (run.stdout ?? "").trim() : ""
+  selfLoginValue = login === "" ? undefined : login
+  return selfLoginValue
+}
 export const githubEvents = (input: {
   readonly record: Workstream
   readonly runGh?: ((args: ReadonlyArray<string>) => Result.Result<string, string>) | undefined
@@ -244,8 +273,15 @@ export const githubEvents = (input: {
       actor: review.author?.login,
     })
   }
+  const self = selfAccount()
+  let skippedOwn = 0
   for (const comment of decoded.success.comments) {
     if (Date.parse(comment.createdAt) <= since) continue
+    // Our own progress comment is not a finding. Skipped at emit so it never costs a pass or a card.
+    if (sameAuthor(comment.author?.login, self)) {
+      skippedOwn += 1
+      continue
+    }
     events.push({
       id: "github:comment:" + comment.id,
       kind: "comment",
@@ -255,6 +291,15 @@ export const githubEvents = (input: {
       actor: comment.author?.login,
     })
   }
+  if (skippedOwn > 0)
+    console.log(
+      "factory: " +
+        input.record.id +
+        " skipped " +
+        String(skippedOwn) +
+        " github comment(s) authored by " +
+        String(self),
+    )
   const checkEvent = checkEvents({
     checks: decoded.success.statusCheckRollup ?? [],
     head: decoded.success.headRefOid,
