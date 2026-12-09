@@ -2731,15 +2731,21 @@ export const runPass = async (input: RunPassInput): Promise<PassOutcome> => {
   // The per-workstream lock stops the same pass twice; this one stops fourteen workstreams
   // from starting fourteen passes at once. A full fleet is a deferral, not a failure: the
   // event stays pending and the daemon's next tick tries again.
-  const slot = await acquireFleetSlot({ home: input.home ?? factoryHome() })
-  if (slot === null)
-    return { ok: false, reason: "FleetBusy: " + fleetLimit() + " passes already running" }
-  // SAFETY: the lock is a file a second process reads, so it must go on the throwing path too.
-  // Nothing is caught here: the pass's failure travels on, and only the release is guaranteed.
+  // SAFETY: the lock is a file a second process reads, so it must go on EVERY path, including
+  // the one that never started a pass. The fleet-full return used to sit above this try and left
+  // the pass lock behind with the DAEMON's pid in it: `PassRunning: lock held by <daemon>`, which
+  // is unfalsifiable because the daemon is alive by definition. Five slots under a limit of four
+  // made that return common, and every such refusal wedged its stream for the lock's 35 minutes.
   try {
-    return await notified({ outcome: await runPassInner(input), home: input.home })
+    const slot = await acquireFleetSlot({ home: input.home ?? factoryHome() })
+    if (slot === null)
+      return { ok: false, reason: "FleetBusy: " + fleetLimit() + " passes already running" }
+    try {
+      return await notified({ outcome: await runPassInner(input), home: input.home })
+    } finally {
+      await releaseFleetSlot(slot)
+    }
   } finally {
-    await releaseFleetSlot(slot)
     await rm(passLock(input), { force: true })
   }
 }
