@@ -91,8 +91,9 @@ test("a pass cannot write its stale copy over any operator control", async () =>
       })
       const after = await readWorkstream({ id: "ws", home })
       const passOwned = (PASS_OWNED as ReadonlyArray<string>).includes(key)
-      if (passOwned)
+      if (passOwned && key !== "ports")
         // A pass owns these: a copy with a newer clock may move them (it blocks, it unblocks).
+        // `ports` is the exception inside the list — allocated once, never erased by a pass.
         expect(after?.[key as keyof typeof after], key).not.toEqual(value)
       else expect(after?.[key as keyof typeof after], key).toEqual(value)
       expect(after?.head, key).toBe("1".repeat(40))
