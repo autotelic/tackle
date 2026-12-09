@@ -628,6 +628,8 @@ const PriorNoWork = Schema.Struct({
  */
 export interface LinearWrite {
   readonly at: string
+  /** The pass that reported it, so a drop can name the receipt that claimed the write. */
+  readonly pass?: number | undefined
   readonly issue: string
   readonly kind: "comment" | "state"
   readonly from?: string | undefined
@@ -686,7 +688,13 @@ export const latestLinearWrites = async (input: {
     const decoded: unknown = JSON.parse(text)
     if (typeof decoded !== "object" || decoded === null) return []
     const value = (decoded as { readonly linearWrites?: unknown }).linearWrites
-    return Array.isArray(value) ? (value as ReadonlyArray<LinearWrite>) : []
+    const pass = (decoded as { readonly pass?: unknown }).pass
+    return Array.isArray(value)
+      ? (value as ReadonlyArray<LinearWrite>).map((write) => ({
+          ...write,
+          ...(typeof pass === "number" ? { pass } : {}),
+        }))
+      : []
   } catch {
     return []
   }

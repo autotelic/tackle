@@ -604,7 +604,12 @@ test("Linear polling queues the project's open issues, never a closed one", () =
     "linear:issue:i5",
     "linear:issue:i6",
   ])
-  expect(events[0]?.payload).toEqual({ identifier: "AUT-1", title: "Issue AUT-1", priority: 0 })
+  expect(events[0]?.payload).toEqual({
+    identifier: "AUT-1",
+    title: "Issue AUT-1",
+    priority: 0,
+    updatedAt: "2026-11-21T08:00:00.000Z",
+  })
   // Every Linear issue carries where it came from, keyed by the issue id the event id uses.
   expect(events[0]?.provenance).toEqual({
     source: "linear",

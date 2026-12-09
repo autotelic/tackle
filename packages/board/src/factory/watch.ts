@@ -532,6 +532,9 @@ const issueEvent = (issue: typeof LinearIssue.Type): WatchEvent => ({
     identifier: issue.identifier,
     title: issue.title,
     priority: issue.priority ?? 0,
+    // The timestamp this event was emitted FOR. A skip that compares the event's payload can be
+    // checked later against the write list; one that re-reads the issue at dispatch drifts.
+    updatedAt: issue.updatedAt,
     ...(issue.description === undefined ? {} : { description: issue.description }),
   },
   provenance: provenanceOf({

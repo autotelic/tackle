@@ -361,28 +361,44 @@ export const runDaemon = async (input: {
         // A read that fails returns [] and therefore dispatches — a lost pass is cheaper than a
         // silently dropped ticket — and a drop prints the two timestamps a reader can check.
         const writes = await latestLinearWrites({ id: record.id, home })
+        const dropped: Array<{ identifier: string; at: string; writeAt: string }> = []
         const ourEcho = (event: Event): boolean => {
           if (event.kind !== "issue") return false
-          const payload = event.payload as { readonly identifier?: unknown } | undefined
+          const payload = event.payload as
+            | { readonly identifier?: unknown; readonly updatedAt?: unknown }
+            | undefined
           const identifier = typeof payload?.identifier === "string" ? payload.identifier : ""
           if (identifier === "") return false
+          // The timestamp the event was emitted FOR, not the issue re-read now: a skip about this
+          // event stays checkable against its payload and the write list alone.
+          const emitted = typeof payload?.updatedAt === "string" ? payload.updatedAt : event.at
           const write = writes.find(
-            (entry) => entry.issue === identifier && Date.parse(event.at) <= Date.parse(entry.at),
+            (entry) => entry.issue === identifier && Date.parse(emitted) <= Date.parse(entry.at),
           )
           if (write === undefined) return false
+          dropped.push({ identifier, at: emitted, writeAt: write.at })
           console.log(
             "factory daemon: " +
               record.id +
               " dropped " +
               identifier +
               ": event at " +
-              event.at +
+              emitted +
               " <= our write " +
-              write.at,
+              write.at +
+              (write.pass === undefined ? "" : " (pass " + write.pass + ")"),
           )
           return true
         }
         for (const event of log) events.set(record.id + "\u0000" + event.id, event)
+        // A log line is lost on restart; the note is not. `status --json` serves it as `dropped`.
+        const droppedNote = join(workstreamDir(home), record.id + ".dropped.json")
+        if (dropped.length === 0) await rm(droppedNote, { force: true }).catch(() => undefined)
+        else
+          await writeFile(
+            droppedNote,
+            JSON.stringify({ at: new Date().toISOString(), dropped }) + "\n",
+          )
         workstreams.push({
           id: record.id,
           priority: schedulingPriorityOf(record),

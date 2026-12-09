@@ -102,6 +102,12 @@ export interface WorkstreamTruth {
     readonly paths: ReadonlyArray<string>
     readonly reason: string
   } | null
+  /** Linear events dispatch skipped because our own write made them: checkable, not just logged. */
+  readonly dropped: ReadonlyArray<{
+    readonly identifier: string
+    readonly at: string
+    readonly writeAt: string
+  }>
 }
 
 /**
@@ -152,6 +158,9 @@ export const truthOf = (input: {
   readonly dirty?:
     | { readonly at: string; readonly paths: ReadonlyArray<string>; readonly reason: string }
     | undefined
+  readonly dropped?:
+    | ReadonlyArray<{ readonly identifier: string; readonly at: string; readonly writeAt: string }>
+    | undefined
   readonly continuity?: string | undefined
 }): WorkstreamTruth => {
   const pass = input.activity.lastPass
@@ -178,6 +187,7 @@ export const truthOf = (input: {
     continuity: input.continuity ?? "",
     sweep: input.sweep ?? null,
     dirty: input.dirty ?? null,
+    dropped: input.dropped ?? [],
     lastReceipt:
       pass === null
         ? null

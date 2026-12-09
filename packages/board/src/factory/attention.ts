@@ -75,6 +75,26 @@ const readDirtyRefusal = async (input: {
   }
 }
 
+const readDroppedEvents = async (input: {
+  readonly id: string
+  readonly home?: string | undefined
+}): Promise<ReadonlyArray<{ identifier: string; at: string; writeAt: string }>> => {
+  const file = join(workstreamDir(input.home), input.id + ".dropped.json")
+  const text = await readFile(file, "utf8").catch(() => undefined)
+  if (text === undefined) return []
+  // oxlint-disable-next-line plumb-effect/no-try-catch -- a malformed note is not a drop
+  try {
+    const decoded: unknown = JSON.parse(text)
+    if (typeof decoded !== "object" || decoded === null) return []
+    const value = (decoded as { readonly dropped?: unknown }).dropped
+    return Array.isArray(value)
+      ? (value as ReadonlyArray<{ identifier: string; at: string; writeAt: string }>)
+      : []
+  } catch {
+    return []
+  }
+}
+
 /**
  * Read every record and the truth beside it.
  *
@@ -100,6 +120,7 @@ export const servedStatus = async (input?: {
         sweep: await readSweepRefusal({ id: record.id, home: input?.home }),
         continuity: continuityFile({ id: record.id, room: record.room, home: input?.home }),
         dirty: await readDirtyRefusal({ id: record.id, home: input?.home }),
+        dropped: await readDroppedEvents({ id: record.id, home: input?.home }),
       }),
     })),
   )
