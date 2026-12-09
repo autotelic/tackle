@@ -1805,6 +1805,34 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
               detail.eventTickets.join(", "),
           )
         const added = stageShipPaths({ path: record.path, scratch: selection.scratch })
+        // Nothing staged is no work, not a failed commit. `git commit` would exit non-zero with
+        // 'nothing to commit', producing a failed receipt the no-work cap does not count — so a
+        // duplicate pass (its work already committed by the pass before) would loop invisibly.
+        const staged = spawnSync("git", ["-C", record.path, "diff", "--cached", "--quiet"])
+        if (added.status === 0 && staged.status === 0) {
+          const journal = await snapshotJournal({
+            id: record.id,
+            pass,
+            at: input.at,
+            status: "failed",
+            home: input.home,
+          })
+          const failed: Receipt = {
+            ...receipt,
+            status: "failed",
+            exit: 0,
+            noWork: true,
+            journal,
+            filesTouched: [],
+            testsShipped: [],
+          }
+          await writeReceipt({ id: input.id, receipt: failed, home: input.home })
+          return {
+            ok: false,
+            reason: "NothingToCommit: the ship staged no change",
+            receipt: failed,
+          }
+        }
         // Build may commit code that does not compile. The repo's pre-commit hook runs the whole
         // typecheck, so letting it fire here turns a correct in-progress edit into a lost pass.
         // Landing runs the gates; the build-phase ship is a checkpoint, not the gate.
