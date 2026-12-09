@@ -177,4 +177,9 @@ running pass, so a critical path beats every interval and an idle one goes quiet
   able to say why a change exists.
 - **Listening consent.** Reading a team channel as context needs a visible answer to “what does the bot remember?”
   — probably: nothing but the hints it wrote into the workstream record, each one citing the message.
+- **The receipt's pid is the writer's, not the worker's.** `runPassInner` writes `pid: process.pid` —
+  the daemon — so liveness asks whether the daemon is alive and answers yes for a pass whose worker
+  died. The wall-stop ceiling in `runningPass` is the guard (a receipt older than the wrapper's stop
+  is not running); the fix is the receipt recording the hc worker's name, which `factory-<id>-<pass>-…`
+  already carries. Correctness, not safety — the ceiling holds the line until then.
 - **Multi-repo projects.** One project, two repos, two factories? The funnel says one PR; the dep tree may not.
