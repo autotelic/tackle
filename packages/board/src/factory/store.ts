@@ -94,7 +94,7 @@ export type PortBlock = typeof PortBlock.Type
  * children whose branches rebase onto it, so one of its passes is worth more than an ordinary
  * repo's turn. Absent is `normal` — every record written before this field.
  */
-export const SchedulingPriority = Schema.Literals(["normal", "high"])
+export const SchedulingPriority = Schema.Literals(["normal", "high", "critical"])
 export type SchedulingPriority = typeof SchedulingPriority.Type
 
 /** The record's priority, with an unwritten field read as `normal`. */
