@@ -166,6 +166,16 @@ running pass, so a critical path beats every interval and an idle one goes quiet
   the branch it was cut from, and the foreign-path guard cannot separate them. The guard exists
   for concurrent edits by another live stream; narrowing the brief is the tool when two streams
   are both working in one file. Two rules that look alike and mean different things.
+- **an error path that is not the happy path minus the success.** Four instances in one night: a
+  conflict-marker guard that only ran on ship, a `noWork` cap that counted only failures, a
+  receipt describing the tree instead of the pass, and a pass lock returned without release on
+  `FleetBusy` — which left the daemon's pid in the lock for its 35-minute ceiling and wedged the
+  stream. **After any refusal, assert the cleanup, not just the refusal**: fill the shop's last
+  slot, expect `FleetBusy` _and_ no lock afterwards.
+- **a decision that is correct and an action that is blocked read identically from outside.** The
+  scheduler picked the right stream and the lock stopped it; the fleet said idle, the status said
+  unheld, and the pass never started. Print the decision's inputs and the action's blockers
+  separately, or the wrong one takes the blame.
 - a count reported without its unit. `filesTouched` is the paths the commit names, where a rename
   is one entry (`R093 old → new`); `git status` names both ends, so the same change reads as two
   paths in one place and three in another. Neither is wrong, and a reader told which is being
