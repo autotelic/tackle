@@ -186,4 +186,10 @@ running pass, so a critical path beats every interval and an idle one goes quiet
   died. The wall-stop ceiling in `runningPass` is the guard (a receipt older than the wrapper's stop
   is not running); the fix is the receipt recording the hc worker's name, which `factory-<id>-<pass>-…`
   already carries. Correctness, not safety — the ceiling holds the line until then.
+- **Self-check beyond the touched file.** A pass runs the test files it changed; it does not run
+  the tests its change broke elsewhere. The next step is a basename match (`src/x.ts` against
+  `test/x.test.js`) when the changed set contains a source file — and only when exactly one test
+  matches: an ambiguous match must be skipped and named by omission, because a wrong-file run
+  produces a red that blames code the pass never touched, which is the failure mode this whole
+  contract exists to delete. Behind that, the honest version is an import graph.
 - **Multi-repo projects.** One project, two repos, two factories? The funnel says one PR; the dep tree may not.
