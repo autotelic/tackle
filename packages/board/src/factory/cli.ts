@@ -118,7 +118,7 @@ const usage = [
   "  factory gates --id <id> --file <gates.json>",
   "  factory notify --id <id> --session <session> [--outcomes done,blocked,gate,failed] [--transport intercom|board]",
   "  factory notify --id <id> --clear",
-  "  factory attention --id <id> [--session <session>] [--once] [--heartbeat] [--interval <ms>] [--max-interval <ms>]",
+  "  factory attention --id <id> [--id <id> ...] [--session <session>] [--once] [--heartbeat] [--heartbeat-for <id>] [--interval <ms>] [--max-interval <ms>]",
   "  factory conventions --id <id> [--path AGENTS.md]",
   "  factory retire --id <id> [--close-pr]",
   "  factory ignore --id <id> [--kind linear:issue:*] [--reason <text>] [--by <who>] [--off]",
@@ -1402,21 +1402,23 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     const parsed = parseArgs({
       args: argv.slice(1),
       options: {
-        id: { type: "string" },
+        id: { type: "string", multiple: true },
         session: { type: "string" },
         once: { type: "boolean", default: false },
         heartbeat: { type: "boolean", default: false },
+        "heartbeat-for": { type: "string", multiple: true },
         interval: { type: "string" },
         "max-interval": { type: "string" },
       },
       allowPositionals: false,
     })
-    if (parsed.values.id === undefined) return fail("attention needs --id")
-    const record = await readWorkstream({ id: parsed.values.id })
-    if (record === undefined) return fail("WorkstreamNotFound")
-    const session = parsed.values.session ?? record.notify?.session
+    const ids = parsed.values.id ?? []
+    if (ids.length === 0) return fail("attention needs --id (repeat it to watch several)")
+    const session =
+      parsed.values.session ??
+      (ids.length === 1 ? (await readWorkstream({ id: ids[0]! }))?.notify?.session : undefined)
     if (session === undefined)
-      return fail("attention needs --session or a workstream notify target")
+      return fail("attention needs --session when it watches more than one workstream")
     const number = (
       value: string | undefined,
       fallback: number,
@@ -1433,67 +1435,85 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     const maximum = number(parsed.values["max-interval"], 1_800_000, "--max-interval")
     if (typeof maximum === "string") return fail(maximum)
     if (initial > maximum) return fail("--interval must not exceed --max-interval")
-
     const heartbeat = parsed.values.heartbeat === true
+    // A stream can ask for a beat only while it is busy: the critical path wants a fixed cadence
+    // during a pass and adaptive silence once it is idle.
+    const beatFor = new Set(parsed.values["heartbeat-for"] ?? [])
+    const lineOf = (row: {
+      readonly record: Workstream
+      readonly truth: WorkstreamTruth
+    }): string =>
+      [
+        row.record.id,
+        row.record.phase,
+        "running " + (row.truth.running === null ? "none" : "#" + row.truth.running.pass),
+        "pending " + row.truth.pendingEvents,
+        "next " + (row.truth.nextEvent?.id ?? "none"),
+        row.truth.held === null
+          ? "desk " + (row.truth.openDesk?.id ?? "none")
+          : "held " +
+            row.truth.held.reason +
+            (row.truth.held.deskId === null ? "" : " (" + row.truth.held.deskId + ")"),
+        "checkpoint " + row.record.checkpoint.sha.slice(0, 8),
+        "head " + row.record.head.slice(0, 8),
+      ].join("  ")
     let lastText: string | null = null
-    const sendAttention = async (
-      force: boolean,
-    ): Promise<"sent" | "same" | "failed" | "stopped"> => {
+    const tick = async (force: boolean): Promise<"sent" | "same" | "failed" | "stopped"> => {
       const served = await servedStatus()
-      const row = served.rows.find((entry) => entry.record.id === record.id)
-      if (row === undefined) {
-        console.log("factory: " + record.id + " attention stopped: workstream not found")
+      const rows = ids.flatMap((id) => served.rows.filter((entry) => entry.record.id === id))
+      if (rows.length === 0) {
+        console.log("factory: attention stopped: none of " + ids.join(", ") + " exists")
         return "stopped"
       }
-      const text = attentionText({
-        id: row.record.id,
-        phase: row.record.phase,
-        runningPass: row.truth.running?.pass ?? null,
-        pendingEvents: row.truth.pendingEvents,
-        nextEvent: row.truth.nextEvent?.id ?? null,
-        desk: row.truth.openDesk?.id ?? null,
-        held: row.truth.held?.reason ?? null,
-        checkpoint: row.record.checkpoint.sha ?? null,
-        commit: row.record.head ?? null,
-        lastPass: row.truth.lastReceipt?.pass ?? null,
-      })
-      // A running pass writes receipts and touches its record while its printed truth stays
-      // the same. The line, not the signature, is what a chief reads; do not send it twice.
-      // A plain start is also not news: seed the baseline instead of sending it. `--once`
-      // asks for that first line explicitly, and `--heartbeat` asks for every interval.
-      if (lastText === null && !force && !heartbeat) {
+      const single = rows.length === 1 ? rows[0]! : undefined
+      const text =
+        single === undefined
+          ? ["factory attention — " + rows.length + " workstreams", ...rows.map(lineOf)].join("\n")
+          : attentionText({
+              id: single.record.id,
+              phase: single.record.phase,
+              runningPass: single.truth.running?.pass ?? null,
+              pendingEvents: single.truth.pendingEvents,
+              nextEvent: single.truth.nextEvent?.id ?? null,
+              desk: single.truth.openDesk?.id ?? null,
+              held: single.truth.held?.reason ?? null,
+              checkpoint: single.record.checkpoint.sha ?? null,
+              commit: single.record.head ?? null,
+              lastPass: single.truth.lastReceipt?.pass ?? null,
+            })
+      const beating = rows.some((row) => beatFor.has(row.record.id) && row.truth.running !== null)
+      const allDone = rows.every((row) => row.record.phase === "done")
+      if (lastText === null && !force && !heartbeat && !beating) {
         lastText = text
-        console.log("factory: " + record.id + " attention baseline")
-        return row.record.phase === "done" ? "stopped" : "same"
+        console.log("factory: attention baseline")
+        return allDone ? "stopped" : "same"
       }
-      if (!force && !heartbeat && text === lastText) {
-        console.log("factory: " + record.id + " attention unchanged")
-        return "same"
+      if (!force && !heartbeat && !beating && text === lastText) {
+        console.log("factory: attention unchanged")
+        return allDone ? "stopped" : "same"
       }
       const answer = sendSession({ session, text })
       if (answer.sent) lastText = text
       console.log(
-        "factory: " +
-          record.id +
-          " attention " +
+        "factory: attention " +
           (answer.sent ? "sent" : "not sent: " + (answer.detail ?? "unknown")),
       )
-      if (row.record.phase === "done") return "stopped"
+      if (allDone) return "stopped"
       return answer.sent ? "sent" : "failed"
     }
 
     let interval = initial
-    const initialSend = await sendAttention(parsed.values.once)
+    const initialSend = await tick(parsed.values.once)
     if (parsed.values.once || initialSend === "stopped") return
     for (;;) {
-      const waited = await waitForAttention({
-        seconds: Math.ceil(interval / 1000),
-        id: record.id,
-      })
-      const sent = await sendAttention(false)
+      const seconds = Math.ceil(interval / 1000)
+      const changed =
+        ids.length === 1 ? (await waitForAttention({ seconds, id: ids[0]! })).changed : false
+      const sent = await tick(false)
       if (sent === "stopped") return
       if (sent === "sent") interval = initial
-      else if (!waited.changed) interval = Math.min(interval * 2, maximum)
+      else if (!changed) interval = Math.min(interval * 2, maximum)
+      else await new Promise((resolve) => setTimeout(resolve, seconds * 1000))
     }
   }
 
