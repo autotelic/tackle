@@ -1921,8 +1921,11 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
           // closing it is a delivery the factory cannot see in Linear. The evidence it CAN see is
           // a body the pass wrote and a desk item or report it raised — the triple absence is the
           // cap's signal, not a missing commit.
+          const wroteLinear =
+            (await readLinearWrites(process.env["FACTORY_LINEAR_WRITES"] ?? "")).length > 0
           const reported =
             answered !== "" ||
+            wroteLinear ||
             (await producedDecision({ id: record.id, since: receipt.at, home: input.home }))
           const shipped: Receipt = {
             ...receipt,
