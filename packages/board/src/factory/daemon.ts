@@ -20,7 +20,7 @@ import { alive } from "@autotelic/room/run"
 import { runningPass } from "./kernel.ts"
 import { sweepDirty } from "./sweep.ts"
 import { claimedLive, readClaims } from "./events.ts"
-import { receiptsDir } from "./kernel.ts"
+import { latestLinearWrites, receiptsDir } from "./kernel.ts"
 import { ignoredBy } from "./watch.ts"
 import { queueOpenSet, watchOnce } from "./watch.ts"
 
@@ -356,6 +356,32 @@ export const runDaemon = async (input: {
       for (const record of records) {
         const log = await readEvents({ id: record.id, home }).catch(() => [] as Array<Event>)
         const claims = await readClaims({ id: record.id, home })
+        // The queue filter closed the emit side; this closes dispatch, which is where the 934
+        // dispatches happened: an event already in the list never passes the queue again.
+        // A read that fails returns [] and therefore dispatches — a lost pass is cheaper than a
+        // silently dropped ticket — and a drop prints the two timestamps a reader can check.
+        const writes = await latestLinearWrites({ id: record.id, home })
+        const ourEcho = (event: Event): boolean => {
+          if (event.kind !== "issue") return false
+          const payload = event.payload as { readonly identifier?: unknown } | undefined
+          const identifier = typeof payload?.identifier === "string" ? payload.identifier : ""
+          if (identifier === "") return false
+          const write = writes.find(
+            (entry) => entry.issue === identifier && Date.parse(event.at) <= Date.parse(entry.at),
+          )
+          if (write === undefined) return false
+          console.log(
+            "factory daemon: " +
+              record.id +
+              " dropped " +
+              identifier +
+              ": event at " +
+              event.at +
+              " <= our write " +
+              write.at,
+          )
+          return true
+        }
         for (const event of log) events.set(record.id + "\u0000" + event.id, event)
         workstreams.push({
           id: record.id,
@@ -376,7 +402,8 @@ export const runDaemon = async (input: {
               (event) =>
                 event.status === "pending" &&
                 claimedLive(claims, event.id, Date.now()) === undefined &&
-                !ignoredBy(record, event.id),
+                !ignoredBy(record, event.id) &&
+                !ourEcho(event),
             )
             .sort(
               (left, right) =>

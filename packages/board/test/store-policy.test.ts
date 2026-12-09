@@ -2,7 +2,12 @@ import { expect, test } from "vitest"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { OPERATOR_OWNED, PASS_OWNED, readWorkstream, writeWorkstream } from "../src/factory/store.ts"
+import {
+  OPERATOR_OWNED,
+  PASS_OWNED,
+  readWorkstream,
+  writeWorkstream,
+} from "../src/factory/store.ts"
 
 const record = (over: Record<string, unknown> = {}) => ({
   version: 1 as const,
@@ -54,16 +59,14 @@ const FIXTURES: Record<string, unknown> = {
 /** Controls whose schema shape belongs to another decoder; the list covers them, not the loop. */
 const NOT_EXERCISED = new Set(["gates", "readiness"])
 
-test("every operator control has a fixture, so a new one fails here and not in production", () => {
+test("a writer that can erase a policy it never read: every operator key has a fixture", () => {
   // The bug was a list, not a mechanism: `ignore`, `strictDirty`, `worker`, the Linear link and
   // `deps` were simply absent from the merge. A field added to OPERATOR_OWNED without a fixture
   // fails this test instead of vanishing during a pass.
   const covered = new Set([...Object.keys(FIXTURES), ...NOT_EXERCISED])
   const owned: ReadonlyArray<string> = [...OPERATOR_OWNED, ...PASS_OWNED]
   expect(owned.filter((key) => !covered.has(key))).toEqual([])
-  expect(
-    [...covered].filter((key) => !owned.includes(key)),
-  ).toEqual([])
+  expect([...covered].filter((key) => !owned.includes(key))).toEqual([])
 })
 
 test("a pass cannot write its stale copy over any operator control", async () => {
@@ -80,13 +83,18 @@ test("a pass cannot write its stale copy over any operator control", async () =>
         home,
         control: true,
       })
-      // The pass finishes with the copy it read before that.
+      // The pass finishes with a copy read BEFORE the policy was set, and stamps a NEWER clock:
+      // the exact shape that un-set strictDirty 90 seconds after it was armed.
       await writeWorkstream({
-        record: record({ head: "1".repeat(40), updatedAt: "2026-12-02T00:02:00.000Z" }),
+        record: record({ head: "1".repeat(40), updatedAt: "2026-12-02T00:09:00.000Z" }),
         home,
       })
       const after = await readWorkstream({ id: "ws", home })
-      expect(after?.[key as keyof typeof after], key).toEqual(value)
+      const passOwned = (PASS_OWNED as ReadonlyArray<string>).includes(key)
+      if (passOwned)
+        // A pass owns these: a copy with a newer clock may move them (it blocks, it unblocks).
+        expect(after?.[key as keyof typeof after], key).not.toEqual(value)
+      else expect(after?.[key as keyof typeof after], key).toEqual(value)
       expect(after?.head, key).toBe("1".repeat(40))
     }
   } finally {
