@@ -21,6 +21,7 @@ import {
   declaresSelfTest,
   dirtyRefusal,
   foreignTouches,
+  isGenerated,
   mergeBodyRefusal,
   mergeFacts,
   selfTestTargets,
@@ -333,6 +334,8 @@ export interface Receipt {
    * numbers in a field every repo reads.
    */
   readonly hook?: "skipped-merge" | undefined
+  /** True when every path the commit touched is factory-generated. */
+  readonly generatedOnly?: boolean | undefined
   /** The commit subject, and whether it came from the pass's event, a path match, or the fallback. */
   readonly subject?: string | undefined
   readonly subjectSource?: "own-event" | "path-match" | "fallback" | undefined
@@ -925,6 +928,7 @@ const promptOf = (input: {
           "Read only `$FACTORY_CONTINUITY` and the worktree for continuity. Do not read /tmp pass dumps or /room/durable transcripts; they are the transcript the note replaces.",
           "If this pass's brief asks a question — does moving the calls change an error path, does this table stay empty — write one paragraph answering it to `$FACTORY_COMMIT_BODY` before you stop. The factory puts it in the commit body; a question answered only in the transcript is unanswered in the record.",
           "If you resolved a merge conflict, write the conflicted paths — and which side you kept where it is knowable — to `$FACTORY_COMMIT_BODY`. The factory can record the parents and the changed files after the fact; once you have resolved the conflict it cannot see what collided.",
+          "If a step needs the container runtime and `docker info` fails, stop and report `ContainerRuntimeDown` in one line; do not retry and do not wait. The factory checks this before the pass on a workstream with a reserved database port, so a failure here is new — say it, do not work around it.",
           "A human may append to `$FACTORY_STEER` while you work. The harness hands each new note to you before your next turn; obey it before your own plan. Do not use a slash command for steering, and do not wait for a new event.",
         ]),
     "If a commit is already pushed and a mechanical gate failed afterward, do not redo the work. Report the gate with the commit, and resolve the stale event explicitly instead of replaying the committed change.",
@@ -1449,6 +1453,7 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   // fleet's chat-task passes legitimately create files their briefs do not enumerate.
   let unnamedPaths: ReadonlyArray<string> = []
   let bodyGenerated = true
+  let shippedFromCommit: ReadonlyArray<string> = []
   let shippedSubject: import("./commit.ts").SubjectDetail | undefined
   const merging = (() => {
     const head = spawnSync("git", ["-C", record.path, "rev-parse", "--git-path", "MERGE_HEAD"], {
@@ -1461,6 +1466,23 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
       existsSync(path.startsWith("/") ? path : join(record.path, path))
     )
   })()
+  // A workstream with a database port needs a container runtime. Discovering that twenty minutes
+  // into a pass burns the pass; saying it once, with the fix, costs a second.
+  if (record.ports?.db !== undefined && process.env["FACTORY_ALLOW_NO_DOCKER"] !== "1") {
+    const dockerEnv = { ...process.env }
+    delete dockerEnv.DOCKER_HOST
+    const docker = spawnSync("docker", ["info"], {
+      encoding: "utf8",
+      timeout: 5000,
+      env: dockerEnv,
+    })
+    if (docker.status !== 0)
+      return {
+        ok: false,
+        reason:
+          "ContainerRuntimeDown: docker info failed — run colima start (FACTORY_ALLOW_NO_DOCKER=1 skips this check)",
+      }
+  }
   // Markers already in history: the ship guard only sees what it is about to commit, so a
   // merge a worker or a human concluded by hand is invisible to it. One grep per pass.
   const committed = committedConflict(record.path)
@@ -1553,6 +1575,10 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     FACTORY_COMPRESS_REPORT: compressReport,
     FACTORY_PROMPT: promptOf({ record, events }),
   }
+  // This machine's shell exports DOCKER_HOST pointing at podman's socket, which is not running;
+  // colima is the runtime it actually uses. Inheriting the variable made `docker info` fail inside
+  // two passes that had a working runtime, and each lost its proof. The context decides.
+  delete workerEnv.DOCKER_HOST
   // The guest has no Pi login store. The host already knows the provider key; put it in the
   // pass environment so the mounted Pi Durable worker can authenticate without a second login.
   if ((workerEnv.OPENCODE_API_KEY ?? "") === "") {
@@ -2037,6 +2063,20 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
         ]
         const committed =
           added.status === 0 ? spawnSync("git", commitArgs, { encoding: "utf8" }) : added
+        if (committed.status === 0) {
+          // What the commit contains is the only honest scope: `git status` includes dirt the ship
+          // left behind (scratch, another pass's leftovers) and reported it as this pass's work.
+          const head = spawnSync("git", ["-C", record.path, "rev-parse", "HEAD"], {
+            encoding: "utf8",
+          })
+          const sha = (head.stdout ?? "").trim()
+          const show = spawnSync(
+            "git",
+            ["-C", record.path, "show", "--name-only", "--format=", sha],
+            { encoding: "utf8" },
+          )
+          shippedFromCommit = (show.stdout ?? "").split("\n").filter(Boolean)
+        }
         if (committed.status !== 0) {
           const journal = await snapshotJournal({
             id: record.id,
@@ -2299,11 +2339,10 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     return { ok: false, reason: "quality-regressed", receipt: failed }
   }
 
-  await consumeEvents({
-    id: record.id,
-    ids: receipt.events,
-    home: input.home,
-  })
+  // The terminal receipt lands BEFORE the consumption: a crash between the commit and the
+  // receipt left the event pending and the same ticket dispatched twice. With the receipt first,
+  // the worst case is a done receipt whose event is still pending, and the daemon's reconciliation
+  // consumes it because the receipt names the commit that landed.
   const journal = await snapshotJournal({
     id: record.id,
     pass,
@@ -2332,7 +2371,11 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     pushedAt: pushed ? commitAt : undefined,
     quality: { before, after, regressed },
     journal,
-    filesTouched: changed,
+    // From the commit the receipt names, not the tree: a receipt whose files are the working
+    // tree reports work the commit does not contain, and every reader takes it as scope.
+    filesTouched: shippedFromCommit.length > 0 ? shippedFromCommit : changed,
+    generatedOnly:
+      shippedFromCommit.length > 0 && shippedFromCommit.every((path) => isGenerated(path)),
     bodyGenerated,
     ...(shippedSubject === undefined
       ? {}
@@ -2345,11 +2388,12 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
           eventTickets: shippedSubject.eventTickets,
         }),
     ...(unnamedPaths.length === 0 ? {} : { unnamedPaths }),
-    testsShipped: testFilesOf(changed),
+    testsShipped: testFilesOf(shippedFromCommit.length > 0 ? shippedFromCommit : changed),
     ...(dirtyAtStart.length === 0 ? {} : { dirtyAtStart }),
     ...(compress === undefined ? {} : { compress }),
   }
   await writeReceipt({ id: record.id, receipt: done, home: input.home })
+  await consumeEvents({ id: record.id, ids: receipt.events, home: input.home })
   // The record must describe the branch the receipt just pushed, not the adopt-time snapshot.
   // A successful branch push makes the current head the PR head; a failed push must not move it.
   const nextPrHead = pushed ? currentHead : record.prHead

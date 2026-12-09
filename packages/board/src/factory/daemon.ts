@@ -6,7 +6,7 @@ import { closeSync, openSync } from "node:fs"
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { factoryHome, listWorkstreams, schedulingPriorityOf, workstreamDir } from "./store.ts"
-import { readEvents, type Event } from "./events.ts"
+import { consumeEvents, readEvents, type Event } from "./events.ts"
 import { latestUsage, ledgerHolds, readLedger } from "./ledger.ts"
 import { fleetLimit, fleetUsage } from "./limit.ts"
 import {
@@ -106,6 +106,8 @@ export const startDaemon = async (input: {
  */
 const reconcileReceipt = async (input: {
   readonly id: string
+  readonly path: string
+  readonly head: string
   readonly home?: string | undefined
 }): Promise<void> => {
   const dir = receiptsDir({ id: input.id, home: input.home })
@@ -128,14 +130,35 @@ const reconcileReceipt = async (input: {
     }
     if (value.status !== "running") return
     if (typeof value.pid === "number" && alive(value.pid)) return
+    // A commit that landed before the crash is work, and the receipt names its events. Consume
+    // them so the dispatcher cannot hand the same ticket out twice: without this a stuck receipt
+    // costs a duplicated pass, not just a wrong line in `status`.
+    const names = receipt as {
+      readonly events?: unknown
+      readonly commit?: unknown
+    }
+    const events = Array.isArray(names.events)
+      ? names.events.filter((event): event is string => typeof event === "string")
+      : []
+    const head = spawnSync("git", ["-C", input.path, "rev-parse", "HEAD"], { encoding: "utf8" })
+    const current = (head.stdout ?? "").trim()
+    const landed = typeof names.commit === "string" || (current !== "" && current !== input.head)
     await writeFile(
       path,
       JSON.stringify(
-        { ...(receipt as object), status: "failed", exit: -1, interrupted: true },
+        {
+          ...(receipt as object),
+          status: "failed",
+          exit: -1,
+          interrupted: true,
+          ...(landed && current !== "" ? { commit: current } : {}),
+        },
         null,
         2,
       ) + "\n",
     )
+    if (landed && events.length > 0)
+      await consumeEvents({ id: input.id, ids: events, home: input.home })
     console.log(
       "factory daemon: " +
         input.id +
@@ -248,7 +271,12 @@ export const runDaemon = async (input: {
     for (const record of await listWorkstreams({ home: input.home })) {
       if (driving.has(record.id)) continue
       driving.add(record.id)
-      await reconcileReceipt({ id: record.id, home: input.home }).catch(() => undefined)
+      await reconcileReceipt({
+        id: record.id,
+        path: record.path,
+        head: record.head,
+        home: input.home,
+      }).catch(() => undefined)
       const lock = join(workstreamDir(input.home), record.id + ".pass.lock")
       const lockPid = Number(await readFile(lock, "utf8").catch(() => ""))
       if (lockPid > 0) {

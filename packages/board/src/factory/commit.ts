@@ -309,11 +309,15 @@ export const subjectForDetailed = async (input: {
   })
   if (own.length > 0)
     return { subject: own[0]!, source: "own-event", eventTickets: own, subjectTicket: own[0]! }
+  // A generated catalogue is not evidence of a ticket: path matching over it names whatever
+  // contract mentions `tools/ui-catalog/…`, which is how a catalogue regeneration landed under a
+  // ticket about honest status. Generated paths are excluded; a diff of only those names nothing.
+  const meaningful = input.changed.filter((path) => !isGenerated(path))
   const matched = events.flatMap((event) => {
     const text = textOf(event.payload)
     const label = labelOf(event)
     if (label === undefined) return []
-    return input.changed.some((path) => text.includes(path)) ? [label] : []
+    return meaningful.some((path) => text.includes(path)) ? [label] : []
   })
   const labels = [...new Set(matched)]
   if (labels.length > 0)
@@ -449,7 +453,19 @@ export const selfTestTargets = (paths: ReadonlyArray<string>): ReadonlyArray<str
 export const declaresSelfTest = (source: string): boolean => /--self-test|selfTest/u.test(source)
 
 /** Paths the factory regenerates itself: shared churn, never an ownership claim. */
-const GENERATED = [/^tools\/ui-catalog\//u, /^docs\/policy-snapshots\//u, /^pnpm-lock\.yaml$/u]
+const GENERATED = [
+  /^tools\/ui-catalog\//u,
+  /^docs\/policy-snapshots\//u,
+  /^pnpm-lock\.yaml$/u,
+  // Tool caches a pass regenerates: a stream rebuilding ui-catalog during a merge is exactly the
+  // legitimate case a foreign-path refusal must not block.
+  /\.treadle\//u,
+  /\.joggle\//u,
+]
+
+/** Whether a path is a factory-generated artefact rather than authored work. */
+export const isGenerated = (path: string): boolean =>
+  GENERATED.some((pattern) => pattern.test(path))
 
 /**
  * Shipped paths that another live workstream touched in its recent passes.
