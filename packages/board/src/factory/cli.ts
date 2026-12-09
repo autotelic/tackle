@@ -808,6 +808,13 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       whole,
       source: parsed.values.source,
     })
+    // A queue command that cannot confirm its own write is a promise, not an action: the log is
+    // rewritten by the poller and by shipping passes, and an unverified append can vanish.
+    if (queued.length > 0) {
+      const present = new Set((await readEvents({ id: parsed.values.id })).map((event) => event.id))
+      const missing = queued.filter((id) => !present.has(id))
+      if (missing.length > 0) return fail("QueueNotPersisted: " + missing.join(", "))
+    }
     console.log(
       "factory: queued " +
         queued.length +

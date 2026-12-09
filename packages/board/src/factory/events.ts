@@ -1,6 +1,6 @@
 import { Data } from "effect"
 import { join } from "node:path"
-import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises"
+import { appendFile, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { workstreamDir } from "./store.ts"
@@ -54,6 +54,60 @@ export const provenanceOf = (input: {
     title: bounded(input.title),
     evidence: bounded(input.evidence),
     key: input.key ?? input.source + ":" + ref,
+  }
+}
+
+/**
+ * One writer at a time on the event log.
+ *
+ * Every rewrite — re-arm, consume, revive — is a read-modify-write of one file. The daemon, a
+ * queueing chief and a shipping pass all do it concurrently, so a stale read inside a rewrite
+ * writes back a log that has already lost a just-appended event: a queue that reports `queued`
+ * and never lands. Appends alone are atomic; the rewrites are not, so they take the lock and
+ * re-read inside it.
+ */
+const eventLock = (input: { readonly id: string; readonly home?: string | undefined }): string =>
+  join(workstreamDir(input.home), input.id + ".events.lock")
+
+const withEventLock = async <A>(
+  input: { readonly id: string; readonly home?: string | undefined },
+  run: () => Promise<A>,
+): Promise<A> => {
+  const path = eventLock(input)
+  await mkdir(workstreamDir(input.home), { recursive: true })
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    const claimed = await writeFile(path, String(process.pid), { flag: "wx" }).then(
+      () => true,
+      () => false,
+    )
+    if (claimed) {
+      // oxlint-disable-next-line plumb-effect/no-try-catch -- the lock must be released
+      try {
+        return await run()
+      } finally {
+        await rm(path, { force: true }).catch(() => undefined)
+      }
+    }
+    const held = await readFile(path, "utf8")
+      .then((text) => Number(text.trim()))
+      .catch(() => NaN)
+    const stale = await stat(path)
+      .then((info) => Date.now() - info.mtimeMs > 30_000)
+      .catch(() => true)
+    // A holder that is gone, or a lock older than any rewrite should take, is stale.
+    if (stale || !Number.isFinite(held) || !alivePid(held)) await rm(path, { force: true })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  throw new Error("event log is locked: " + path)
+}
+
+const alivePid = (pid: number): boolean => {
+  // oxlint-disable-next-line plumb-effect/no-try-catch -- the signal is the answer
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
   }
 }
 
@@ -199,7 +253,7 @@ export const appendEvent = async (input: {
 }
 
 /** Append many events with one read and one write; a producer that queues a list does not reread per item. */
-export const appendEvents = async (input: {
+const appendEventsLocked = async (input: {
   readonly id: string
   readonly events: ReadonlyArray<Event>
   readonly home?: string | undefined
@@ -279,7 +333,7 @@ export const readEvents = async (input: {
  * every later poll and the open-set driver cannot queue it again. The log stays one row per
  * event; only the status and timestamp move.
  */
-export const reopenEvents = async (input: {
+const reopenEventsLocked = async (input: {
   readonly id: string
   readonly ids: ReadonlyArray<string>
   readonly at: string
@@ -332,7 +386,7 @@ export const reopenEvents = async (input: {
 }
 
 /** Mark exactly these events consumed; a crash before this replays them. */
-export const consumeEvents = async (input: {
+const consumeEventsLocked = async (input: {
   readonly id: string
   readonly ids: ReadonlyArray<string>
   /** Set when a human retired the event: the open-set driver then leaves it alone. */
@@ -366,3 +420,16 @@ export const consumeEvents = async (input: {
   await writeFile(temporary, text + (text === "" ? "" : "\n"))
   await rename(temporary, path)
 }
+
+/** Serialised wrappers: the three rewrites re-read inside the lock. */
+export const appendEvents = (
+  input: Parameters<typeof appendEventsLocked>[0],
+): ReturnType<typeof appendEventsLocked> => withEventLock(input, () => appendEventsLocked(input))
+
+export const consumeEvents = (
+  input: Parameters<typeof consumeEventsLocked>[0],
+): ReturnType<typeof consumeEventsLocked> => withEventLock(input, () => consumeEventsLocked(input))
+
+export const reopenEvents = (
+  input: Parameters<typeof reopenEventsLocked>[0],
+): ReturnType<typeof reopenEventsLocked> => withEventLock(input, () => reopenEventsLocked(input))
