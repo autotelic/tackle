@@ -31,7 +31,13 @@ import {
   readEvents,
   type Provenance,
 } from "./events.ts"
-import { namedTickets, parseBullets, queueTasks, secondTickets } from "./intake.ts"
+import {
+  briefNotCodeShaped,
+  namedTickets,
+  parseBullets,
+  queueTasks,
+  secondTickets,
+} from "./intake.ts"
 import { heldBy, type WorkstreamTruth } from "./truth.ts"
 import { runPass } from "./kernel.ts"
 import {
@@ -800,6 +806,12 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     }
     const items = whole ? [text] : parseBullets(text)
     if (items.length === 0) return fail("queue needs a bullet list when --split is given")
+    // A brief asking for tickets or PR prose spends a slot to learn what the roles say. Warn,
+    // never block: the chief may mean it.
+    if (whole && briefNotCodeShaped(text))
+      console.log(
+        "factory: warning: BriefNotCodeShaped — this brief asks for tickets, comments or PR prose, which a pass cannot produce (it edits files and commits). Queue it if you mean it.",
+      )
     const at = parsed.values.at ?? new Date().toISOString()
     const { queued, known } = await queueTasks({
       id: parsed.values.id,

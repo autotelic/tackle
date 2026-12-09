@@ -1,6 +1,24 @@
 import { appendEvent, bounded, provenanceOf, type Event, type Provenance } from "./events.ts"
 
 /**
+ * Whether a brief asks for work a pass cannot produce.
+ *
+ * A pass edits files, writes tests and commits. Filing tickets, writing a PR body or commenting on
+ * an issue is the chief's work: a brief whose deliverable is one of those produces `noWork`, and a
+ * slot is spent learning what the roles already say. The signal is a ticket/PR verb with no code
+ * noun and no path anywhere in the brief — a warning at queue time, never a refusal.
+ */
+const TICKET_VERB =
+  /\b(?:file|filed|filing|create|open|raise|add)\b[^.;\n]{0,24}\b(?:ticket|tickets|issue|issues|task|tasks)\b/iu
+const PR_VERB =
+  /\b(?:update|edit|write|rewrite|comment on|post)\b[^.;\n]{0,24}\b(?:pr body|pull request body|pr description|comment|comments)\b/iu
+const CODE_SHAPE =
+  /\b(?:test|tests|spec|function|component|query|migration|schema|endpoint|route|handler|import|type|build|config|fix|fixes|implement|refactor|rename)\b|[\w.-]+\/[\w./-]+\.(?:ts|tsx|js|jsx|mjs|json|md|sql|ya?ml)/iu
+
+export const briefNotCodeShaped = (text: string): boolean =>
+  (TICKET_VERB.test(text) || PR_VERB.test(text)) && !CODE_SHAPE.test(text)
+
+/**
  * Read a conversational bullet list into items.
  *
  * A human (or the chief relaying one) writes "- fix the retry", "1. fix the retry" or a bare line;
