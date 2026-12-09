@@ -92,6 +92,8 @@ export interface WorkstreamTruth {
   readonly openDesk: OpenDesk | null
   readonly held: HeldBy | null
   readonly lastReceipt: LastReceipt | null
+  /** The newest FINISHED pass: what shipped, when the last one is still running. */
+  readonly lastSettledReceipt: LastReceipt | null
   /** Where the next pass reads and writes its continuity note: the file a chief should edit. */
   readonly continuity: string
   /** A sweep the daemon refused, with the reason; null when the last sweep ran or none was due. */
@@ -151,6 +153,31 @@ export const heldBy = (input: {
  * @param input - the workstream's activity and the open desk items for that workstream.
  * @returns the truth fields `factory status` serves beside the record.
  */
+const receiptOf = (
+  pass: {
+    readonly pass: number
+    readonly status: string
+    readonly at: string
+    readonly checkpoint?: string | null | undefined
+    readonly commit?: string | null | undefined
+    readonly filesTouched?: ReadonlyArray<string> | null | undefined
+    readonly testsShipped?: ReadonlyArray<string> | null | undefined
+    readonly durationMs?: number | undefined
+  } | null,
+): LastReceipt | null =>
+  pass === null
+    ? null
+    : {
+        pass: pass.pass,
+        status: pass.status as LastReceipt["status"],
+        at: pass.at,
+        checkpoint: pass.checkpoint ?? null,
+        commit: pass.commit ?? null,
+        filesTouched: pass.filesTouched ?? [],
+        testsShipped: pass.testsShipped ?? [],
+        ...(pass.durationMs === undefined ? {} : { durationMs: pass.durationMs }),
+      }
+
 export const truthOf = (input: {
   readonly activity: Activity
   readonly desk: ReadonlyArray<DeskItem>
@@ -188,18 +215,7 @@ export const truthOf = (input: {
     sweep: input.sweep ?? null,
     dirty: input.dirty ?? null,
     dropped: input.dropped ?? [],
-    lastReceipt:
-      pass === null
-        ? null
-        : {
-            pass: pass.pass,
-            status: pass.status,
-            at: pass.at,
-            checkpoint: pass.checkpoint ?? null,
-            commit: pass.commit ?? null,
-            filesTouched: pass.filesTouched ?? [],
-            testsShipped: pass.testsShipped ?? [],
-            ...(pass.durationMs === undefined ? {} : { durationMs: pass.durationMs }),
-          },
+    lastSettledReceipt: receiptOf(input.activity.lastSettled ?? input.activity.lastPass ?? null),
+    lastReceipt: receiptOf(pass),
   }
 }

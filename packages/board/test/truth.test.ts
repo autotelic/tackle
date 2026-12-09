@@ -202,6 +202,8 @@ test("done and idle workstreams report nothing pretending to be activity", () =>
       openDesk: null,
       held: null,
       lastReceipt: null,
+      // Nothing settled either: a stream that never ran ships nothing.
+      lastSettledReceipt: null,
     })
   }
 })

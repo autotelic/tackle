@@ -99,6 +99,14 @@ export const progressOfPasses = (passes: ReadonlyArray<ActivityPass>): Progress 
 export interface Activity {
   readonly workstream: string
   readonly lastPass: ActivityPass | null
+  /**
+   * The newest pass that has finished, beside `lastPass` which may still be running.
+   *
+   * A running receipt has no commit and no files yet, so a reader that shows only the newest
+   * receipt reports the pass in flight as `commit: null, filesTouched: 0` — a shipped ticket
+   * read as noWork, which is the quiet version of the over-reporting bug.
+   */
+  readonly lastSettled?: ActivityPass | null
   readonly pending: ReadonlyArray<{
     readonly id: string
     readonly kind: string
@@ -161,6 +169,7 @@ export const activityOf = async (input: {
     )
   }
   const lastPass = passes.at(-1) ?? null
+  const lastSettled = [...passes].reverse().find((pass) => pass.status !== "running") ?? null
   const events = await readEvents({ id: input.record.id, home: input.home }).catch(() => [])
   const pending = events
     .filter((event) => event.status === "pending")
@@ -194,6 +203,7 @@ export const activityOf = async (input: {
   return {
     workstream: input.record.id,
     lastPass,
+    lastSettled,
     pending,
     lastEvent:
       latestEvent === undefined
