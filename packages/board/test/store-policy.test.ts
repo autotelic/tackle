@@ -85,16 +85,16 @@ test("a pass cannot write its stale copy over any operator control", async () =>
       })
       // The pass finishes with a copy read BEFORE the policy was set, and stamps a NEWER clock:
       // the exact shape that un-set strictDirty 90 seconds after it was armed.
-      await writeWorkstream({
-        record: record({ head: "1".repeat(40), updatedAt: "2026-12-02T00:09:00.000Z" }),
-        home,
-      })
+      const passCopy = record({ head: "1".repeat(40), updatedAt: "2026-12-02T00:09:00.000Z" })
+      await writeWorkstream({ record: passCopy, home })
       const after = await readWorkstream({ id: "ws", home })
       const passOwned = (PASS_OWNED as ReadonlyArray<string>).includes(key)
       if (passOwned && key !== "ports")
-        // A pass owns these: a copy with a newer clock may move them (it blocks, it unblocks).
-        // `ports` is the exception inside the list — allocated once, never erased by a pass.
-        expect(after?.[key as keyof typeof after], key).not.toEqual(value)
+        // A pass owns these: a copy with a newer clock wins (it blocks, it unblocks). `ports` is the
+        // exception inside the list — allocated once, never erased by a pass.
+        expect(after?.[key as keyof typeof after], key).toEqual(
+          passCopy[key as keyof typeof passCopy],
+        )
       else expect(after?.[key as keyof typeof after], key).toEqual(value)
       expect(after?.head, key).toBe("1".repeat(40))
     }
