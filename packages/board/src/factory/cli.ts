@@ -1551,14 +1551,36 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     const beatFor = new Set(parsed.values["heartbeat-for"] ?? [])
     // What origin holds now, read per tick. A failed read is 'unknown', never a stale sha: the
     // record's head is the last ship's observation and five commits can land after it.
-    const remoteHead = (record: Workstream): string | undefined => {
-      const result = spawnSync("git", ["-C", record.path, "ls-remote", "origin", record.branch], {
-        encoding: "utf8",
-        timeout: 8000,
-      })
-      if (result.status !== 0) return undefined
-      const sha = ((result.stdout ?? "").trim().split("\n")[0] ?? "").split(/\s+/u)[0] ?? ""
-      return /^[0-9a-f]{7,40}$/u.test(sha) ? sha : undefined
+    // A read that fails once is not evidence the branch is gone, and a bare `unknown` twice in a row
+    // makes the heartbeat worth less than the status call it replaced. Retry once, then carry the
+    // error class: `unknown` alone cannot tell a timeout from an auth prompt or a missing remote.
+    const remoteRead = (record: Workstream): { sha: string } | { failure: string } => {
+      let last: { failure: string } = { failure: "unknown" }
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const result = spawnSync("git", ["-C", record.path, "ls-remote", "origin", record.branch], {
+          encoding: "utf8",
+          timeout: 8000,
+        })
+        if (result.status === 0) {
+          const sha = ((result.stdout ?? "").trim().split("\n")[0] ?? "").split(/\s+/u)[0] ?? ""
+          if (/^[0-9a-f]{7,40}$/u.test(sha)) return { sha }
+          last = { failure: "no-ref" }
+          continue
+        }
+        const error = (result.error as { code?: string } | undefined)?.code
+        const stderr = (result.stderr ?? "").toLowerCase()
+        last =
+          error === "ETIMEDOUT" || result.signal === "SIGTERM"
+            ? { failure: "timeout" }
+            : stderr.includes("permission denied") || stderr.includes("could not read username")
+              ? { failure: "auth" }
+              : { failure: "exit " + String(result.status) }
+      }
+      return last
+    }
+    const remoteHead = (record: Workstream): string => {
+      const read = remoteRead(record)
+      return "sha" in read ? read.sha : "unknown (" + read.failure + ")"
     }
     // Known reds: what the last readiness record failed, plus check-failed events still pending.
     const redsOf = (row: {
@@ -1611,7 +1633,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
             (row.truth.held.deskId === null ? "" : " (" + row.truth.held.deskId + ")"),
         "checkpoint " + row.record.checkpoint.sha.slice(0, 8),
         "lastPassSha " + row.record.head.slice(0, 8),
-        "remote " + (remoteHead(row.record) ?? "unknown"),
+        "remote " + remoteHead(row.record),
         "reds " + redsOf(row),
         ...(starvedOf(row) === null ? [] : ["STARVED " + starvedOf(row)]),
       ].join("  ")
