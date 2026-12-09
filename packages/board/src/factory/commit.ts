@@ -342,14 +342,25 @@ export const subjectFor = async (input: {
 }): Promise<string> => (await subjectForDetailed(input)).subject
 
 /**
- * Paths that are workspace machinery, never a pass's work.
+ * Whether a path is workspace machinery rather than a pass's work.
  *
- * `.factory/continuity.md` reached a feature branch once, because a pass wrote it into the tree it
- * was about to commit and an untracked file created during a pass ships with that pass. Over
- * 1,500 passes that is arithmetic, not carelessness: the note lives outside the repo, and a path
- * that is inside one but belongs to the workspace is refused here rather than trusted to habit.
+ * `.factory/continuity.md` reached a feature branch once, then `.factory-continuity.md` at repo
+ * root reached three more — the same rule arriving under a second name. So the matcher names the
+ * FAMILY at any depth, not the directory spelling: any segment that is `node_modules`, `.git` or
+ * `.room`, or that starts with `.factory`. `.git`, not `.git*`, because `.gitignore` and `.github/`
+ * are source; and `.factory` prefix because every file the factory drops is named that way.
  */
-const WORKSPACE_PATHS = [".factory/", ".git/", ".room/", "node_modules/"]
+const isWorkspacePath = (path: string): boolean =>
+  path
+    .split("/")
+    .some(
+      (segment) =>
+        segment === "node_modules" ||
+        segment === ".git" ||
+        segment === ".room" ||
+        segment.startsWith(".factory") ||
+        segment.startsWith(".room-"),
+    )
 
 /**
  * Which dirty paths the factory is allowed to commit.
@@ -481,8 +492,8 @@ export const selectShipPaths = async (input: {
       const own =
         entry.untracked && input.preexisting !== undefined && !input.preexisting.includes(path)
       // Workspace machinery is never a pass's work, tracked or not — but its deletion is a
-      // repair, so `git rm .factory/continuity.md` ships while a new one does not.
-      const machinery = !entry.deletion && WORKSPACE_PATHS.some((prefix) => path.startsWith(prefix))
+      // repair, so `git rm .factory-continuity.md` ships while a new one does not.
+      const machinery = !entry.deletion && isWorkspacePath(path)
       const allowed = machinery
         ? false
         : !entry.untracked ||

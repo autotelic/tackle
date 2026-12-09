@@ -259,17 +259,21 @@ test("a pass never ships workspace machinery it wrote, but may remove one", asyn
   // ships with that pass, and the note belongs outside the repo. A removal is a repair.
   const home = mkdtempSync(join(tmpdir(), "factory-ship-workspace-"))
   try {
-    const status = "?? .factory/continuity.md\n?? node_modules/a.js\n"
+    const status =
+      "?? .factory/continuity.md\n?? .factory-continuity.md\n?? node_modules/a.js\n?? .gitignore\n"
     const selected = await selectShipPaths({ id: "ws", home, status, preexisting: [] })
-    expect(selected.paths).toEqual([])
+    // The family, not the directory spelling: `.factory-continuity.md` at repo root leaked three
+    // times while the classifier only knew `.factory/`. `.gitignore` is source and still ships.
+    expect(selected.paths).toEqual([".gitignore"])
     expect(selected.scratch).toContain(".factory/continuity.md")
+    expect(selected.scratch).toContain(".factory-continuity.md")
     const removal = await selectShipPaths({
       id: "ws",
       home,
-      status: "D  .factory/continuity.md\n",
+      status: "D  .factory-continuity.md\n",
       preexisting: [],
     })
-    expect(removal.paths).toEqual([".factory/continuity.md"])
+    expect(removal.paths).toEqual([".factory-continuity.md"])
   } finally {
     rmSync(home, { recursive: true, force: true })
   }
