@@ -120,6 +120,30 @@ the other surfaces do not have.
 
 That asymmetry is the whole governance story: listening produces candidates; only a person produces decisions.
 
+## 6a. The heartbeat: pending is work, STARVED is not moving
+
+A chief watching streams runs one coalesced loop:
+
+```sh
+factory attention --id <ws> --id <ws> --session <pi-session> \
+  --heartbeat-for <critical-ws> --interval 300000 --max-interval 1800000
+```
+
+One message per tick, one line per stream: id, phase, `running #<pass>` or `running none`,
+pending count, next event, desk or held reason, checkpoint, `lastPassSha` (the record's
+observation), `remote` (from `git ls-remote`, `unknown` when unread), `reds` (failing readiness
+checks plus pending check-failed events), and `STARVED <age>` when feature work is queued,
+no pass is running, the phase is neither `done` nor `blocked`, and the last receipt is at least
+ten minutes old.
+
+**Pending tells you there is work; STARVED tells you it is not moving.** A queue count cannot
+distinguish a stream that is busy from one that is stuck; the marker can, and because it lives
+in the joined text the loop sends once when it appears and once when it clears.
+
+Change detection is over the joined text: an unchanged tick sends nothing and the interval
+doubles to `--max-interval`; `--heartbeat-for` forces a send only while that stream has a
+running pass, so a critical path beats every interval and an idle one goes quiet.
+
 ## 7. What must never happen
 
 - the journal or the room transcript appearing in Slack (“here's what the agent is thinking”);
