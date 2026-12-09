@@ -636,6 +636,8 @@ export const consecutiveNoWork = async (input: {
     ).catch(() => undefined)
     if (text === undefined) break
     const decoded = Schema.decodeResult(Schema.fromJsonString(PriorNoWork))(text)
+    // Any receipt that says noWork counts, whatever its status: a `done` receipt that created no
+    // commit is the same loop as a failed one, and counting only failures hid it from the cap.
     if (Result.isFailure(decoded) || decoded.success.noWork !== true) break
     count += 1
   }
@@ -2164,7 +2166,10 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   const remote = spawnSync("git", ["-C", record.path, "rev-parse", "origin/" + record.branch], {
     encoding: "utf8",
   })
-  const pushed = remote.status === 0 && remote.stdout.trim() === currentHead
+  // A pass that created no commit pushed nothing, even when HEAD already equals origin — the
+  // equality is the branch's state, not this pass's act.
+  const pushed =
+    currentHead !== startHead && remote.status === 0 && remote.stdout.trim() === currentHead
   const changed = (() => {
     const diff = spawnSync(
       "git",
@@ -2392,8 +2397,9 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     status: "done",
     exit: 0,
     checkpoint: captured.value.sha,
-    commit: currentHead,
-    commitAt,
+    // The sha THIS pass created, or nothing. `currentHead` is HEAD at receipt time, so a pass
+    // that changed nothing inherited the previous pass's sha and read as productive.
+    ...(currentHead !== startHead ? { commit: currentHead, commitAt } : { noWork: true as const }),
     ...(merging ? { hook: "skipped-merge" as const } : {}),
     pushed,
     pushedAt: pushed ? commitAt : undefined,
@@ -2402,6 +2408,11 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     // From the commit the receipt names, not the tree: a receipt whose files are the working
     // tree reports work the commit does not contain, and every reader takes it as scope.
     filesTouched: shippedFromCommit.length > 0 ? shippedFromCommit : changed,
+    // Done means a commit and a commit means changes; an empty list here is an invariant break, so
+    // it is recorded as no work rather than as a productive pass.
+    ...(currentHead !== startHead && shippedFromCommit.length === 0
+      ? { noWork: true as const }
+      : {}),
     generatedOnly:
       shippedFromCommit.length > 0 && shippedFromCommit.every((path) => isGenerated(path)),
     bodyGenerated,
