@@ -212,6 +212,12 @@ export const Workstream = Schema.Struct({
    * fleet's default.
    */
   strictDirty: Schema.optional(Schema.Boolean),
+  /**
+   * Paths this stream may ship even though another live workstream touched them. A shared handler
+   * named once, with a reason, beats `FACTORY_ALLOW_FOREIGN=1`, which disables the guard for every
+   * path in the pass.
+   */
+  allowForeignPaths: Schema.optional(Schema.Array(Schema.String)),
   ignore: Schema.optional(
     Schema.Struct({
       /** One pattern, or an exact event id. `kinds` is a list of the same patterns. */

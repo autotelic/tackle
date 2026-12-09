@@ -22,6 +22,34 @@ export const fleetLimit = (
   return Number.isInteger(value) && value > 0 ? value : DEFAULT_FLEET_LIMIT
 }
 
+/**
+ * The limit a restart should record: an explicit environment wins, then the shop's own record.
+ *
+ * A restart without the variable must not silently halve a four-slot shop to the default two,
+ * and a human who sets the variable must still be able to lower it.
+ */
+export const shopLimit = async (input: {
+  readonly home: string
+  readonly env?: Readonly<Record<string, string | undefined>> | undefined
+}): Promise<number> => {
+  const env = input.env ?? process.env
+  if (env.FACTORY_FLEET_LIMIT !== undefined) {
+    const explicit = Number(env.FACTORY_FLEET_LIMIT)
+    if (Number.isInteger(explicit) && explicit > 0) return explicit
+  }
+  const text = await readFile(join(input.home, "shop.lock"), "utf8").catch(() => undefined)
+  if (text !== undefined) {
+    // oxlint-disable-next-line plumb-effect/no-try-catch -- a malformed lock falls back
+    try {
+      const value = (JSON.parse(text) as { readonly limit?: unknown }).limit
+      if (typeof value === "number" && Number.isInteger(value) && value > 0) return value
+    } catch {
+      // read defensively: a malformed record is silence, not a different shop
+    }
+  }
+  return fleetLimit(env)
+}
+
 const slotsDir = (home: string): string => join(home, "fleet")
 
 const slotPath = (input: { readonly home: string; readonly index: number }): string =>

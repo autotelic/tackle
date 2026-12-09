@@ -20,6 +20,7 @@ import {
   committedConflict,
   declaresSelfTest,
   dirtyRefusal,
+  authoredPaths,
   foreignTouches,
   isGenerated,
   mergeBodyRefusal,
@@ -2108,7 +2109,13 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
           }
           owned.push({ id: candidate.id, paths })
         }
-        const foreign = foreignTouches({ paths: selection.paths, owned })
+        const authored = authoredPaths({ cwd: record.path, baseSha: record.baseSha })
+        const foreign = foreignTouches({
+          paths: selection.paths,
+          owned,
+          authored,
+          allowed: record.allowForeignPaths,
+        })
         if (foreign.length > 0 && process.env["FACTORY_ALLOW_FOREIGN"] !== "1") {
           const journal = await snapshotJournal({
             id: record.id,

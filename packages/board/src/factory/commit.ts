@@ -489,14 +489,54 @@ export const isGenerated = (path: string): boolean =>
 export const foreignTouches = (input: {
   readonly paths: ReadonlyArray<string>
   readonly owned: ReadonlyArray<{ readonly id: string; readonly paths: ReadonlyArray<string> }>
+  /** Paths this workstream committed since its branch point: a shared file, not a foreign one. */
+  readonly authored?: ReadonlyArray<string> | undefined
+  /** Named exemptions: `allowForeignPaths` on the record, or a pattern ending in `*`. */
+  readonly allowed?: ReadonlyArray<string> | undefined
 }): ReadonlyArray<{ readonly path: string; readonly owner: string }> => {
+  const authored = new Set(input.authored ?? [])
+  const allowed = (input.allowed ?? []).map((pattern) => pattern.trim())
+  const permitted = (path: string): boolean =>
+    allowed.some((pattern) =>
+      pattern.endsWith("*") ? path.startsWith(pattern.slice(0, -1)) : path === pattern,
+    )
   const found: Array<{ path: string; owner: string }> = []
   for (const path of input.paths) {
     if (GENERATED.some((pattern) => pattern.test(path))) continue
+    // A path both streams have authored is shared work; the guard exists for the path this pass
+    // has no claim on.
+    if (authored.has(path) || permitted(path)) continue
     const owner = input.owned.find((entry) => entry.paths.includes(path))
     if (owner !== undefined) found.push({ path, owner: owner.id })
   }
   return found
+}
+
+/**
+ * Paths this workstream committed since its branch point.
+ *
+ * job_number lives in a handler both project-creation and projects-list edit; refusing it as
+ * foreign told a stream that its own file belonged to someone else. History is the ownership
+ * claim the guard was missing.
+ */
+export const authoredPaths = (input: {
+  readonly cwd: string
+  readonly baseSha: string
+}): ReadonlyArray<string> => {
+  const result = spawnSync(
+    "git",
+    ["log", "--name-only", "--pretty=format:", input.baseSha + "..HEAD"],
+    { cwd: input.cwd, encoding: "utf8", timeout: 15_000 },
+  )
+  if (result.status !== 0) return []
+  return [
+    ...new Set(
+      (result.stdout ?? "")
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean),
+    ),
+  ]
 }
 
 export const selectShipPaths = async (input: {
