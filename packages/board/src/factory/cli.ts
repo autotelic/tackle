@@ -1274,8 +1274,9 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     const priority = parsed.values.priority
     if (id === undefined || priority === undefined)
       return fail("priority needs --id and --priority")
-    if (priority !== "normal" && priority !== "high")
-      return fail("--priority must be normal or high")
+    // The rank knows three classes; the lever must accept every one it ranks.
+    if (priority !== "normal" && priority !== "high" && priority !== "critical")
+      return fail("--priority must be normal, high or critical")
     const record = await readWorkstream({ id })
     if (record === undefined) return fail("WorkstreamNotFound")
     await writeOperator({
