@@ -44,7 +44,14 @@ export const acquireFleetSlot = async (input: {
   readonly limit?: number
   readonly pid?: number
 }): Promise<FleetSlot | null> => {
-  const limit = input.limit ?? fleetLimit()
+  // The limit is a property of the shop, not of whoever is starting: a daemon at four and a CLI
+  // at five both got five slots, so the cap held only on the polite path. The daemon's recorded
+  // limit is authoritative once it exists.
+  const recorded = await readFile(join(input.home, "shop.lock"), "utf8")
+    .then((text) => (JSON.parse(text) as { readonly limit?: number }).limit)
+    .catch(() => undefined)
+  const limit =
+    typeof recorded === "number" && recorded > 0 ? recorded : (input.limit ?? fleetLimit())
   const pid = input.pid ?? process.pid
   await mkdir(slotsDir(input.home), { recursive: true })
   for (let index = 0; index < limit; index += 1) {
