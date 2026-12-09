@@ -2109,7 +2109,11 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
           }
           owned.push({ id: candidate.id, paths })
         }
-        const authored = authoredPaths({ cwd: record.path, baseSha: record.baseSha })
+        const authored = authoredPaths({
+          cwd: record.path,
+          baseSha: record.baseSha,
+          base: record.base,
+        })
         const foreign = foreignTouches({
           paths: selection.paths,
           owned,

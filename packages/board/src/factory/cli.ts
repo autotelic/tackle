@@ -655,6 +655,15 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     })
     if (parsed.values.id === undefined || parsed.values.event === undefined)
       return fail("event " + argv[1] + " needs --id and --event")
+    // Read before writing: a retire that names nothing must refuse rather than print success. A
+    // long chat slug is easy to truncate, and "retired" over an event that never matched is the
+    // worst of both — the chief believes the queue moved and the poll re-offers it.
+    const before = (await readEvents({ id: parsed.values.id })).find(
+      (event) => event.id === parsed.values.event,
+    )
+    if (before === undefined) return fail("EventNotFound: " + parsed.values.event)
+    if (before.status === "consumed")
+      return fail("EventAlreadyConsumed: " + parsed.values.event + " at " + before.at)
     await consumeEvents({
       id: parsed.values.id,
       ids: [parsed.values.event],
@@ -683,6 +692,9 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     if (advanced && record !== undefined && retired !== undefined) {
       await writeOperator({
         record: { ...record, cursors: { ...record.cursors, linear: retired.at } },
+        // An operator write: without it a pass merge copies `current` back over the cursor and the
+        // retired issue returns on the next poll — the same revert as the guards and the ignore.
+        control: true,
       })
     }
     console.log(

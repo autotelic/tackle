@@ -522,12 +522,37 @@ export const foreignTouches = (input: {
 export const authoredPaths = (input: {
   readonly cwd: string
   readonly baseSha: string
+  /** The branch this workstream was cut from; the merge-base with it is the real branch point. */
+  readonly base?: string | undefined
 }): ReadonlyArray<string> => {
-  const result = spawnSync(
-    "git",
-    ["log", "--name-only", "--pretty=format:", input.baseSha + "..HEAD"],
-    { cwd: input.cwd, encoding: "utf8", timeout: 15_000 },
+  // `baseSha` moves as the record is adopted and re-checkpointed, so it is a lower bound, not the
+  // branch point: 59 commits back when the merge-base was 1419. A file the branch authored before
+  // the last adoption fell outside that range and was refused as foreign — the guard's own
+  // subject. The merge-base is the control a person would grep with, so it is the range used.
+  const git = (args: ReadonlyArray<string>): string => {
+    const result = spawnSync("git", [...args], {
+      cwd: input.cwd,
+      encoding: "utf8",
+      timeout: 15_000,
+    })
+    return result.status === 0 ? (result.stdout ?? "").trim() : ""
+  }
+  // The trunk, not the cut branch: a stacked branch inherits its parent's files, and refusing those
+  // told project-creation that code it was cut from belonged to the sibling it was cut from.
+  const trunk = git(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).replace(
+    /^origin\//u,
+    "",
   )
+  const point =
+    [trunk, "main", input.base ?? "", input.baseSha]
+      .filter((ref) => ref !== "")
+      .map((ref) => git(["merge-base", ref, "HEAD"]))
+      .find((sha) => sha !== "") ?? input.baseSha
+  const result = spawnSync("git", ["log", "--name-only", "--pretty=format:", point + "..HEAD"], {
+    cwd: input.cwd,
+    encoding: "utf8" as const,
+    timeout: 15_000,
+  })
   if (result.status !== 0) return []
   return [
     ...new Set(
