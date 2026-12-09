@@ -140,6 +140,11 @@ ten minutes old.
 distinguish a stream that is busy from one that is stuck; the marker can, and because it lives
 in the joined text the loop sends once when it appears and once when it clears.
 
+Two shops, two locks, and a reader that reads the wrong one answers confidently and in the past:
+`~/.factory/shop.lock` is the daemon's (`pid`, `worker`, `limit`), and `~/.room/shop.lock` is the
+board server's bind lock (`pid`, `port`, `host`). Neither is a fossil of the other; a lock whose
+pid is gone is stale in both, and both are worth deleting when they are.
+
 Change detection is over the joined text: an unchanged tick sends nothing and the interval
 doubles to `--max-interval`; `--heartbeat-for` forces a send only while that stream has a
 running pass, so a critical path beats every interval and an idle one goes quiet.
