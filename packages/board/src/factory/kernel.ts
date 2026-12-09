@@ -18,9 +18,12 @@ import { appendEvent, consumeEvents, readEvents, type Event } from "./events.ts"
 import {
   changedPaths,
   committedConflict,
+  declaresSelfTest,
   dirtyRefusal,
+  foreignTouches,
   mergeBodyRefusal,
   mergeFacts,
+  selfTestTargets,
   stagedConflict,
   subjectForDetailed,
   selectShipPaths,
@@ -55,6 +58,7 @@ import { readUsage, type UsageResult } from "./usage.ts"
 import {
   factoryHome,
   landingLock,
+  listWorkstreams,
   readWorkstream,
   workstreamDir,
   writeWorkstream,
@@ -1835,6 +1839,127 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
               reason: "MergeResolutionBroken: " + broken.join("; "),
               receipt: failed,
             }
+          }
+        }
+        // A script the pass touched runs its own self-test before ship: seconds, scoped, and the
+        // only check that would have caught a self-test whose cases could never pass. A script that
+        // does not declare one is skipped and said so once, rather than executed blind.
+        const selfTests = selfTestTargets(selection.paths)
+        const skippedSelfTests: Array<string> = []
+        const failedSelfTests: Array<string> = []
+        for (const path of selfTests) {
+          const source = await readFile(join(record.path, path), "utf8").catch(() => "")
+          if (!declaresSelfTest(source)) {
+            skippedSelfTests.push(path)
+            continue
+          }
+          const run = spawnSync(process.execPath, [join(record.path, path), "--self-test"], {
+            cwd: record.path,
+            encoding: "utf8",
+            timeout: 60_000,
+          })
+          if (run.status === 0) continue
+          const detail =
+            (run.stderr ?? "").trim() || (run.stdout ?? "").trim() || "exit " + String(run.status)
+          failedSelfTests.push(path + ": " + detail.split("\n").slice(-2).join(" ").slice(0, 240))
+        }
+        if (skippedSelfTests.length > 0)
+          console.log("factory: " + record.id + " no --self-test in " + skippedSelfTests.join(", "))
+        if (failedSelfTests.length > 0) {
+          const journal = await snapshotJournal({
+            id: record.id,
+            pass,
+            at: input.at,
+            status: "failed",
+            home: input.home,
+          })
+          const failed: Receipt = {
+            ...receipt,
+            status: "failed",
+            exit: -1,
+            journal,
+            filesTouched: selection.paths,
+          }
+          await writeReceipt({ id: input.id, receipt: failed, home: input.home })
+          return {
+            ok: false,
+            reason: "SelfTestFailed: " + failedSelfTests.join("; "),
+            receipt: failed,
+          }
+        }
+        // Ownership by observation: what the other LIVE workstreams touched in their last few
+        // passes. A path another stream wrote is refused with its owner's name, because a pass
+        // that reaches across a boundary is a review finding deciding it belongs to the reviewer.
+        const others = (await listWorkstreams({ home: input.home })).filter(
+          (candidate) => candidate.id !== record.id,
+        )
+        const live = new Set(
+          (
+            await Promise.all(
+              others.map(async (candidate) =>
+                (await runningPass({ id: candidate.id, home: input.home })) !== undefined ||
+                (await readEvents({ id: candidate.id, home: input.home })).some(
+                  (event) => event.status === "pending",
+                )
+                  ? candidate.id
+                  : undefined,
+              ),
+            )
+          ).filter((id): id is string => id !== undefined),
+        )
+        const owned: Array<{ id: string; paths: ReadonlyArray<string> }> = []
+        for (const candidate of others) {
+          if (!live.has(candidate.id)) continue
+          const dir = receiptsDir({ id: candidate.id, home: input.home })
+          const recent = (await readdir(dir).catch(() => [] as Array<string>))
+            .filter((name) => name.endsWith(".json"))
+            .sort()
+            .slice(-3)
+          const paths: Array<string> = []
+          for (const name of recent) {
+            const text = await readFile(join(dir, name), "utf8").catch(() => undefined)
+            if (text === undefined) continue
+            // oxlint-disable-next-line plumb-effect/no-try-catch -- an old receipt is not a claim
+            try {
+              const receipt: unknown = JSON.parse(text)
+              if (typeof receipt !== "object" || receipt === null) continue
+              const touched = (receipt as { readonly filesTouched?: unknown }).filesTouched
+              if (Array.isArray(touched))
+                for (const path of touched) if (typeof path === "string") paths.push(path)
+            } catch {
+              continue
+            }
+          }
+          owned.push({ id: candidate.id, paths })
+        }
+        const foreign = foreignTouches({ paths: selection.paths, owned })
+        if (foreign.length > 0 && process.env["FACTORY_ALLOW_FOREIGN"] !== "1") {
+          const journal = await snapshotJournal({
+            id: record.id,
+            pass,
+            at: input.at,
+            status: "failed",
+            home: input.home,
+          })
+          const failed: Receipt = {
+            ...receipt,
+            status: "failed",
+            exit: -1,
+            journal,
+            filesTouched: foreign.map((entry) => entry.path),
+          }
+          await writeReceipt({ id: input.id, receipt: failed, home: input.home })
+          return {
+            ok: false,
+            reason:
+              "ShipPathRefused: " +
+              foreign
+                .slice(0, 5)
+                .map((entry) => entry.path + " (" + entry.owner + ")")
+                .join(", ") +
+              (foreign.length > 5 ? " (+ " + (foreign.length - 5) + " more)" : "") +
+              " — another live workstream wrote these; FACTORY_ALLOW_FOREIGN=1 ships anyway",
+            receipt: failed,
           }
         }
         const skipHook = record.phase === "build" || merging

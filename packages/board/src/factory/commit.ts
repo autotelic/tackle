@@ -435,6 +435,44 @@ export const mergeBodyRefusal = (input: {
     ? "MergeBodyRequired: this pass resolved a merge and the conflicted paths are visible only to you now — list them (and the side you kept, where it is knowable) in $FACTORY_COMMIT_BODY; write 'no conflicts' if the merge was clean"
     : undefined
 
+/**
+ * The script files whose self-test a ship may run: `scripts/*.js|mjs|cjs` and nothing else.
+ *
+ * Ted's rule holds back suites and CI replays, not the cheapest proof of the change a pass made.
+ * A script self-test is seconds, scoped to the file just touched, and it is the only check that
+ * would have caught a pass shipping a self-test whose cases could never pass.
+ */
+export const selfTestTargets = (paths: ReadonlyArray<string>): ReadonlyArray<string> =>
+  paths.filter((path) => /^scripts\/[^/]+\.(?:js|mjs|cjs)$/u.test(path))
+
+/** Whether a script declares a self-test; only a declaring file is worth executing at ship. */
+export const declaresSelfTest = (source: string): boolean => /--self-test|selfTest/u.test(source)
+
+/** Paths the factory regenerates itself: shared churn, never an ownership claim. */
+const GENERATED = [/^tools\/ui-catalog\//u, /^docs\/policy-snapshots\//u, /^pnpm-lock\.yaml$/u]
+
+/**
+ * Shipped paths that another live workstream touched in its recent passes.
+ *
+ * A review-event pass on documentation-files began editing nine permissions-owned files; the
+ * chief caught it before it landed, but the shape is a pass deciding a review finding belongs to
+ * it. `unnamedPaths` records that after the fact; this refuses it and names the owner, which is
+ * the sentence a person can act on. Generated catalogues are excluded because every stream
+ * regenerates them and the churn is not ownership.
+ */
+export const foreignTouches = (input: {
+  readonly paths: ReadonlyArray<string>
+  readonly owned: ReadonlyArray<{ readonly id: string; readonly paths: ReadonlyArray<string> }>
+}): ReadonlyArray<{ readonly path: string; readonly owner: string }> => {
+  const found: Array<{ path: string; owner: string }> = []
+  for (const path of input.paths) {
+    if (GENERATED.some((pattern) => pattern.test(path))) continue
+    const owner = input.owned.find((entry) => entry.paths.includes(path))
+    if (owner !== undefined) found.push({ path, owner: owner.id })
+  }
+  return found
+}
+
 export const selectShipPaths = async (input: {
   readonly id: string
   readonly status: string
