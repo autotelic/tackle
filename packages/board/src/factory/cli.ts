@@ -1491,6 +1491,12 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     }): number =>
       (row.record.readiness?.checks?.filter((check) => check.exit !== 0).length ?? 0) +
       row.truth.pending.filter((event) => event.kind === "check-failed").length
+    // The fleet fraction is the daemon's, from its lock: the limit lives in the daemon's
+    // environment, so a reader that consults its own env reports a different shop.
+    const shopLock = await readFile(join(factoryHome(), "shop.lock"), "utf8")
+      .then((text) => JSON.parse(text) as { readonly limit?: number })
+      .catch(() => ({}) as { readonly limit?: number })
+
     // A stream with feature work that is not running is either cooling down or starved; the
     // reader should not have to ask which. Ten minutes is the cooldown plus one poll.
     const starvedOf = (row: {
@@ -1505,7 +1511,12 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       const last =
         row.truth.lastReceipt?.at === undefined ? 0 : Date.parse(row.truth.lastReceipt.at)
       const age = last === 0 ? Infinity : (Date.now() - last) / 60_000
-      return age >= 10 ? Math.round(age) + "m" : null
+      // The fraction says whether it is waiting for a slot or simply not being picked.
+      const fleet =
+        (shopLock.limit ?? 0) === 0
+          ? ""
+          : " fleet " + String(heldNowValue) + "/" + String(shopLock.limit)
+      return age >= 10 ? Math.round(age) + "m" + fleet : null
     }
     const lineOf = (row: {
       readonly record: Workstream
@@ -1529,8 +1540,10 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
         ...(starvedOf(row) === null ? [] : ["STARVED " + starvedOf(row)]),
       ].join("  ")
     let lastText: string | null = null
+    let heldNowValue = 0
     const tick = async (force: boolean): Promise<"sent" | "same" | "failed" | "stopped"> => {
       const served = await servedStatus()
+      heldNowValue = served.rows.filter((row) => row.truth.running !== null).length
       const rows = ids.flatMap((id) => served.rows.filter((entry) => entry.record.id === id))
       if (rows.length === 0) {
         console.log("factory: attention stopped: none of " + ids.join(", ") + " exists")
