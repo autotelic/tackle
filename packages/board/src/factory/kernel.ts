@@ -2784,6 +2784,36 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
  * @param input - the workstream id, the worker, the instant the pass started, and its budget.
  * @returns the pass outcome, or a refusal when a live pass already holds the lock.
  */
+/**
+ * Say when the local head moved and the remote did not.
+ *
+ * A merge was committed and never pushed: the receipt looked finished, the checkpoint advanced, and
+ * origin still showed yesterday's head. The report cannot prove delivery, so the comparison is the
+ * proof — the same shape as the fixture probe: assert from the thing, not from the report.
+ */
+const reportPushDrift = async (input: {
+  readonly id: string
+  readonly home?: string | undefined
+}): Promise<void> => {
+  const record = await readWorkstream({ id: input.id, home: input.home })
+  if (record === undefined) return
+  const local = spawnSync("git", ["-C", record.path, "rev-parse", "HEAD"], { encoding: "utf8" })
+  if (local.status !== 0) return
+  const head = local.stdout.trim()
+  const remote = spawnSync("git", ["-C", record.path, "ls-remote", "origin", record.branch], {
+    encoding: "utf8",
+    timeout: 15_000,
+  })
+  if (remote.status !== 0) return
+  const shown = ((remote.stdout ?? "").trim().split("\n")[0] ?? "").split(/\s+/u)[0] ?? ""
+  if (shown === head) return
+  console.log(
+    "factory: " + record.id + " checkpoint moved, remote did not (local " +
+      head.slice(0, 8) +
+      ", remote " + (shown === "" ? "none" : shown.slice(0, 8)) +
+      ") — the ship reported the work, not the delivery",
+  )
+}
 export const runPass = async (input: RunPassInput): Promise<PassOutcome> => {
   const held = await acquirePassLock({ id: input.id, home: input.home })
   if (held !== undefined) return { ok: false, reason: "PassRunning: lock held by " + held }
@@ -2800,7 +2830,10 @@ export const runPass = async (input: RunPassInput): Promise<PassOutcome> => {
     if (slot === null)
       return { ok: false, reason: "FleetBusy: " + fleetLimit() + " passes already running" }
     try {
-      return await notified({ outcome: await runPassInner(input), home: input.home })
+      const outcome = await notified({ outcome: await runPassInner(input), home: input.home })
+      // Delivery is a fact about the remote, not about the receipt: compare them.
+      if (outcome.ok) await reportPushDrift({ id: input.id, home: input.home })
+      return outcome
     } finally {
       await releaseFleetSlot(slot)
     }
