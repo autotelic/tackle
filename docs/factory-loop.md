@@ -241,9 +241,17 @@ running pass, so a critical path beats every interval and an idle one goes quiet
   the type. The checker compared handler body to sent body and could not see redaction, so a correct
   response read as a gap; allow-listing by reflex is what that teaches.
 
+  SIZED, so the fix is not a matter of taste: `FIELDS_HIDDEN_FROM` holds 23 distinct fields (owner 0,
+  client 20, contractor 18, sponsor 19); **32 of 74 `allowed` entries and 38 of 1656 `baseline`
+  entries name a hidden field.** A baseline entry that cannot be legitimately removed is evidence
+  about the tool, not about the response — burning those down means un-declaring a real field or
+  stripping redaction, and neither is a fix. The tool also does not record the SIDE in an entry, so
+  the 32 cannot be split by persona without reading code.
+
   Preferred fix, because it is the night's rule applied: teach the checker the redaction table
   (`FIELDS_HIDDEN_FROM` imported from the domain package) and subtract hidden fields for the caller's
-  side before reporting — one source, so the checker's knowledge cannot drift from the app's. A
+  side before reporting — one source, so the checker's knowledge cannot drift from the app's — and
+  record the side on any entry it still writes, so an allowance names the persona it excuses. A
   per-field suppression list is the fallback: it grows silently and its entries are indistinguishable
   from real gaps.
 
