@@ -99,6 +99,14 @@ export const raiseDesk = async (input: {
         input.item.title +
         '") — the title is what a human answers',
     )
+  // A well-titled card with no body is the same problem one step quieter: the body is where the
+  // evidence and what each choice costs live, and a human answering without them is guessing.
+  if (hasQuestion(input.item) && (input.item.body ?? "").trim().length === 0)
+    console.log(
+      "factory: desk card " +
+        input.item.id +
+        " has no body — the evidence and each choice's cost are what make it answerable",
+    )
   await mkdir(deskDir(input.home), { recursive: true })
   await writeFile(
     deskItemFile({ id: input.item.id, home: input.home }),
