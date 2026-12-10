@@ -116,9 +116,10 @@ a seed that read a different variable. Same shape as the KEK (data keyed under o
 with another) and the redis fallback (an instance that believes it owns a port it does not).
 
 So setup asserts the **pairing**, not each side: one command that mints a token for a persona and
-calls one authorized route, refusing the boot when it 401s. That is the readiness probe with teeth —
-the `fixture.probe` field exists for exactly this command, and it would have caught the KEK and this
-one in the same second.
+calls one authorized route, refusing the boot when it 401s. That is the readiness probe with teeth — the `fixture.probe` field exists for exactly this command,
+and **this one command would have caught three of the five isolation defects found tonight**: the KEK,
+the `authDomain` seed and the unnamed port in the Host header. A rule invites an argument; a count of
+three out of five does not.
 
 ## 6b. Every port it binds is its own, and a bind failure refuses the boot
 
