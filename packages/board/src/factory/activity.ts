@@ -171,8 +171,12 @@ export const activityOf = async (input: {
   const lastPass = passes.at(-1) ?? null
   const lastSettled = [...passes].reverse().find((pass) => pass.status !== "running") ?? null
   const events = await readEvents({ id: input.record.id, home: input.home }).catch(() => [])
+  // Oldest first, because that is what the dispatcher picks (`oldestPending`) and what
+  // `nextEvent` claims. The log's own order is append order, so a re-queued brief with an old `at`
+  // could sit below a newer one and the status line named a different event than the pass ran.
   const pending = events
     .filter((event) => event.status === "pending")
+    .sort((left, right) => Date.parse(left.at) - Date.parse(right.at))
     .map((event) => ({
       id: event.id,
       kind: event.kind,

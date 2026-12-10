@@ -667,15 +667,24 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     // Read before writing: a retire that names nothing must refuse rather than print success. A
     // long chat slug is easy to truncate, and "retired" over an event that never matched is the
     // worst of both — the chief believes the queue moved and the poll re-offers it.
-    const before = (await readEvents({ id: parsed.values.id })).find(
-      (event) => event.id === parsed.values.event,
-    )
-    if (before === undefined) return fail("EventNotFound: " + parsed.values.event)
+    const log = await readEvents({ id: parsed.values.id })
+    const wanted = parsed.values.event
+    // A chat slug is long and a terminal truncates it. An exact id wins; otherwise a UNIQUE prefix
+    // resolves — and an ambiguous one lists its candidates instead of guessing, because retiring the
+    // wrong event is silent and a truncated id that matches nothing used to read like 'already done'.
+    const exact = log.find((event) => event.id === wanted)
+    const prefixed = exact === undefined ? log.filter((event) => event.id.startsWith(wanted)) : []
+    if (exact === undefined && prefixed.length > 1)
+      return fail(
+        "AmbiguousEvent: " + wanted + " matches " + prefixed.map((event) => event.id).join(", "),
+      )
+    const before = exact ?? prefixed[0]
+    if (before === undefined) return fail("EventNotFound: " + wanted)
     if (before.status === "consumed")
       return fail("EventAlreadyConsumed: " + parsed.values.event + " at " + before.at)
     await consumeEvents({
       id: parsed.values.id,
-      ids: [parsed.values.event],
+      ids: [before.id],
       // A retire by hand is an instruction; `resolve` is the answer to a question and may be
       // re-armed by the next update. Both stamp the time the human decided.
       retire: {
