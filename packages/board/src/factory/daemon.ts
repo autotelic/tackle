@@ -345,6 +345,7 @@ export const runDaemon = async (input: {
   // with the chosen event supplied, so the cursor/head bookkeeping after a pass is shared.
   const dispatching = new Set<string>()
   let scanning = false
+  let lastNoPick: string | null = null
   const dispatch = async (): Promise<void> => {
     // A drained shop takes no new work but keeps supervising live passes; the restart then waits
     // for a lull that a saturated fleet never gives on its own.
@@ -440,15 +441,52 @@ export const runDaemon = async (input: {
       // fact, and fourteen workstreams must not each spend a request to learn it every tick.
       const ledger = await readLedger({ home })
       const usage = latestUsage(ledger)
+      const slotsSeen = await fleetUsage({ home: home ?? factoryHome() })
       const choice = choosePass({
         workstreams,
         now,
         lastStarted: state.lastStarted,
         cooldownMs: cooldownMs(),
-        slots: await fleetUsage({ home: home ?? factoryHome() }),
+        slots: slotsSeen,
         holds: ledgerHolds({ ledger, now }),
         ...(usage === null ? {} : { usage }),
       })
+      // When the shop has work and nothing was picked, say why — once per distinct reason.
+      // Three dormancy reports tonight cost a manual simulation each; this line is the same
+      // answer from the log, and it names the predicate instead of the symptom.
+      if (choice === null) {
+        const waiting = workstreams.filter(
+          (workstream) =>
+            workstream.pending.length > 0 &&
+            workstream.phase !== "done" &&
+            workstream.phase !== "blocked",
+        )
+        if (waiting.length > 0) {
+          const cooldown = cooldownMs()
+          const why = waiting.map((workstream) => {
+            const started = Date.parse(state.lastStarted[workstream.id] ?? "")
+            const left = Number.isFinite(started) ? cooldown - (now - started) : 0
+            return (
+              workstream.id +
+              ":" +
+              String(workstream.pending.length) +
+              "p" +
+              (left > 0 ? ",cooldown " + Math.ceil(left / 1000) + "s" : "")
+            )
+          })
+          const line =
+            "factory daemon: no pick — slots " +
+            String(slotsSeen.held) +
+            "/" +
+            String(slotsSeen.limit) +
+            ", waiting " +
+            why.join(" ")
+          if (line !== lastNoPick) {
+            lastNoPick = line
+            console.log(line)
+          }
+        }
+      }
       if (choice === null || dispatching.has(choice.workstream)) return
       const event = events.get(choice.workstream + "\u0000" + choice.event.id)
       if (event === undefined) return

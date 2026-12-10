@@ -257,12 +257,20 @@ export const dirtyRefusal = (input: {
   )
 }
 
+/**
+ * Unexplained dirt, excluding workspace machinery.
+ *
+ * The ship classifier refuses to commit these paths, and `strictDirty` refused the NEXT pass
+ * because they were dirty — so a pass that wrote its own continuity note into the worktree
+ * wedged its own stream until a human deleted the file. A path the factory itself creates cannot
+ * be unexplained work.
+ */
 export const unexplainedPaths = (
   dirty: ReadonlyArray<string>,
   explained: ReadonlyArray<string>,
 ): ReadonlyArray<string> => {
   const known = new Set(explained)
-  return dirty.filter((path) => !known.has(path))
+  return dirty.filter((path) => !known.has(path) && !isWorkspacePath(path))
 }
 
 /**

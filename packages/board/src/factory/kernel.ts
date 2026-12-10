@@ -1034,6 +1034,7 @@ const promptOf = (input: {
           "Do not run recursive secret scans over /home, /opt, /room, or the filesystem root: the room mounts the Pi runtime and its own journal there. To check tracked files for credentials, use `git ls-files -z | xargs -0 grep -l ...` from /workspace, never a recursive scan of the whole guest.",
           "In a bound room, /workspace is the git checkout and git is on PATH with the linked worktree's gitdir mounted. Use `git status --short` and `git log -1 --oneline` only to orient; do not use `git grep`, `git ls-files`, or repo-wide scans, and do not search the filesystem for .git, look for a JavaScript git library, or install git. The room's 30s V8 CPU bucket is per VM, and git-heavy orientation spends it before the ticket.",
           "The durable conversation is fresh for this pass. Read `$FACTORY_CONTINUITY` first if it exists; the harness seeds it from this ticket, the last commit and the previous receipt. Before you stop, update that file with what you learned, the files you inspected, and the exact next edit. Keep it small. A pass that only reads must leave that note; a pass with an edit or commit should update it too.",
+          "Never write `.factory-continuity.md` (or any `.factory*` file) into the worktree: the note lives at `$FACTORY_CONTINUITY`, outside it, and a copy in the tree is dirt the ship refuses and the next pass blames. Reading a stale one left by an earlier pass is fine; writing one is not.",
           "Read only `$FACTORY_CONTINUITY` and the worktree for continuity. Do not read /tmp pass dumps or /room/durable transcripts; they are the transcript the note replaces.",
           "If this pass's brief asks a question — does moving the calls change an error path, does this table stay empty — write one paragraph answering it to `$FACTORY_COMMIT_BODY` before you stop. The factory puts it in the commit body; a question answered only in the transcript is unanswered in the record.",
           "If you resolved a merge conflict, write the conflicted paths — and which side you kept where it is knowable — to `$FACTORY_COMMIT_BODY`. The factory can record the parents and the changed files after the fact; once you have resolved the conflict it cannot see what collided.",
@@ -1318,8 +1319,10 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   // The cheapest refusal in the harness: a pass that discovers its database is unreachable
   // twenty minutes in has burned the pass, and colima's forward drops silently three times a
   // night. Ask the port, name the command, spend a second.
-  const fixture =
-    record.fixture ?? (record.ports === undefined ? undefined : { port: record.ports.db })
+  // Only a DECLARED fixture is checked. A block is an allocation, not a fact about what the tests
+  // talk to: falling back to `ports.db` refused permissions on 21002 while its tests used 5433 and
+  // that port answered — the wrong-file red, arriving from the other side.
+  const fixture = record.fixture
   if (
     fixture !== undefined &&
     (await portRefuses({ port: fixture.port, host: fixture.host ?? "127.0.0.1" }))
