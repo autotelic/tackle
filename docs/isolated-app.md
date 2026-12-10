@@ -92,6 +92,22 @@ up are properties of the machine; readiness is that the thing the pass was start
 Where a fixture declares a port, the pass also needs to know what the app must be able to do through
 it — and the failure above is why `200 OK` is not an answer.
 
+A fourth witness, same night: **an app on a non-default port needs the port in the tenant's
+`authDomain`.** The dev-token issuer is compared against `new URL(tenant.authDomain).host`, and
+`URL.host` includes the port — but the tenant row is seeded from `APP_DOMAIN`, so a seed run without
+a port stored `app.auth.shaktitrees.localhost` while the issuer said `…:3200`. Every request 401'd,
+and a five-row persona matrix answered the same code to five different questions.
+
+The rule under it: **every value that is compared for equality must be derived from one source.**
+Deriving the issuer from config was not enough, because the other side of the comparison came from
+a seed that read a different variable. Same shape as the KEK (data keyed under one key, app reading
+with another) and the redis fallback (an instance that believes it owns a port it does not).
+
+So setup asserts the **pairing**, not each side: one command that mints a token for a persona and
+calls one authorized route, refusing the boot when it 401s. That is the readiness probe with teeth —
+the `fixture.probe` field exists for exactly this command, and it would have caught the KEK and this
+one in the same second.
+
 ## 6b. Every port it binds is its own, and a bind failure refuses the boot
 
 The compose file ignored `REDIS_PORT`, tried to bind 6380 — already allocated to another stream —
