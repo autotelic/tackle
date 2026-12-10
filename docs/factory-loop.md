@@ -181,6 +181,10 @@ running pass, so a critical path beats every interval and an idle one goes quiet
   red ships later the lesson is that a status which is honest and empty is worse than a loud failure,
   because a failure gets investigated and a truthful-sounding absence gets accepted. When a value is
   named (a test file, a commit, a push), the receipt must either prove something about it or refuse.
+- **a measurement of stale output.** `test:rest:file` runs `dist`, not `src`, so a schema change
+  measured without a build measures the code it replaced; and a package can ship the same checker
+  twice (`dist/index.js` and `dist/adapters/mocha.js` each had `checkConformance`), so a patch to one
+  changes neither in practice. Both make a correct pass look wrong, and both cost an hour each.
 - a count reported without its unit. `filesTouched` is the paths the commit names, where a rename
   is one entry (`R093 old → new`); `git status` names both ends, so the same change reads as two
   paths in one place and three in another. Neither is wrong, and a reader told which is being
