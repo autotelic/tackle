@@ -104,6 +104,12 @@ A fourth witness, same night: **an app on a non-default port needs the port in t
 a port stored `app.auth.shaktitrees.localhost` while the issuer said `…:3200`. Every request 401'd,
 and a five-row persona matrix answered the same code to five different questions.
 
+The fifth witness, and the one that makes the rule unavoidable: **the dev request must name the port
+it is served on.** `origin` is built as protocol + `request.headers.host`, and `isTenantIssuer`
+compares `new URL(authDomain).host` — so a request with `Host: app.shaktitrees.localhost` against an
+app on 3200 yields an origin **without** the port, and every token reports "Unknown token issuer". With
+`Host: app.shaktitrees.localhost:3200` it verifies. The token, the tenant row and the Host header must
+agree on host:port, and each was derived separately.
 The rule under it: **every value that is compared for equality must be derived from one source.**
 Deriving the issuer from config was not enough, because the other side of the comparison came from
 a seed that read a different variable. Same shape as the KEK (data keyed under one key, app reading

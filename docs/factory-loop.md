@@ -202,4 +202,10 @@ running pass, so a critical path beats every interval and an idle one goes quiet
   matches: an ambiguous match must be skipped and named by omission, because a wrong-file run
   produces a red that blames code the pass never touched, which is the failure mode this whole
   contract exists to delete. Behind that, the honest version is an import graph.
+- **A refused request must be refused before its body is interpreted.** Three shared-500 bugs in one
+  night — an empty client-create body reaching policy logic (`Cannot use 'in' operator to search for
+  'status' in undefined`), and two of the same shape — say this is a class, not an instance: a route
+  that requires a body shape must validate it before any policy reads it, and a request the app will
+  never accept must be rejected at the edge. Recorded here because it is the SOW's code, not the
+  harness's; the harness's part is that a pass should be able to cite the class when it fixes one.
 - **Multi-repo projects.** One project, two repos, two factories? The funnel says one PR; the dep tree may not.
