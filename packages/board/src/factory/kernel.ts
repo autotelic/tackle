@@ -2207,12 +2207,24 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
           baseSha: record.baseSha,
           base: record.base,
         })
+        // A merge commit necessarily stages the parent's files: `git diff --cached` against HEAD
+        // shows them, and the foreign guard read that as this pass writing another stream's work.
+        // A path IDENTICAL to the incoming parent is inherited, not authored — the pass is not
+        // touching it, the merge is carrying it. Refusing it trains everyone to set
+        // FACTORY_ALLOW_FOREIGN=1, which disables the guard for real foreign edits too.
+        const inherited = (path: string): boolean =>
+          merging &&
+          spawnSync(
+            "git",
+            ["-C", record.path, "diff", "--cached", "--quiet", "MERGE_HEAD", "--", path],
+            { encoding: "utf8" },
+          ).status === 0
         const foreign = foreignTouches({
           paths: selection.paths,
-          owned,
+          owned: owned,
           authored,
           allowed: record.allowForeignPaths,
-        })
+        }).filter((entry) => !inherited(entry.path))
         if (foreign.length > 0 && process.env["FACTORY_ALLOW_FOREIGN"] !== "1") {
           const journal = await snapshotJournal({
             id: record.id,
