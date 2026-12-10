@@ -26,6 +26,17 @@ const GATE_WORK =
 
 export const briefNeedsGates = (text: string): boolean => GATE_WORK.test(text)
 
+/**
+ * Whether a brief asked the pass NOT to change anything.
+ *
+ * A report-only brief is a pass that was ASKED not to commit, which is not a pass that failed to
+ * commit: recording it as failed no-work left the event pending and re-dispatched it forever.
+ */
+const REPORT_ONLY =
+  /\b(?:report[- ]only|do not (?:change|edit|commit|modify)|no (?:code )?change|fix nothing|read[- ]only pass|investigate and report)\b/iu
+
+export const briefIsReportOnly = (text: string): boolean => REPORT_ONLY.test(text)
+
 export const briefNotCodeShaped = (text: string): boolean =>
   (TICKET_VERB.test(text) || PR_VERB.test(text)) && !CODE_SHAPE.test(text)
 
