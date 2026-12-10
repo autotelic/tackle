@@ -357,7 +357,15 @@ export interface Receipt {
    * touched red says so here, and `red: true` is the one field a chief can read without the
    * diff. Two passes shipped a red spec in a row before this existed.
    */
-  readonly selfCheck?: { readonly files: ReadonlyArray<string>; readonly exit: number } | undefined
+  readonly selfCheck?:
+    | {
+        readonly files: ReadonlyArray<string>
+        readonly exit: number
+        /** Parsed from the runner: what passed, not what was shipped. */
+        readonly passing?: number | undefined
+        readonly failing?: number | undefined
+      }
+    | undefined
   readonly red?: boolean | undefined
   /** Every path this pass shipped. The explanation the next pass's dirty-tree guard reads. */
   readonly filesTouched?: ReadonlyArray<string> | undefined
@@ -1336,7 +1344,14 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   const record = await readWorkstream({ id: input.id, home: input.home })
   // Declared here because the ship branch writes it and the receipt reads it: a check recorded
   // only where it runs is a check the receipt cannot report.
-  let selfCheck: { readonly files: ReadonlyArray<string>; readonly exit: number } | undefined
+  let selfCheck:
+    | {
+        readonly files: ReadonlyArray<string>
+        readonly exit: number
+        readonly passing?: number | undefined
+        readonly failing?: number | undefined
+      }
+    | undefined
   if (record === undefined) return { ok: false, reason: "WorkstreamNotFound" }
   if (record.phase === "done") return { ok: false, reason: "WorkstreamDone" }
   // The cheapest refusal in the harness: a pass that discovers its database is unreachable
@@ -2296,16 +2311,32 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
         // a red spec without noticing. It never blocks the ship (Ted's rule is about suites and
         // replays); it makes the pass say what it saw, in the commit body and on the receipt.
         const testFiles = testTargetsOf(selection.paths)
-        if (
-          testFiles.length > 0 &&
-          existsSync(join(record.path, "node_modules", ".bin", "vitest"))
-        ) {
-          const run = spawnSync(
-            join(record.path, "node_modules", ".bin", "vitest"),
-            ["run", "--reporter=dot", ...testFiles],
-            { cwd: record.path, encoding: "utf8", timeout: 180_000 },
-          )
-          selfCheck = { files: testFiles, exit: run.status ?? -1 }
+        if (testFiles.length > 0) {
+          const runner = [
+            "node_modules/.bin/vitest",
+            "node_modules/.bin/jest",
+            "node_modules/.bin/mocha",
+          ].find((candidate) => existsSync(join(record.path, candidate)))
+          if (runner !== undefined) {
+            const vitest = runner.endsWith("vitest")
+            const run = spawnSync(
+              join(record.path, runner),
+              vitest ? ["run", "--reporter=basic", ...testFiles] : [...testFiles],
+              { cwd: record.path, encoding: "utf8", timeout: 180_000 },
+            )
+            // The counts are the evidence; the exit code is the verdict. `tests shipped: 1` names an
+            // inventory, and a red file named that way reads as done — two passes shipped a red spec
+            // under exactly that line.
+            const output = (run.stdout ?? "") + "\n" + (run.stderr ?? "")
+            const passing = /Tests\s+(?:\d+ failed \| )?(\d+) passed/u.exec(output)
+            const failing = /Tests\s+(\d+) failed/u.exec(output)
+            selfCheck = {
+              files: testFiles,
+              exit: run.status ?? -1,
+              ...(passing === null ? {} : { passing: Number(passing[1]) }),
+              ...(failing === null ? {} : { failing: Number(failing[1]) }),
+            }
+          }
         }
         const body = [
           ...(generated
@@ -2313,10 +2344,21 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
             : [answered, "", "----", "the factory appended:"]),
           "event: " + (receipt.events.length === 0 ? "none" : receipt.events.join(", ")),
           "ticket: " + (detail.subjectTicket ?? "none"),
-          "tests shipped: " +
+          "tests: " +
             (shippedTests.length === 0
               ? "none"
-              : shippedTests.length + " — " + shippedTests.slice(0, 3).join(", ")),
+              : shippedTests.length +
+                " file(s)" +
+                (selfCheck === undefined
+                  ? ", not run (no runner in this tree)"
+                  : ", " +
+                    String(selfCheck.passing ?? 0) +
+                    " passing" +
+                    (selfCheck.failing === undefined || selfCheck.failing === 0
+                      ? ""
+                      : ", " + String(selfCheck.failing) + " FAILING") +
+                    " — " +
+                    shippedTests.slice(0, 3).join(", "))),
           "files touched: " + selection.paths.length,
           ...(selfCheck === undefined
             ? []
