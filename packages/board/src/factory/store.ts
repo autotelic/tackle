@@ -231,6 +231,12 @@ export const Workstream = Schema.Struct({
    * path in the pass.
    */
   allowForeignPaths: Schema.optional(Schema.Array(Schema.String)),
+  /**
+   * PR numbers that must land before this one. A stream blocked by a base is blocked by an
+   * ORDER, not by work, and the order is a fact about the stack: #1862 → #1874 → #1921 is a
+   * real chain because the middle branch carries the module and the seed the others need.
+   */
+  mergeAfter: Schema.optional(Schema.Array(Schema.Number)),
   ignore: Schema.optional(
     Schema.Struct({
       /** One pattern, or an exact event id. `kinds` is a list of the same patterns. */

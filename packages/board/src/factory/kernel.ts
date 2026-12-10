@@ -964,7 +964,19 @@ const promptOf = (input: {
     (event) => event.kind === "review" || event.kind === "comment",
   )
   const ciFailurePending = input.events.some((event) => event.kind === "check-failed")
+  // A stream blocked by a base is blocked by an ORDER. The chain is a fact about the stack
+  // (#1862 → #1874 → #1921 carries a module and a seed the others need), so the pass is told
+  // rather than left to rediscover it — and told not to un-draft to make checks run.
+  const mergeOrder =
+    input.record.mergeAfter === undefined || input.record.mergeAfter.length === 0
+      ? []
+      : [
+          "This PR lands AFTER " +
+            input.record.mergeAfter.map((number) => "#" + String(number)).join(", ") +
+            ": those branches carry code this one needs. Do not merge, do not request a merge, and do not un-draft to make checks run. If the landing waits on them, say so in one line and stop.",
+        ]
   return [
+    ...mergeOrder,
     "Workstream " +
       input.record.id +
       " (" +
@@ -989,7 +1001,7 @@ const promptOf = (input: {
       Match.when(
         "land",
         () =>
-          "This is a handoff writing pass: read the current PR body and the last receipt first. If the body already satisfies the #1862 shape and its visuals are attached or explicitly pending with a blocker, do not rewrite it; verify what is there and stop. Otherwise make the PR reviewable, delete the remaining branch-local ADRs/scripts, build the description in the #1862 shape (Summary, what users notice, the walkthrough, code-review details, how to see it), attach real captures from the running app, mark it ready for review, and stop. A thin or blank description blocks Ready. When editing the body, preserve existing reviewers and assignees: use `gh pr edit --body-file`, never rewrite metadata; add only with `--add-reviewer`/`--add-assignee`. Do not merge, edit the SOW, or open another PR; the human merge is a separate act outside the factory. " +
+          "This is a handoff writing pass: read the current PR body and the last receipt first. If the body already satisfies the #1862 shape and its visuals are attached or explicitly pending with a blocker, do not rewrite it; verify what is there and stop. Otherwise make the PR reviewable, delete the remaining branch-local ADRs/scripts, build the description in the #1862 shape (Summary, what users notice, the walkthrough, code-review details, how to see it), attach real captures from the running app, and stop. LEAVE IT A DRAFT: un-drafting is a merge-time act the human sequencing the landing performs, one PR at a time, and a pass that calls `gh pr ready` starts CI that Ted has decided to spend once. A thin or blank description blocks Ready. When editing the body, preserve existing reviewers and assignees: use `gh pr edit --body-file`, never rewrite metadata; add only with `--add-reviewer`/`--add-assignee`. Do not merge, edit the SOW, or open another PR; the human merge is a separate act outside the factory. " +
           "Choose each visual by the claim it proves, not by taking a gallery: a rule or boundary gets a diagram, a screen gets one still from a real tenant with a one-line caption, and a sequence or consequence gets an animated GIF that shows the cause and then the effect. One visual per claim. Use #1862 as the exemplar: rule diagram, catalogue still, role-permissions GIF. Use the browse MCP as brant.broome@example.com for the stills and GIFs. " +
           "Before recording a GIF, write a three-sentence storyboard: the state, the single action, and the consequence the reader must see. If the claim is a sequence, name the frame that proves it. Do not start recording until that storyboard is written. " +
           "Record an app GIF at the fixed app viewport 1280x830, full page, never a crop. A rule GIF gets its own purpose-built canvas (900x648 is the exemplar). At most three actions per GIF; trim pauses between actions, never the action itself; keep the cursor visible and move it only where it acts. 6–10 seconds, loop-safe first and last frame, under 2 MB. " +
@@ -1027,6 +1039,7 @@ const promptOf = (input: {
           "Build: write the code, write the tests it needs (the ticket's acceptance test included). Leave the files in the worktree; the factory ships them. Do not run the tests, lint, tsc, jig, or joggle. Do not wait for anything. Never sleep, poll, re-check a log, or wait for CI; if the next action is waiting, stop and leave the event pending. Do not run gh in a build pass; a check-failed note carries the failing lines.",
           "A check-failed event names failing CI jobs at the current head. Fix those jobs and stop; the factory ships the tree. This event lifts the build-phase ban for its own repair: run the failing job's command and the repo's regeneration scripts (for example `pnpm lint:errors:baseline`, generated catalogues, policy snapshots), and leave the regenerated artifacts beside the fix. Do not poll or wait for CI, and do not re-queue the same job unless a new commit changes the failure.",
           "Landing (ready event only): run the ticket's acceptance tests, the rest suite, jig, joggle, spec-check, policy-snapshots, and read CI. Fix what is red, then re-run landing.",
+          "A DRAFT PR reports no checks by design — CI is spent once, at landing. `no checks reported` on a draft is expected and is not a defect; only a READY PR with no checks is worth a brief. Never call `gh pr ready`: the un-draft is a merge-time act the human sequencing the landing takes, and starting CI early spends minutes Ted budgets per PR, not per branch.",
           "The landing gate owns shared external services. Bring the test database up once and leave it running for the whole landing; a suite must not stop a shared database in its afterAll while another request is in flight.",
           "A red test found during build costs a turn and a re-run; the same test at landing costs one turn for the whole PR. Building is the throughput phase; verification is a phase.",
           "Build may leave code that does not compile or fails its own test; the factory ships it, and that is expected. The first ready may be red. That is the gate working.",

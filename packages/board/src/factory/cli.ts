@@ -116,6 +116,7 @@ const usage = [
   "  factory queue --id <id> [--text <brief> | --text - (stdin) | --file <path>] [--split] [--source chat|signal] [--at <iso>]",
   "  factory event retire --id <id> --event <event-id>",
   "  factory fixture --id <id> --port <n> [--host <h>] [--start <command>] | --clear",
+  "  factory merge-after --id <id> --after <pr> [--after <pr> …]   (empty clears: merges any time)",
   "  factory event resolve --id <id> --event <event-id> --reason <text>",
   "  factory adopt-commits --id <id> --from <ref> --commits <sha,sha> [--policy keep-parent|prefer-source] --expected-head <sha>",
   "  factory run --id <id> --worker <command> [--event <event-id>] [--at <iso>]",
@@ -1290,6 +1291,33 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     return
   }
 
+  if (command === "merge-after") {
+    const parsed = parseArgs({
+      args: argv.slice(1),
+      options: { id: { type: "string" }, after: { type: "string", multiple: true } },
+      allowPositionals: false,
+    })
+    if (parsed.values.id === undefined) return fail("merge-after needs --id and --after")
+    const numbers = (parsed.values.after ?? []).map((value) => Number(value))
+    if (numbers.some((number) => !Number.isInteger(number) || number <= 0))
+      return fail("--after takes PR numbers")
+    const record = await readWorkstream({ id: parsed.values.id })
+    if (record === undefined) return fail("WorkstreamNotFound")
+    await writeOperator({
+      record: {
+        ...record,
+        mergeAfter: numbers,
+        updatedAt: new Date().toISOString(),
+      },
+      control: true,
+    })
+    console.log(
+      "factory: " +
+        record.id +
+        (numbers.length === 0 ? " merges any time" : " merges after " + numbers.map((n) => "#" + String(n)).join(", ")),
+    )
+    return
+  }
   if (command === "fixture") {
     const parsed = parseArgs({
       args: argv.slice(1),
