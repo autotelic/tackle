@@ -92,6 +92,24 @@ up are properties of the machine; readiness is that the thing the pass was start
 Where a fixture declares a port, the pass also needs to know what the app must be able to do through
 it — and the failure above is why `200 OK` is not an answer.
 
+## 6b. Every port it binds is its own, and a bind failure refuses the boot
+
+The compose file ignored `REDIS_PORT`, tried to bind 6380 — already allocated to another stream —
+and silently used the SHARED redis instead of its own. The instance believed it was isolated, was
+attached to someone else's service, and would have noticed only when two passes disagreed about
+the contents. **A silent fallback to another stream's service is the same lie as a silent re-key.**
+
+So: every port in the compose file is a declared, per-instance value, and a bind failure refuses
+the boot rather than falling back. An instance whose port is taken is an instance that must be
+diagnosed, not one that quietly joins its neighbour.
+
+The same rule reaches generated artefacts. `scripts/generateDevToken.ts` hard-coded the issuer to
+port 3000, so a token minted for an instance on 3200 was rejected 401 by that instance — the token
+was valid and addressed someone else. **Anything that names a host or port in a generated artefact
+must come from the instance, not from a constant**; where a default is needed, derive it from
+config and keep today's literal as the default, so nothing changes for a caller that has not set
+one.
+
 ## 7. Name it, and make teardown idempotent
 
 Every isolated instance needs a name, a port, a container set and a teardown that can run twice.
