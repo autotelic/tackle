@@ -87,6 +87,12 @@ Two guarantees follow, and neither is optional:
    fix its own key by resetting a database four other streams are using. A per-instance database
    name, created and seeded by the same script, removes the whole class.
 
+Two rules for the field itself, learned by nearly setting it: **a probe is a witness, not an
+aspiration** — it is entered only after it has been seen to succeed once, because an unset probe is
+honest ("unknown, not ready") and a probe that fires on the wrong failure is a wall; and **a command
+that exits 1 in a worktree that answers on its port is evidence about the fixture even when it is
+not yet a probe.** The second is how the fourth witness was measured: `pnpm dev:curl /api/users/me`
+exited 1 against a live 3200 in a worktree whose auth pairing was still broken.
 The rule underneath both: **health is not readiness.** A port that answers and a process that is
 up are properties of the machine; readiness is that the thing the pass was started for can be done.
 Where a fixture declares a port, the pass also needs to know what the app must be able to do through
