@@ -1021,7 +1021,27 @@ export const watchOnce = async (input: {
           ...(await reportEvents({ record })),
           ...(await deskEvents({ record, home: input.home })),
         ]
-  const candidates = input.events ?? polled
+  // A claim is a promise about an event that may already be gone: a retire can land between the
+  // dispatcher's choice and the pass's start, and the pass then runs work a human declared
+  // unnecessary and leaves a receipt whose event is not in the queue. Re-check the claim against
+  // the live log; a claim with nothing left to run is reported rather than spent.
+  const claim =
+    input.events === undefined
+      ? undefined
+      : input.events.filter((event) =>
+          readExisting.some((row) => row.id === event.id && row.status === "pending"),
+        )
+  if (input.events !== undefined && claim !== undefined && claim.length === 0) {
+    console.log(
+      "factory: " +
+        input.id +
+        " claim dropped — " +
+        input.events.map((event) => event.id).join(", ") +
+        " is no longer pending (retired or consumed before the pass started)",
+    )
+    return { appended: [], passes: [] }
+  }
+  const candidates = claim ?? polled
   const staleDesk = readExisting
     .filter(
       (event) =>
@@ -1116,8 +1136,7 @@ export const watchOnce = async (input: {
   // loop re-ranked every pending row (review, comment, issue priority, then at) and ran a
   // different event from the one the daemon logged and the fleet scheduler picked — log,
   // receipt and `pending` named three different tickets for the same pass.
-  const chosen =
-    input.events === undefined ? undefined : new Set(input.events.map((event) => event.id))
+  const chosen = claim === undefined ? undefined : new Set(claim.map((event) => event.id))
   for (const event of [...queued.values()]
     .filter((event) => chosen === undefined || chosen.has(event.id))
     .sort(
