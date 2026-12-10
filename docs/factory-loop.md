@@ -176,6 +176,11 @@ running pass, so a critical path beats every interval and an idle one goes quiet
   scheduler picked the right stream and the lock stopped it; the fleet said idle, the status said
   unheld, and the pass never started. Print the decision's inputs and the action's blockers
   separately, or the wrong one takes the blame.
+- **a truthful status that conveys no evidence.** `tests: not run (no runner in this tree)` was
+  correct every time it printed: the root had no runner, because pnpm hoists them per package. Five
+  red ships later the lesson is that a status which is honest and empty is worse than a loud failure,
+  because a failure gets investigated and a truthful-sounding absence gets accepted. When a value is
+  named (a test file, a commit, a push), the receipt must either prove something about it or refuse.
 - a count reported without its unit. `filesTouched` is the paths the commit names, where a rename
   is one entry (`R093 old → new`); `git status` names both ends, so the same change reads as two
   paths in one place and three in another. Neither is wrong, and a reader told which is being
