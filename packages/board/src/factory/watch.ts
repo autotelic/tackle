@@ -1115,7 +1115,13 @@ export const watchOnce = async (input: {
         Date.parse(left.at) - Date.parse(right.at),
     )) {
     const previous = known.get(event.id)
-    if (previous?.status === "consumed") continue
+    // A consumed check at the head the record already shipped is still red: the row is one per
+    // signature, so re-arming it is the only way the work returns. Everything else consumed stays
+    // consumed — that is what a retirement means.
+    const redAtShippedHead =
+      event.kind === "check-failed" &&
+      (event.payload as { readonly headSha?: unknown } | undefined)?.headSha === record.head
+    if (previous?.status === "consumed" && !redAtShippedHead) continue
     // A parent/conflict event whose base is already an ancestor of HEAD is satisfied by the
     // tree. It is not work; consume it without spending a pass, and record the moved base.
     if (event.kind === "parent" || event.kind === "merge-conflict") {
@@ -1142,9 +1148,14 @@ export const watchOnce = async (input: {
         continue
       }
     }
-    // A build pass forwards through tickets. CI is a landing gate; a red check is not work
-    // until the workstream is ready to land, and a stale check-failed task is retired here.
-    if (record.phase === "build" && event.kind === "check-failed") {
+    // A build pass forwards through tickets, and CI on work still in flight is noise. But a red
+    // check at the head the record already shipped is not noise: it is the only signal that the
+    // last pass left the branch broken. Consuming it in build left permissions with eight failing
+    // checks, an empty queue and nobody told — the expensive version of the wrong answer.
+    const shippedRed =
+      event.kind === "check-failed" &&
+      (event.payload as { readonly headSha?: unknown } | undefined)?.headSha === record.head
+    if (record.phase === "build" && event.kind === "check-failed" && !shippedRed) {
       if (previous === undefined)
         await appendEvent({
           id: input.id,
