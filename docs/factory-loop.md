@@ -217,12 +217,21 @@ running pass, so a critical path beats every interval and an idle one goes quiet
   that requires a body shape must validate it before any policy reads it, and a request the app will
   never accept must be rejected at the edge. Recorded here because it is the SOW's code, not the
   harness's; the harness's part is that a pass should be able to cite the class when it fixes one.
-- **A schema keyword the target ignores, and a union the converter flattens.** The document declares
-  `openapi: 3.1.0` while fields use `nullable: true` (3.0 syntax, ignored in 3.1), and eleven money
-  fields vanished from one response with no error at all. Measured on the installed fast-json-stringify
-  5.16.1: `nullable: true`, `type: ["number","null"]` and `anyOf: [number, null]` ALL serialize a null
-  correctly — so the serializer is innocent and the flattening is in the openapi→fastify conversion.
-  The rules stand either way: a 3.1 document must not use `nullable` (reject or rewrite it), and a union
-  type must survive conversion, because 'number or null' being inexpressible is inherited by every
-  consumer downstream.
+- **A nullable number either survives the whole chain or it silently disappears.** Eleven money fields
+  left one response with no error anywhere: the document says `openapi: 3.1.0` while fields use
+  `nullable: true` (3.0 syntax, ignored in 3.1).
+
+  _Established:_ fast-json-stringify 5.16.1 preserves a null number for `type: number` (with
+  `nullable: true`), `type: ["number", "null"]` and `anyOf: [number, null]` — measured against the
+  installed copy, value in and value out. The drop is upstream of the serializer.
+
+  _Next, and it is a read rather than a rule:_ walk the registered 201 schema into
+  `properties.<field>` and print the object — not its size, not a substring. `{type:'number'}` there,
+  with the union in the YAML, names the converter; the union there means the loss is elsewhere.
+
+  The rule that stands without that read: **nothing between the YAML and the wire reports it**, which
+  is why conformance is the only witness — a keyword the target ignores and a union a converter
+  flattens both fail silently, and both are invisible to every test that does not compare the document
+  against the response.
+
 - **Multi-repo projects.** One project, two repos, two factories? The funnel says one PR; the dep tree may not.
