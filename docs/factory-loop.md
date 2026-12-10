@@ -185,6 +185,10 @@ running pass, so a critical path beats every interval and an idle one goes quiet
   measured without a build measures the code it replaced; and a package can ship the same checker
   twice (`dist/index.js` and `dist/adapters/mocha.js` each had `checkConformance`), so a patch to one
   changes neither in practice. Both make a correct pass look wrong, and both cost an hour each.
+- **a lock that is owned is not a fleet that runs.** A live pid holding `shop.lock` is owned, correctly —
+  but a daemon whose worker path does not resolve holds every slot while every pass fails, and the lock
+  looks healthy the whole time. Ownership is `ps`; runnability is `ls` on the worker. One command, and
+  it is the same rule as `ls-remote` for a push and a runner lookup for a test.
 - a count reported without its unit. `filesTouched` is the paths the commit names, where a rename
   is one entry (`R093 old → new`); `git status` names both ends, so the same change reads as two
   paths in one place and three in another. Neither is wrong, and a reader told which is being
