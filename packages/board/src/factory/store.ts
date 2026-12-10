@@ -232,9 +232,17 @@ export const Workstream = Schema.Struct({
    */
   allowForeignPaths: Schema.optional(Schema.Array(Schema.String)),
   /**
-   * PR numbers that must land before this one. A stream blocked by a base is blocked by an
-   * ORDER, not by work, and the order is a fact about the stack: #1862 → #1874 → #1921 is a
-   * real chain because the middle branch carries the module and the seed the others need.
+   * PR numbers that must land before this one.
+   *
+   * Not the same as `base`. A branch can sit several hops down the stack — project-creation's PR
+   * is based on projects-list, which is based on permissions — so what a human sequences is the
+   * TRANSITIVE order (#1862 → #1875 → #1943), and the immediate base names only one hop of it.
+   *
+   * A stream blocked by a base is blocked by an order, not by work. The field exists so that
+   * order is readable from the record instead of rediscovered by every pass.
+   *
+   * And `no checks reported` is a human reading, not an event: an empty rollup emits nothing, so
+   * a draft cannot manufacture a red check to chase.
    */
   mergeAfter: Schema.optional(Schema.Array(Schema.Number)),
   ignore: Schema.optional(
