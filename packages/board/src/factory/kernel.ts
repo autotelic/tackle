@@ -1052,6 +1052,7 @@ const promptOf = (input: {
                   "` as the first command of this pass. It is the definition of this fixture being ready — not a liveness check. If it fails, report one line naming the command and the failure and stop; do not spend the pass discovering it later.",
               ]),
           "If a brief needs a tool you do not see, LIST the tools first and quote the list in `$FACTORY_COMMIT_BODY`; a capability is what the tool answers to, and a pass that reports one absent without printing the catalogue is guessing. The running app is reachable from a pass: `browse` is a global MCP server, connected, exposed through codemode. Its tools are `execute`, `status` and `tabs` under `mcp__browse__*` — there is no tool literally named `screenshot`, which is why a walk pass reported that none existed. Drive and capture through `mcp__browse__execute`, and if the server reports disconnected, say so in one line rather than reporting the capability as absent.",
+          "If the factory refuses to ship (`ShipPathRefused`, `DirtyWorktree`, `ConflictMarkers`, `ShipPathRefused` after a merge), DO NOT reset, checkout, clean or stash: the tree is staged and HEAD is untouched, and a reset throws away a merge you just made. Report the refusal in one line and stop; the next pass or a human continues from the tree you left.",
           "Do not stage, commit, or push. The factory stages tracked changes and new source files beside them at pass end. The worktree root is not a scratch pad: put probes and throwaway scripts in /tmp, never in the repository.",
           "Do not run recursive secret scans over /home, /opt, /room, or the filesystem root: the room mounts the Pi runtime and its own journal there. To check tracked files for credentials, use `git ls-files -z | xargs -0 grep -l ...` from /workspace, never a recursive scan of the whole guest.",
           "In a bound room, /workspace is the git checkout and git is on PATH with the linked worktree's gitdir mounted. Use `git status --short` and `git log -1 --oneline` only to orient; do not use `git grep`, `git ls-files`, or repo-wide scans, and do not search the filesystem for .git, look for a JavaScript git library, or install git. The room's 30s V8 CPU bucket is per VM, and git-heavy orientation spends it before the ticket.",
@@ -2820,9 +2821,12 @@ const reportPushDrift = async (input: {
   const shown = ((remote.stdout ?? "").trim().split("\n")[0] ?? "").split(/\s+/u)[0] ?? ""
   if (shown === head) return
   console.log(
-    "factory: " + record.id + " checkpoint moved, remote did not (local " +
+    "factory: " +
+      record.id +
+      " checkpoint moved, remote did not (local " +
       head.slice(0, 8) +
-      ", remote " + (shown === "" ? "none" : shown.slice(0, 8)) +
+      ", remote " +
+      (shown === "" ? "none" : shown.slice(0, 8)) +
       ") — the ship reported the work, not the delivery",
   )
 }
