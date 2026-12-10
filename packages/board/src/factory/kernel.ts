@@ -1044,6 +1044,13 @@ const promptOf = (input: {
           "A red test found during build costs a turn and a re-run; the same test at landing costs one turn for the whole PR. Building is the throughput phase; verification is a phase.",
           "Build may leave code that does not compile or fails its own test; the factory ships it, and that is expected. The first ready may be red. That is the gate working.",
           "A desk card is a question a human answers: the title IS the question, the body carries the evidence and what each choice costs. Never raise a card to test the path, and never leave the title as a placeholder — a card titled `probe` spends a human decision and answers nothing.",
+          ...(input.record.fixture?.probe === undefined
+            ? []
+            : [
+                "Before the brief, run `" +
+                  input.record.fixture.probe +
+                  "` as the first command of this pass. It is the definition of this fixture being ready — not a liveness check. If it fails, report one line naming the command and the failure and stop; do not spend the pass discovering it later.",
+              ]),
           "If a brief needs a tool you do not see, LIST the tools first and quote the list in `$FACTORY_COMMIT_BODY`; a capability is what the tool answers to, and a pass that reports one absent without printing the catalogue is guessing. The running app is reachable from a pass: `browse` is a global MCP server, connected, exposed through codemode. Its tools are `execute`, `status` and `tabs` under `mcp__browse__*` — there is no tool literally named `screenshot`, which is why a walk pass reported that none existed. Drive and capture through `mcp__browse__execute`, and if the server reports disconnected, say so in one line rather than reporting the capability as absent.",
           "Do not stage, commit, or push. The factory stages tracked changes and new source files beside them at pass end. The worktree root is not a scratch pad: put probes and throwaway scripts in /tmp, never in the repository.",
           "Do not run recursive secret scans over /home, /opt, /room, or the filesystem root: the room mounts the Pi runtime and its own journal there. To check tracked files for credentials, use `git ls-files -z | xargs -0 grep -l ...` from /workspace, never a recursive scan of the whole guest.",
@@ -1343,6 +1350,29 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     (await portRefuses({ port: fixture.port, host: fixture.host ?? "127.0.0.1" }))
   )
     return { ok: false, reason: fixtureRefusal(fixture) }
+  // A declared probe is what readiness means here: the command the pass would run first. A port
+  // that answers and a `/health` that returns 200 both passed while this app could not decrypt a
+  // single row, so the fixture is ready only when its probe succeeds.
+  if (fixture?.probe !== undefined) {
+    const run = spawnSync("/bin/sh", ["-c", fixture.probe], {
+      cwd: record.path,
+      encoding: "utf8",
+      timeout: 180_000,
+    })
+    if ((run.status ?? -1) !== 0) {
+      const tail = ((run.stderr ?? "").trim() || (run.stdout ?? "").trim()).split("\n").slice(-2)
+      return {
+        ok: false,
+        reason:
+          "FixtureNotReady: `" +
+          fixture.probe +
+          "` failed (exit " +
+          String(run.status) +
+          ") — " +
+          tail.join(" ").slice(0, 200),
+      }
+    }
+  }
   if (record.phase === "blocked") {
     // A refusal that names the state and not the question is the failure every chief reported:
     // "WorkstreamBlocked" is not an answer to "why can I not run this".

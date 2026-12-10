@@ -124,6 +124,13 @@ export const Workstream = Schema.Struct({
       port: Schema.Finite,
       /** The command that brings it back; named in the refusal so the error is the fix. */
       start: Schema.optional(Schema.String),
+      /**
+       * The command that DEFINES readiness: the first thing a pass would do with the fixture
+       * (`dev:generate-token <persona>`, the tour's opening query). Not a liveness check — a probe
+       * that answers "is the process up" is exactly the check that passed while the app was
+       * unusable. Absent means unknown, never ready.
+       */
+      probe: Schema.optional(Schema.String),
     }),
   ),
   /** The session a finished pass reports to; absent is a workstream nobody is told about. */
