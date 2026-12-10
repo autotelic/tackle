@@ -15,6 +15,17 @@ const PR_VERB =
 const CODE_SHAPE =
   /\b(?:test|tests|spec|function|component|query|migration|schema|endpoint|route|handler|import|type|build|config|fix|fixes|implement|refactor|rename)\b|[\w.-]+\/[\w./-]+\.(?:ts|tsx|js|jsx|mjs|json|md|sql|ya?ml)/iu
 
+/**
+ * Whether a brief asks for gate work the build phase forbids.
+ *
+ * In build a pass may not run tests, lint, jig or joggle; a brief that asks for them no-works and
+ * the slot is lost. Refusing the shape at queue time names the phase a human can change.
+ */
+const GATE_WORK =
+  /\b(?:pnpm\s+(?:test|lint)|npm\s+test|run the (?:tests|suite)|jig\s+check|joggle|spec-check|policy[- ]snapshots?|read CI|check CI)\b/iu
+
+export const briefNeedsGates = (text: string): boolean => GATE_WORK.test(text)
+
 export const briefNotCodeShaped = (text: string): boolean =>
   (TICKET_VERB.test(text) || PR_VERB.test(text)) && !CODE_SHAPE.test(text)
 

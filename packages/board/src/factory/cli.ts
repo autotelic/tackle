@@ -33,6 +33,7 @@ import {
   type Provenance,
 } from "./events.ts"
 import {
+  briefNeedsGates,
   briefNotCodeShaped,
   namedTickets,
   parseBullets,
@@ -823,6 +824,17 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     // prose line with no work in it became a pass of its own. `--split` is the explicit way back
     // to one event per bullet, for the case where the list really is several jobs.
     const whole = parsed.values.split !== true
+    // A gate brief in build cannot run: the phase forbids tests, lint, jig and joggle, so the pass
+    // no-works and the slot is lost. Name the phase at queue time — a human can act on that.
+    if (whole && briefNeedsGates(text)) {
+      const target = await readWorkstream({ id: parsed.values.id })
+      if (target?.phase === "build")
+        console.log(
+          "factory: warning: BriefWrongPhase — this brief runs gates, and " +
+            target.id +
+            " is in build, where the pass may not run them. Move it to compress, or make it a ready/check-failed brief, or the pass will record no work.",
+        )
+    }
     if (text.trim() === "-") {
       // Inline code in a brief is ordinary prose, and `--text "…`cp`x`…"` runs the shell before the
       // factory sees it. `-` reads stdin, so a caller can pipe or heredoc-quote and no substitution
