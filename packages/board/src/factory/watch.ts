@@ -949,6 +949,18 @@ export interface WatchOutcome {
  * @param input - the workstream, worker command, timestamp, and optional source overrides.
  * @returns the appended event ids and the pass outcomes.
  */
+/** The head a check event is about: the payload names it `headSha` or `headRefOid`. */
+const headOfEvent = (event: {
+  readonly payload?: unknown
+  readonly headSha?: string | undefined
+}): string | undefined => {
+  const payload = event.payload as
+    | { readonly headSha?: unknown; readonly headRefOid?: unknown }
+    | undefined
+  const value = payload?.headSha ?? payload?.headRefOid ?? event.headSha
+  return typeof value === "string" ? value : undefined
+}
+
 export const watchOnce = async (input: {
   readonly id: string
   readonly worker?: string | undefined
@@ -1118,9 +1130,11 @@ export const watchOnce = async (input: {
     // A consumed check at the head the record already shipped is still red: the row is one per
     // signature, so re-arming it is the only way the work returns. Everything else consumed stays
     // consumed — that is what a retirement means.
+    // The polled event is `check`; the work it derives is the `check-failed:<head>` task. Both
+    // shapes count here, or a consumed `check` returns early and the task is never derived.
     const redAtShippedHead =
-      event.kind === "check-failed" &&
-      (event.payload as { readonly headSha?: unknown } | undefined)?.headSha === record.head
+      (event.kind === "check" || event.kind === "check-failed") &&
+      headOfEvent(event) === record.head
     if (previous?.status === "consumed" && !redAtShippedHead) continue
     // A parent/conflict event whose base is already an ancestor of HEAD is satisfied by the
     // tree. It is not work; consume it without spending a pass, and record the moved base.
@@ -1152,9 +1166,7 @@ export const watchOnce = async (input: {
     // check at the head the record already shipped is not noise: it is the only signal that the
     // last pass left the branch broken. Consuming it in build left permissions with eight failing
     // checks, an empty queue and nobody told — the expensive version of the wrong answer.
-    const shippedRed =
-      event.kind === "check-failed" &&
-      (event.payload as { readonly headSha?: unknown } | undefined)?.headSha === record.head
+    const shippedRed = event.kind === "check-failed" && headOfEvent(event) === record.head
     if (record.phase === "build" && event.kind === "check-failed" && !shippedRed) {
       if (previous === undefined)
         await appendEvent({
