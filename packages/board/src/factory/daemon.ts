@@ -159,7 +159,7 @@ const reconcileReceipt = async (input: {
     )
     if (landed && events.length > 0)
       await consumeEvents({ id: input.id, ids: events, home: input.home })
-    console.log(
+    say(
       "factory daemon: " +
         input.id +
         " closed interrupted receipt pass " +
@@ -171,6 +171,8 @@ const reconcileReceipt = async (input: {
 }
 
 /** Poll every workstream until stopped; this is the always-on shop, not a session. */
+const say = (line: string): void => console.log(new Date().toISOString() + " " + line)
+const sayError = (line: string): void => console.error(new Date().toISOString() + " " + line)
 export const runDaemon = async (input: {
   readonly worker: string
   readonly intervalMs: number
@@ -218,7 +220,7 @@ export const runDaemon = async (input: {
           startPass: false,
         })
         if (outcome.appended.length > 0)
-          console.log(
+          say(
             "factory daemon: " +
               record.id +
               " appended " +
@@ -227,7 +229,7 @@ export const runDaemon = async (input: {
               outcome.passes.length,
           )
       } catch (cause: unknown) {
-        console.error("factory daemon: " + record.id + " " + String(cause))
+        sayError("factory daemon: " + record.id + " " + String(cause))
       }
       await new Promise((resolve) => setTimeout(resolve, input.intervalMs))
     }
@@ -247,7 +249,7 @@ export const runDaemon = async (input: {
             home: input.home,
           })
           if (outcome.appended.length > 0)
-            console.log(
+            say(
               "factory daemon: " +
                 record.id +
                 " appended " +
@@ -256,7 +258,7 @@ export const runDaemon = async (input: {
                 outcome.passes.length,
             )
         } catch (cause: unknown) {
-          console.error("factory daemon: " + record.id + " " + String(cause))
+          sayError("factory daemon: " + record.id + " " + String(cause))
         }
       }),
     )
@@ -291,7 +293,7 @@ export const runDaemon = async (input: {
         const orphaned = lockPid === process.pid && running === undefined && lockAge > 120_000
         if (!alive(lockPid) || orphaned) {
           await rm(lock, { force: true })
-          console.log(
+          say(
             "factory daemon: " +
               record.id +
               (orphaned
@@ -305,17 +307,17 @@ export const runDaemon = async (input: {
       void sweepDirty({ id: record.id, at, home: input.home })
         .then((swept) => {
           if (swept.commit !== undefined)
-            console.log("factory daemon: " + record.id + " swept " + swept.commit)
+            say("factory daemon: " + record.id + " swept " + swept.commit)
           else if (!swept.ok)
-            console.error("factory daemon: " + record.id + " sweep " + (swept.reason ?? "failed"))
+            sayError("factory daemon: " + record.id + " sweep " + (swept.reason ?? "failed"))
         })
         .then(() => queueOpenSet({ id: record.id, at, home: input.home }))
         .then((result) => {
           if (result.queued.length > 0)
-            console.log("factory daemon: " + record.id + " open-set queued " + result.queued.length)
+            say("factory daemon: " + record.id + " open-set queued " + result.queued.length)
           // Printed, never stored: the count is read once, by whoever is watching the log.
           if (result.suppressed > 0)
-            console.log(
+            say(
               "factory daemon: " +
                 record.id +
                 " suppressed " +
@@ -326,7 +328,7 @@ export const runDaemon = async (input: {
             )
         })
         .catch((cause: unknown) => {
-          console.error("factory daemon: " + record.id + " open-set " + String(cause))
+          sayError("factory daemon: " + record.id + " open-set " + String(cause))
         })
         .finally(() => driving.delete(record.id))
     }
@@ -385,7 +387,7 @@ export const runDaemon = async (input: {
           )
           if (write === undefined) return false
           dropped.push({ identifier, at: emitted, writeAt: write.at })
-          console.log(
+          say(
             "factory daemon: " +
               record.id +
               " dropped " +
@@ -483,10 +485,30 @@ export const runDaemon = async (input: {
             why.join(" ")
           if (line !== lastNoPick) {
             lastNoPick = line
-            console.log(line)
+            say(line)
           }
         }
       }
+      // The decision, at the moment it is made: what was chosen, out of what, with the slots the
+      // scheduler saw. Without this the only evidence is that no pass started, which is the same
+      // from a wrong decision, a skipped stream, and a dead tick.
+      if (choice !== null)
+        say(
+          "factory daemon: pick " +
+            choice.workstream +
+            " event=" +
+            choice.event.id.slice(0, 48) +
+            " candidates=" +
+            String(
+              workstreams.filter(
+                (workstream) => workstream.pending.length > 0 && workstream.phase !== "done",
+              ).length,
+            ) +
+            " slots=" +
+            String(slotsSeen.held) +
+            "/" +
+            String(slotsSeen.limit),
+        )
       if (choice === null || dispatching.has(choice.workstream)) return
       const event = events.get(choice.workstream + "\u0000" + choice.event.id)
       if (event === undefined) return
@@ -504,7 +526,7 @@ export const runDaemon = async (input: {
         .then(async (outcome) => {
           if (outcome.passes.length > 0) {
             await recordPassStart({ id: choice.workstream, at, home })
-            console.log(
+            say(
               "factory daemon: dispatched " +
                 choice.workstream +
                 " " +
@@ -516,11 +538,11 @@ export const runDaemon = async (input: {
           }
         })
         .catch((cause: unknown) => {
-          console.error("factory daemon: dispatch " + String(cause))
+          sayError("factory daemon: dispatch " + String(cause))
         })
         .finally(() => dispatching.delete(choice.workstream))
     } catch (cause: unknown) {
-      console.error("factory daemon: dispatch " + String(cause))
+      sayError("factory daemon: dispatch " + String(cause))
     } finally {
       scanning = false
     }
