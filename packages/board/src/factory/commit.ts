@@ -1,5 +1,6 @@
+import { existsSync } from "node:fs"
 import { spawnSync } from "node:child_process"
-import { dirname, basename } from "node:path"
+import { dirname, basename, join } from "node:path"
 import { readEvents, type Event } from "./events.ts"
 
 /**
@@ -573,6 +574,28 @@ export const authoredPaths = (input: {
 }
 
 /** Test files among the shipped paths: the ones a scoped run can check in seconds. */
+/**
+ * The runner that owns a test file, found from the file upward.
+ *
+ * pnpm hoists binaries per PACKAGE: a workspace root with fifteen entries had no mocha, while
+ * `services/rest/node_modules/.bin` had it. Looking only at the root printed `not run`, the pass
+ * shipped five times red, and the receipt was truthful the whole way.
+ */
+export const runnerFor = (input: {
+  readonly root: string
+  readonly file: string
+}): { readonly dir: string; readonly command: string } | undefined => {
+  const parts = input.file.split("/")
+  let current = input.root
+  for (let depth = parts.length - 1; depth >= 0; depth -= 1) {
+    current = depth === 0 ? input.root : join(input.root, ...parts.slice(0, depth))
+    for (const name of ["vitest", "jest", "mocha"]) {
+      const candidate = join(current, "node_modules", ".bin", name)
+      if (existsSync(candidate)) return { dir: current, command: candidate }
+    }
+  }
+  return undefined
+}
 export const testTargetsOf = (paths: ReadonlyArray<string>): ReadonlyArray<string> =>
   paths.filter(
     (path) =>

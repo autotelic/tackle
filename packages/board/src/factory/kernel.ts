@@ -32,6 +32,7 @@ import {
   selectShipPaths,
   stageShipPaths,
   subjectFor,
+  runnerFor,
   testFilesOf,
   testTargetsOf,
   unexplainedPaths,
@@ -2315,32 +2316,57 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
         // a red spec without noticing. It never blocks the ship (Ted's rule is about suites and
         // replays); it makes the pass say what it saw, in the commit body and on the receipt.
         const testFiles = testTargetsOf(selection.paths)
+        let unrunnable: string | undefined
         if (testFiles.length > 0) {
-          const runner = [
-            "node_modules/.bin/vitest",
-            "node_modules/.bin/jest",
-            "node_modules/.bin/mocha",
-          ].find((candidate) => existsSync(join(record.path, candidate)))
-          if (runner !== undefined) {
-            const vitest = runner.endsWith("vitest")
+          // Group by the package that owns each file: one runner per group, cwd at that package.
+          const groups = new Map<string, { command: string; files: Array<string> }>()
+          for (const file of testFiles) {
+            const runner = runnerFor({ root: record.path, file })
+            if (runner === undefined) {
+              unrunnable = file
+              continue
+            }
+            const group = groups.get(runner.dir) ?? { command: runner.command, files: [] }
+            group.files.push(file)
+            groups.set(runner.dir, group)
+          }
+          let passing = 0
+          let failing = 0
+          let exit = 0
+          for (const [dir, group] of groups) {
+            const vitest = group.command.endsWith("vitest")
             const run = spawnSync(
-              join(record.path, runner),
-              vitest ? ["run", "--reporter=basic", ...testFiles] : [...testFiles],
-              { cwd: record.path, encoding: "utf8", timeout: 180_000 },
+              group.command,
+              vitest ? ["run", "--reporter=basic", ...group.files] : [...group.files],
+              { cwd: dir, encoding: "utf8", timeout: 180_000 },
             )
-            // The counts are the evidence; the exit code is the verdict. `tests shipped: 1` names an
-            // inventory, and a red file named that way reads as done — two passes shipped a red spec
-            // under exactly that line.
             const output = (run.stdout ?? "") + "\n" + (run.stderr ?? "")
-            const passing = /Tests\s+(?:\d+ failed \| )?(\d+) passed/u.exec(output)
-            const failing = /Tests\s+(\d+) failed/u.exec(output)
-            selfCheck = {
-              files: testFiles,
-              exit: run.status ?? -1,
-              ...(passing === null ? {} : { passing: Number(passing[1]) }),
-              ...(failing === null ? {} : { failing: Number(failing[1]) }),
+            const passed = /Tests\s+(?:\d+ failed \| )?(\d+) passed/u.exec(output)
+            const failed = /Tests\s+(\d+) failed/u.exec(output)
+            if (passed !== null) passing += Number(passed[1])
+            if (failed !== null) failing += Number(failed[1])
+            if ((run.status ?? -1) !== 0) exit = run.status ?? -1
+          }
+          // A test file named in a receipt that never ran is the same shape as `committed` without
+          // `pushed`: a word that reads as a verdict. Name the package instead of shipping anyway.
+          if (unrunnable !== undefined) {
+            const failedReceipt: Receipt = {
+              ...receipt,
+              status: "failed",
+              exit: -1,
+              noWork: true,
+            }
+            await writeReceipt({ id: input.id, receipt: failedReceipt, home: input.home })
+            return {
+              ok: false,
+              reason:
+                "NoTestRunner: " +
+                unrunnable +
+                " is a test file and no runner exists in its package — name the package's test script instead of shipping a test nothing ran",
+              receipt: failedReceipt,
             }
           }
+          if (groups.size > 0) selfCheck = { files: testFiles, exit, ...{ passing, failing } }
         }
         const body = [
           ...(generated

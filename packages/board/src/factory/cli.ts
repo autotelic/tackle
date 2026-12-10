@@ -1314,7 +1314,9 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     console.log(
       "factory: " +
         record.id +
-        (numbers.length === 0 ? " merges any time" : " merges after " + numbers.map((n) => "#" + String(n)).join(", ")),
+        (numbers.length === 0
+          ? " merges any time"
+          : " merges after " + numbers.map((n) => "#" + String(n)).join(", ")),
     )
     return
   }
