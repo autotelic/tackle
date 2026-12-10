@@ -113,7 +113,7 @@ const usage = [
   "  factory usage [--json]",
   "  factory fleet [--json]",
   "  factory event --id <id> --kind <kind> [--payload <json>] [--at <iso>] [--source linear|chat|signal --ref <ref> --title <text> --evidence <passage>]",
-  "  factory queue --id <id> [--text <brief> | --file <path>] [--split] [--source chat|signal] [--at <iso>]",
+  "  factory queue --id <id> [--text <brief> | --text - (stdin) | --file <path>] [--split] [--source chat|signal] [--at <iso>]",
   "  factory event retire --id <id> --event <event-id>",
   "  factory fixture --id <id> --port <n> [--host <h>] [--start <command>] | --clear",
   "  factory event resolve --id <id> --event <event-id> --reason <text>",
@@ -205,6 +205,13 @@ const writeOperator = async (input: {
   readonly home?: string | undefined
   readonly control?: true | undefined
 }): Promise<void> => writeWorkstream({ ...input, control: true })
+
+/** Read a brief piped on stdin, so a shell never interprets its text. */
+const readStdin = async (): Promise<string> => {
+  const chunks: Array<Buffer> = []
+  for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk as Uint8Array))
+  return Buffer.concat(chunks).toString("utf8")
+}
 
 const fail = (message: string): never => {
   console.error("factory: " + message)
@@ -798,7 +805,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     })
     if (parsed.values.id === undefined) return fail("queue needs --id")
     if (!isSource(parsed.values.source)) return fail("--source must be linear, chat or signal")
-    const text =
+    let text =
       parsed.values.text ??
       (parsed.values.file === undefined ? "" : await readFile(parsed.values.file, "utf8"))
     // A brief is one event. Splitting was the default once, and it turned a bulleted brief into
@@ -806,6 +813,12 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     // prose line with no work in it became a pass of its own. `--split` is the explicit way back
     // to one event per bullet, for the case where the list really is several jobs.
     const whole = parsed.values.split !== true
+    if (text.trim() === "-") {
+      // Inline code in a brief is ordinary prose, and `--text "…`cp`x`…"` runs the shell before the
+      // factory sees it. `-` reads stdin, so a caller can pipe or heredoc-quote and no substitution
+      // can happen anywhere in the path.
+      text = await readStdin()
+    }
     if (text.trim() === "") return fail("queue needs a brief in --text or --file")
     // Two tickets in one brief is two passes' worth of work in one pass's budget: the pass re-derives
     // both, commits neither, and the wall clock is spent. Refuse it where the brief enters, and name

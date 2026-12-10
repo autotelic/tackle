@@ -1576,6 +1576,17 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     // A refusal that exists only in the daemon log is a refusal nobody can act on; `status --json`
     // serves this as `dirty`.
     await writeFile(dirtyNote, JSON.stringify({ at: input.at, paths: unexplained, reason }) + "\n")
+    // A refusal that preserves work is a different animal from one that hides it, and the
+    // difference is countable: EFS had a real `security: []` fix sitting as unexplained dirt when
+    // the guard refused. Say what was kept, in the log the operator already reads.
+    console.log(
+      "factory: " +
+        record.id +
+        " dirty refusal kept " +
+        String(unexplained.length) +
+        " path(s): " +
+        unexplained.slice(0, 3).join(", "),
+    )
     return { ok: false, reason }
   }
   await rm(dirtyNote, { force: true }).catch(() => undefined)
