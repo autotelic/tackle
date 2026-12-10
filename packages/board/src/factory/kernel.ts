@@ -2746,7 +2746,17 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
       " | pushed " +
       (pushed ? currentHead.slice(0, 8) : "no") +
       " | merged " +
-      (merging ? "yes" : "no") +
+      // The base is already local after the pass's own fetch, so the ancestor check is a ref
+      // comparison, not a round trip — and it answers "did the base come into this branch", which
+      // a merge command completing does not. A stale `origin/<base>` yields a false "no", which is
+      // the honest direction: a stale base is worth knowing before a pass claims it merged.
+      (spawnSync(
+        "git",
+        ["-C", record.path, "merge-base", "--is-ancestor", "origin/" + record.base, "HEAD"],
+        { encoding: "utf8" },
+      ).status === 0
+        ? "yes"
+        : "no") +
       " | tested " +
       (selfCheck === undefined
         ? "not run"
