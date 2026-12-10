@@ -357,6 +357,8 @@ export interface Receipt {
    * touched red says so here, and `red: true` is the one field a chief can read without the
    * diff. Two passes shipped a red spec in a row before this existed.
    */
+  /** committed / pushed / merged / tested, as facts on one line. */
+  readonly facts?: string | undefined
   readonly selfCheck?:
     | {
         readonly files: ReadonlyArray<string>
@@ -2734,6 +2736,27 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     ...(merging ? { hook: "skipped-merge" as const } : {}),
     pushed,
     pushedAt: pushed ? commitAt : undefined,
+    // The four inventory words in one place, each as a fact rather than a conclusion: committed,
+    // pushed, merged, tested. Every one of them read as a verdict tonight — 'committed' without
+    // push, 'merged' without green, 'shipped' without passing — and a single line is the only
+    // place where a reader cannot take the first three as the fourth.
+    facts:
+      "committed " +
+      (currentHead !== startHead ? currentHead.slice(0, 8) : "none") +
+      " | pushed " +
+      (pushed ? currentHead.slice(0, 8) : "no") +
+      " | merged " +
+      (merging ? "yes" : "no") +
+      " | tested " +
+      (selfCheck === undefined
+        ? "not run"
+        : String(selfCheck.files.length) +
+          " file(s), " +
+          String(selfCheck.passing ?? 0) +
+          " passing" +
+          (selfCheck.failing === undefined || selfCheck.failing === 0
+            ? ""
+            : ", " + String(selfCheck.failing) + " FAILING")),
     quality: { before, after, regressed },
     journal,
     ...(linearWrites.length === 0 ? {} : { linearWrites }),
@@ -2765,6 +2788,7 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     ...(compress === undefined ? {} : { compress }),
   }
   await writeReceipt({ id: record.id, receipt: done, home: input.home })
+  if (done.facts !== undefined) console.log("factory: " + record.id + " " + done.facts)
   await consumeEvents({ id: record.id, ids: receipt.events, home: input.home })
   // The record must describe the branch the receipt just pushed, not the adopt-time snapshot.
   // A successful branch push makes the current head the PR head; a failed push must not move it.
