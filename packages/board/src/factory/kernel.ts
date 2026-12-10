@@ -2069,7 +2069,10 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
             status: "failed",
             exit: -1,
             journal,
-            filesTouched: conflicts,
+            // The whole staged tree, not only the refused paths: a pass that stops on a refusal
+            // leaves the tree staged, and the next pass's `strictDirty` asks this receipt to
+            // explain it. Naming three of eighty would deadlock the pair.
+            filesTouched: selection.paths,
           }
           await writeReceipt({ id: input.id, receipt: failed, home: input.home })
           return { ok: false, reason: "ConflictMarkers: " + conflicts.join(", "), receipt: failed }
@@ -2239,7 +2242,9 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
             status: "failed",
             exit: -1,
             journal,
-            filesTouched: foreign.map((entry) => entry.path),
+            // The whole staged tree, for the same reason: the refusal stops the pass with the
+            // tree staged, and the next pass must find every path explained here.
+            filesTouched: selection.paths,
           }
           await writeReceipt({ id: input.id, receipt: failed, home: input.home })
           return {
