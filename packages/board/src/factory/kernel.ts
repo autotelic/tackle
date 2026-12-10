@@ -359,6 +359,8 @@ export interface Receipt {
    */
   /** committed / pushed / merged / tested, as facts on one line. */
   readonly facts?: string | undefined
+  /** A pass whose brief was answered without a code change: the event is done, the report is the work. */
+  readonly consumed?: boolean | undefined
   readonly selfCheck?:
     | {
         readonly files: ReadonlyArray<string>
@@ -2571,6 +2573,29 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
         home: input.home,
       })
       return { ok: false, reason: "blocked-on-desk", receipt: failed }
+    }
+    // A pass that reported an answer has done its job even with no diff: a tour writes evidence,
+    // not code, and 'no code' is not 'no answer'. Leaving the event pending started the same walk
+    // three times (#38–#40) until a human retired it — a loop the harness can see and refuse.
+    const reportedBody = await readFile(process.env["FACTORY_COMMIT_BODY"] ?? "", "utf8").catch(
+      () => "",
+    )
+    const answeredNoWork = reportedBody.trim() !== ""
+    if (answeredNoWork) {
+      await consumeEvents({ id: record.id, ids: receipt.events, home: input.home })
+      const reportedReceipt: Receipt = {
+        ...failed,
+        consumed: true,
+        // Not a productive pass by the commit definition, and not silent either: the report is
+        // the artefact, and the receipt says which kind of answer this was.
+        noWork: true,
+      }
+      await writeReceipt({ id: input.id, receipt: reportedReceipt, home: input.home })
+      return {
+        ok: false,
+        reason: "reported-no-code: answer written to the body, event consumed",
+        receipt: reportedReceipt,
+      }
     }
     const stalled = await priorNoWork({ id: record.id, pass: pass - 1, home: input.home })
     // Three read-only passes on the same event is a loop, not a queue: stop offering it.
