@@ -234,4 +234,17 @@ running pass, so a critical path beats every interval and an idle one goes quiet
   flattens both fail silently, and both are invisible to every test that does not compare the document
   against the response.
 
+- **A response can be legitimately smaller than the handler's return value.** The eleven 'dropped'
+  money fields were REDACTED, not dropped: the handler returned them, fast-json-stringify serialised
+  them (measured: null numbers survive every spelling), and the `onSend` redaction plugin removed them
+  for the non-owner side. A type change that changes nothing is the tell — a filter lives downstream of
+  the type. The checker compared handler body to sent body and could not see redaction, so a correct
+  response read as a gap; allow-listing by reflex is what that teaches.
+
+  Preferred fix, because it is the night's rule applied: teach the checker the redaction table
+  (`FIELDS_HIDDEN_FROM` imported from the domain package) and subtract hidden fields for the caller's
+  side before reporting — one source, so the checker's knowledge cannot drift from the app's. A
+  per-field suppression list is the fallback: it grows silently and its entries are indistinguishable
+  from real gaps.
+
 - **Multi-repo projects.** One project, two repos, two factories? The funnel says one PR; the dep tree may not.
