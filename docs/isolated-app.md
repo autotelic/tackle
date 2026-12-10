@@ -69,6 +69,29 @@ not production ones.
 - Point `DATABASE_URL` at the instance's own container and port.
 - Never read another workstream's env; an instance that shares a database is not isolated.
 
+## 6a. The key is part of the fixture, and one database per instance
+
+A boot that answers `/health` while every encrypted column is unreadable is running, not ready.
+The measured case: the tour died on a **KEK mismatch** — the test database's encrypted columns are
+seeded under a deterministic test key (`sha256("test-seed-shakti-v2")`), the first boot generated a
+random `B64_KEY_ENCRYPTION_KEY` and re-keyed the data, and rotating `.env` to the test key
+afterwards could not help because the rows were already keyed differently. Every later datakey
+read failed with `ERR_OSSL_BAD_DECRYPT`; `dev:generate-token` never produced a token.
+
+Two guarantees follow, and neither is optional:
+
+1. **KEK parity with the seed.** The generator derives the app's key exactly as the seed script
+   does — never random — and the instance refuses to boot when app and database disagree. A silent
+   re-key turns a fixture into a different fixture, and every command after it decrypts rubbish.
+2. **One database per instance.** With every stream pointed at the same server, an instance can only
+   fix its own key by resetting a database four other streams are using. A per-instance database
+   name, created and seeded by the same script, removes the whole class.
+
+The rule underneath both: **health is not readiness.** A port that answers and a process that is
+up are properties of the machine; readiness is that the thing the pass was started for can be done.
+Where a fixture declares a port, the pass also needs to know what the app must be able to do through
+it — and the failure above is why `200 OK` is not an answer.
+
 ## 7. Name it, and make teardown idempotent
 
 Every isolated instance needs a name, a port, a container set and a teardown that can run twice.
