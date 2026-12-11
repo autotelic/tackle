@@ -44,6 +44,7 @@ test("a hosted create maps to the template and arch, and returns the provider UR
     status: "Running",
     hostPort: 443,
     url: "https://perms-1862.e2b.dev",
+    home: expect.any(String),
   })
   expect(log).toEqual(["create:perms-1862:bench:shakti:amd64"])
 })
@@ -69,6 +70,7 @@ test("retain stops the provider's sandbox", async () => {
       status: "Running",
       hostPort: 443,
       url: "https://x",
+      home: "/tmp/none",
     }),
   )
   expect(log).toEqual(["stop:perms-1862"])

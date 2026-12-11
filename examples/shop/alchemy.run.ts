@@ -17,6 +17,7 @@ import {
   Conversation,
   e2bClient,
   Golden,
+  leasePort,
   Macbook,
   machine,
   makeMsb,
@@ -44,6 +45,14 @@ const repo = {
   url: "github.com/Shakti-Reforestation/forestbuilder",
   sha: "55aa5293a",
 } as const
+
+// The machine owns the ports. Leasing here is idempotent per workstream id, so a re-deploy
+// returns the same number; a second Mac gets a different one without editing the declaration.
+const permsPort = await leasePort({
+  home: host.home,
+  id: "perms-1862",
+  range: { start: 32100, end: 32200 },
+})
 
 export default Alchemy.Stack(
   "tackle",
@@ -86,7 +95,7 @@ export default Alchemy.Stack(
       repo,
       backend: "local",
       arch: "arm64",
-      hostPort: 32100,
+      hostPort: permsPort.port,
       domain: mac.domain,
       resources: { cpus: 2, memoryMib: 1536 },
       snapshots: { maxFilesystemStateMib: 64 },

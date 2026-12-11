@@ -1,7 +1,10 @@
 import * as Alchemy from "alchemy"
 import * as Provider from "alchemy/Provider"
 import { Effect } from "effect"
-import type { Msb, SandboxInfo } from "./msb.ts"
+import { factoryHome } from "./config.ts"
+import { installEnvFile } from "./env.ts"
+import { MsbError, type Msb, type SandboxInfo } from "./msb.ts"
+import { leasePort, readPorts, releasePort, PortConflict, type PortRange } from "./ports.ts"
 import type { BenchProps } from "./spec.ts"
 
 /**
@@ -18,6 +21,7 @@ export interface BenchAttributes {
   readonly status: string
   readonly hostPort: number
   readonly url: string
+  readonly home: string
 }
 
 export type BenchResource = Alchemy.Resource<"Tackle.Bench", BenchProps, BenchAttributes>
@@ -29,24 +33,90 @@ export const Bench = Alchemy.Resource<BenchResource>("Tackle.Bench", {
 export const benchAttributes = (
   spec: BenchProps,
   info: SandboxInfo | undefined,
+  hostPort: number,
 ): BenchAttributes => ({
   id: spec.id,
   backend: spec.backend,
   status: info?.status ?? "Unknown",
-  hostPort: spec.hostPort,
-  url: "https://" + (spec.domain ?? "127.0.0.1") + ":" + spec.hostPort,
+  hostPort,
+  url: "https://" + (spec.domain ?? "127.0.0.1") + ":" + hostPort,
+  home: homeOf(spec),
 })
 
 const defaultBoot: ReadonlyArray<string> = ["supervisord -c /etc/supervisor/supervisord.conf"]
 
-/** Wait for the front door to answer; the app's own boot is the long part, not the VM's. */
+/** The port range a bench leases from when the project does not fix one. */
+const defaultPortRange: PortRange = { start: 32100, end: 32200 }
+
+const homeOf = (spec: BenchProps): string => spec.home ?? factoryHome()
+
+/** The port a bench already owns: fixed by the project, or the one its lease records. */
+export const readHostPort = (
+  spec: BenchProps,
+): Effect.Effect<number | undefined, never> =>
+  spec.hostPort !== undefined
+    ? Effect.succeed(spec.hostPort)
+    : Effect.promise(async () => {
+        const rows = await readPorts(homeOf(spec))
+        return rows.find((row) => row.id === spec.id)?.port
+      })
+
+/**
+ * Lease the port before anything starts. A declared port wins; otherwise the lease is
+ * idempotent per bench id, so a reconcile after a restart returns the same number.
+ */
+const acquireHostPort = (spec: BenchProps): Effect.Effect<number, PortConflict> =>
+  spec.hostPort !== undefined
+    ? Effect.succeed(spec.hostPort)
+    : Effect.tryPromise({
+        try: () =>
+          leasePort({
+            home: homeOf(spec),
+            id: spec.id,
+            range: spec.portRange ?? defaultPortRange,
+          }).then((lease) => lease.port),
+        catch: (cause) =>
+          cause instanceof PortConflict ? cause : new PortConflict({ message: String(cause) }),
+      })
+
+/** Write the bench's environment before anything reads it. */
+const installEnv = (
+  msb: Msb,
+  spec: BenchProps,
+): Effect.Effect<void, MsbError> =>
+  spec.env === undefined
+    ? Effect.void
+    : Effect.tryPromise({
+        try: () =>
+          installEnvFile({
+            id: spec.id,
+            env: spec.env as Readonly<Record<string, string>>,
+            exec: (argv) => Effect.runPromise(msb.exec(spec.id, argv)),
+          }),
+        catch: (cause) => new MsbError({ message: "bench env: " + String(cause) }),
+      })
+
+const runAll = (
+  msb: Msb,
+  id: string,
+  commands: ReadonlyArray<string> | undefined,
+): Effect.Effect<void, MsbError> =>
+  Effect.gen(function* () {
+    for (const command of commands ?? []) yield* msb.exec(id, ["sh", "-lc", command])
+  })
+
+/**
+ * Wait for the front door to answer. The front door is a TCP passthrough to the app's TLS
+ * listener, so the probe is https; the shell exits non-zero when it never answers, and that
+ * exit code is the failure — discarding it turns a dead bench into a successful reconcile.
+ */
 export const waitForDoor = (
   msb: Msb,
   id: string,
   port: number,
-): Effect.Effect<void, import("./msb.ts").MsbError> =>
-  msb
-    .exec(
+): Effect.Effect<void, MsbError> =>
+  Effect.gen(function* () {
+    const result = yield* msb.exec(
       id,
       [
         "sh",
@@ -55,54 +125,84 @@ export const waitForDoor = (
       ],
       { env: { NODE_TLS_REJECT_UNAUTHORIZED: "0" } },
     )
-    .pipe(Effect.asVoid)
+    if (result.code !== 0)
+      return yield* Effect.fail(
+        new MsbError({ message: `bench ${id}: the front door on ${port} did not answer` }),
+      )
+  })
 
 export const ensureBench = (
   msb: Msb,
   spec: BenchProps,
-): Effect.Effect<BenchAttributes, import("./msb.ts").MsbError> =>
+): Effect.Effect<BenchAttributes, MsbError | PortConflict> =>
   Effect.gen(function* () {
     yield* msb.configureSnapshots(spec.snapshots.maxFilesystemStateMib)
+    const hostPort = yield* acquireHostPort(spec)
     const existing = yield* msb.inspect(spec.id)
     if (existing === undefined) {
       const guestPort = spec.frontDoor?.guestPort ?? 8080
       yield* msb
-        .fork({ source: spec.golden, id: spec.id, hostPort: spec.hostPort, guestPort })
+        .fork({ source: spec.golden, id: spec.id, hostPort, guestPort })
         .pipe(
-          Effect.catch(() =>
+          Effect.catch((forkError) =>
             Effect.gen(function* () {
+              // A cold create from the image has no repo inside it. Without an install and a
+              // seed there is nothing to boot, and a silent empty bench is worse than a refusal.
+              if ((spec.install?.length ?? 0) === 0 && (spec.seed?.length ?? 0) === 0)
+                return yield* Effect.fail(
+                  new MsbError({
+                    message:
+                      `bench ${spec.id}: fork of ${spec.golden} failed (` +
+                      forkError.message +
+                      ") and the bench declares no install/seed to build itself",
+                  }),
+                )
               yield* msb.create({
                 id: spec.id,
                 image: spec.image ?? spec.golden,
-                hostPort: spec.hostPort,
+                hostPort,
                 guestPort,
                 cpus: spec.resources.cpus,
                 memoryMib: spec.resources.memoryMib,
                 from: { name: spec.golden, checkpoint: "ready" },
               })
-              yield* msb.exec(spec.id, ["sh", "-lc", (spec.boot ?? defaultBoot).join(" && ")])
+              yield* installEnv(msb, spec)
+              yield* runAll(msb, spec.id, spec.install)
+              yield* runAll(msb, spec.id, spec.seed)
+              yield* runAll(msb, spec.id, spec.boot ?? defaultBoot)
             }),
           ),
         )
+      // A fork inherits the golden's services and environment. The file is rewritten anyway so
+      // a later restart reads this bench's values, and the seed rewrites per-bench data (the
+      // OAuth redirect URIs are the measured case) without restarting the app.
+      yield* installEnv(msb, spec)
+      yield* runAll(msb, spec.id, spec.seed)
     } else if (existing.status.toLowerCase() === "stopped") {
       yield* msb.start(spec.id)
-      yield* msb.exec(spec.id, ["sh", "-lc", (spec.boot ?? defaultBoot).join(" && ")])
+      yield* installEnv(msb, spec)
+      yield* runAll(msb, spec.id, spec.boot ?? defaultBoot)
     }
     if (spec.frontDoor !== undefined) yield* waitForDoor(msb, spec.id, spec.frontDoor.guestPort)
     const info = yield* msb.inspect(spec.id)
-    return benchAttributes(spec, info)
+    return benchAttributes(spec, info, hostPort)
   })
 
-/** A bench is retained: snapshot first, then stop. Removing is an operator's command. */
+/**
+ * A bench is retained: snapshot first, then stop. A failed snapshot is a refusal, not a warning:
+ * stopping after it would leave uncommitted work with no copy. The lease is released because the
+ * preview no longer answers; a later reconcile leases the same id again.
+ */
 export const retainBench = (
   msb: Msb,
   attributes: BenchAttributes,
-): Effect.Effect<void, import("./msb.ts").MsbError> =>
+): Effect.Effect<void, MsbError> =>
   Effect.gen(function* () {
-    yield* msb
-      .snapshot(attributes.id, new Date().toISOString().replaceAll(":", "-"))
-      .pipe(Effect.catch(() => Effect.void))
-    yield* msb.stop(attributes.id).pipe(Effect.catch(() => Effect.void))
+    yield* msb.snapshot(attributes.id, "retain-" + new Date().toISOString().replaceAll(":", "-"))
+    yield* msb.stop(attributes.id)
+    yield* Effect.promise(() =>
+      releasePort({ home: attributes.home, id: attributes.id }),
+    )
   })
 
 export const BenchProvider = (msb: Msb) =>
@@ -113,7 +213,9 @@ export const BenchProvider = (msb: Msb) =>
         list: () => Effect.succeed([]),
         read: Effect.fn(function* ({ olds }: { readonly olds: BenchProps }) {
           const info = yield* msb.inspect(olds.id)
-          return info === undefined ? undefined : benchAttributes(olds, info)
+          if (info === undefined) return undefined
+          const hostPort = yield* readHostPort(olds)
+          return hostPort === undefined ? undefined : benchAttributes(olds, info, hostPort)
         }),
         reconcile: Effect.fn(function* ({ news }: { readonly news: BenchProps }) {
           return yield* ensureBench(msb, news)

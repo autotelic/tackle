@@ -2,7 +2,8 @@ import * as Alchemy from "alchemy"
 import * as Provider from "alchemy/Provider"
 import { Effect } from "effect"
 import { waitForDoor } from "./bench.ts"
-import type { Msb, SandboxInfo } from "./msb.ts"
+import { installEnvFile } from "./env.ts"
+import { MsbError, type Msb, type SandboxInfo } from "./msb.ts"
 import type { GoldenSpec } from "./spec.ts"
 
 /**
@@ -39,6 +40,23 @@ const runAll = (msb: Msb, id: string, commands: ReadonlyArray<string> | undefine
     for (const command of commands ?? []) yield* msb.exec(id, ["sh", "-lc", command])
   })
 
+/**
+ * The environment comes before the seed: `bench-seed` and supervisord both source
+ * /etc/bench/env.sh, and a golden that seeds without it fails on DATABASE_URL.
+ */
+const installEnv = (msb: Msb, spec: GoldenProps): Effect.Effect<void, MsbError> =>
+  spec.env === undefined
+    ? Effect.void
+    : Effect.tryPromise({
+        try: () =>
+          installEnvFile({
+            id: spec.id,
+            env: spec.env as Readonly<Record<string, string>>,
+            exec: (argv) => Effect.runPromise(msb.exec(spec.id, argv)),
+          }),
+        catch: (cause) => new MsbError({ message: "golden env: " + String(cause) }),
+      })
+
 export const ensureGolden = (
   msb: Msb,
   spec: GoldenProps,
@@ -56,11 +74,13 @@ export const ensureGolden = (
         cpus: spec.resources.cpus,
         memoryMib: spec.resources.memoryMib,
       })
+      yield* installEnv(msb, spec)
       yield* runAll(msb, spec.id, spec.install)
       yield* runAll(msb, spec.id, spec.seed)
       yield* runAll(msb, spec.id, spec.boot)
     } else if (existing.status.toLowerCase() === "stopped") {
       yield* msb.start(spec.id)
+      yield* installEnv(msb, spec)
       yield* runAll(msb, spec.id, spec.boot)
     }
     if (spec.frontDoor !== undefined) yield* waitForDoor(msb, spec.id, spec.frontDoor.guestPort)

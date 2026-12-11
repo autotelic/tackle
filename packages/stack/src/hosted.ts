@@ -1,5 +1,6 @@
 import { Effect } from "effect"
 import type { BenchAttributes } from "./bench.ts"
+import { factoryHome } from "./config.ts"
 import type { BenchEngine } from "./backends.ts"
 import { HostedError } from "./errors.ts"
 import type { Backend, BenchProps } from "./spec.ts"
@@ -45,6 +46,7 @@ export const hostedEngine = (backend: Backend, client: HostedClient): BenchEngin
               status: "Running",
               hostPort: 443,
               url: sandbox.url,
+              home: spec.home ?? factoryHome(),
             } satisfies BenchAttributes),
       ),
     ),
@@ -65,6 +67,7 @@ export const hostedEngine = (backend: Backend, client: HostedClient): BenchEngin
         status: "Running",
         hostPort: 443,
         url: sandbox.url,
+        home: spec.home ?? factoryHome(),
       } satisfies BenchAttributes
     }),
 
