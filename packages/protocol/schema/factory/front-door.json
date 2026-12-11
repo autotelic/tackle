@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://autotelic.dev/tackle/protocol/factory/front-door.json",
+  "title": "FrontDoor",
+  "description": "The one service a bench exposes to its caller.",
+  "type": "object",
+  "required": ["guestPort", "appPort"],
+  "additionalProperties": false,
+  "properties": {
+    "guestPort": { "type": "integer", "minimum": 1, "maximum": 65535 },
+    "appPort": { "type": "integer", "minimum": 1, "maximum": 65535 }
+  }
+}

@@ -26,6 +26,9 @@ import {
 import { readWorkstream, writeWorkstream } from "../src/factory/store.ts"
 import { writeReport } from "../src/factory/report.ts"
 import { appendSteer } from "../src/factory/steer.ts"
+import { testClock } from "./clock.ts"
+
+const clock = testClock()
 
 /* oxlint-disable plumb/prefer-property-tests, plumb/no-known-value-widening -- fixed scratch repo and fixture builder. */
 
@@ -75,7 +78,7 @@ const adoptIt = async (f: ReturnType<typeof fixture>) => {
     pr: 1862,
     id: "permissions-1862",
     phase: "reconcile",
-    at: "2026-11-21T00:00:00.000Z",
+    at: clock.iso(),
     home: f.home,
   })
   expect(result.ok).toBe(true)
@@ -91,7 +94,7 @@ const adoptBuild = async (f: ReturnType<typeof fixture>) => {
     pr: 1862,
     id: "permissions-1862",
     phase: "build",
-    at: "2026-11-21T00:00:00.000Z",
+    at: clock.iso(),
     home: f.home,
   })
   expect(result.ok).toBe(true)
@@ -104,7 +107,7 @@ const buildTask = (f: ReturnType<typeof fixture>) =>
     event: {
       id: "ticket-1",
       kind: "task",
-      at: "2026-11-21T00:01:00.000Z",
+      at: clock.iso(60000),
       payload: { task: "do the thing" },
       status: "pending",
     },
@@ -120,7 +123,7 @@ test("a pass consumes its events, checkpoints the worktree, and survives worker 
       event: {
         id: "review-1",
         kind: "review",
-        at: "2026-11-21T00:01:00.000Z",
+        at: clock.iso(60000),
         payload: { body: "fix this" },
         status: "pending",
       },
@@ -128,23 +131,24 @@ test("a pass consumes its events, checkpoints the worktree, and survives worker 
     const worker = join(f.root, "worker.sh")
     writeFileSync(
       worker,
-      '#!/bin/sh\nprintf "%s" "$FACTORY_PROMPT" > "$FACTORY_WITNESS"\nprintf "%s" "$FACTORY_THINKING" > "$FACTORY_THINKING_WITNESS"\necho handled > handled.txt\n',
+      '#!/bin/sh\nprintf "%s" "$FACTORY_PROMPT" > "$FACTORY_WITNESS"\nprintf "%s" "$FACTORY_THINKING" > "$FACTORY_THINKING_WITNESS"\nprintf "%s" "$FACTORY_DURABLE_JOURNAL" > "$FACTORY_JOURNAL_WITNESS"\necho handled > handled.txt\n',
     )
     chmodSync(worker, 0o755)
     process.env.FACTORY_WITNESS = join(f.root, "prompt.txt")
     process.env.FACTORY_THINKING_WITNESS = join(f.root, "thinking.txt")
+    process.env.FACTORY_JOURNAL_WITNESS = join(f.root, "journal.txt")
 
     const result = await runPass({
       id: "permissions-1862",
       worker,
-      at: "2026-11-21T00:02:00.000Z",
+      at: clock.iso(120000),
       home: f.home,
     })
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(result.receipt.status).toBe("done")
-    expect(result.receipt.journal).toBeDefined()
-    if (result.receipt.journal !== undefined) expect(existsSync(result.receipt.journal)).toBe(true)
+    // One conversation per workstream: the pass appends to the same durable journal.
+    expect(readFileSync(join(f.root, "journal.txt"), "utf8")).toBe("permissions-1862")
     expect(readFileSync(join(f.root, "prompt.txt"), "utf8")).toContain("review-1")
     expect(readFileSync(join(f.root, "thinking.txt"), "utf8")).toBe("low")
     expect((await readEvents({ id: "permissions-1862", home: f.home }))[0]?.status).toBe("consumed")
@@ -171,7 +175,7 @@ test("a reconcile pass leaves a task queued for build", async () => {
       event: {
         id: "task-for-build",
         kind: "task",
-        at: "2026-11-21T00:01:00.000Z",
+        at: clock.iso(60000),
         payload: { task: "do this after reconcile" },
         status: "pending",
       },
@@ -183,7 +187,7 @@ test("a reconcile pass leaves a task queued for build", async () => {
     const result = await runPass({
       id: "permissions-1862",
       worker,
-      at: "2026-11-21T00:02:00.000Z",
+      at: clock.iso(120000),
       home: f.home,
     })
     expect(result).toEqual({ ok: false, reason: "NoPendingEvents" })
@@ -215,14 +219,14 @@ const receiptWith = (input: {
     events: (input.events ?? []).map((event, index) => ({
       id: "event-" + index,
       kind: event.kind,
-      at: "2026-11-21T00:01:00.000Z",
+      at: clock.iso(60000),
       payload: event.payload,
       status: "consumed" as const,
     })),
     receipt: {
       workstream: input.record.id,
       pass: 2,
-      at: "2026-11-21T00:02:00.000Z",
+      at: clock.iso(120000),
       status: "done",
       phase: input.record.phase,
       events: [],
@@ -292,7 +296,7 @@ test("a worker exit 2 blocks the workstream and leaves the event pending", async
       id: "permissions-1862",
       phase: "build",
       worker: "/bin/sh -c 'exit 2'",
-      at: "2026-11-21T00:00:00.000Z",
+      at: clock.iso(),
       home: f.home,
     })
     expect(adopted.ok).toBe(true)
@@ -302,14 +306,14 @@ test("a worker exit 2 blocks the workstream and leaves the event pending", async
       event: {
         id: "ticket-1",
         kind: "ticket",
-        at: "2026-11-21T00:01:00.000Z",
+        at: clock.iso(60000),
         payload: {},
         status: "pending",
       },
     })
     const result = await runPass({
       id: "permissions-1862",
-      at: "2026-11-21T00:02:00.000Z",
+      at: clock.iso(120000),
       home: f.home,
     })
     expect(result.ok).toBe(false)
@@ -333,7 +337,7 @@ test("a failed worker is charged, leaves events pending, and writes a failed rec
       event: {
         id: "ticket-1",
         kind: "ticket",
-        at: "2026-11-21T00:01:00.000Z",
+        at: clock.iso(60000),
         payload: {},
         status: "pending",
       },
@@ -341,7 +345,7 @@ test("a failed worker is charged, leaves events pending, and writes a failed rec
     const result = await runPass({
       id: "permissions-1862",
       worker: "exit 7",
-      at: "2026-11-21T00:02:00.000Z",
+      at: clock.iso(120000),
       home: f.home,
     })
     expect(result.ok).toBe(false)
@@ -361,7 +365,7 @@ test("a pass that touches nothing fails as no-work, keeps its event, and raises 
     const result = await runPass({
       id: "permissions-1862",
       worker: "true",
-      at: "2026-11-21T00:02:00.000Z",
+      at: clock.iso(120000),
       home: f.home,
     })
     expect(result.ok).toBe(false)
@@ -385,14 +389,14 @@ test("two consecutive no-work passes raise a stall card and keep the workstream 
     const first = await runPass({
       id: "permissions-1862",
       worker: "true",
-      at: "2026-11-21T00:02:00.000Z",
+      at: clock.iso(120000),
       home: f.home,
     })
     expect(first.ok).toBe(false)
     const second = await runPass({
       id: "permissions-1862",
       worker: "true",
-      at: "2026-11-21T00:03:00.000Z",
+      at: clock.iso(180000),
       home: f.home,
     })
     expect(second.ok).toBe(false)
@@ -438,7 +442,7 @@ test("a resumed gate retires the events its pass recorded instead of replaying t
     const gated = await runPass({
       id: "permissions-1862",
       worker,
-      at: "2026-11-21T00:02:00.000Z",
+      at: clock.iso(120000),
       home: f.home,
     })
     expect(gated.ok).toBe(false)
@@ -453,7 +457,7 @@ test("a resumed gate retires the events its pass recorded instead of replaying t
         item: "desk-permissions-1862-gate-1",
         choice: "resume",
         by: "maintainer",
-        at: "2026-11-21T00:03:00.000Z",
+        at: clock.iso(180000),
       },
       home: f.home,
     })
@@ -465,7 +469,7 @@ test("a resumed gate retires the events its pass recorded instead of replaying t
     const replay = await runPass({
       id: "permissions-1862",
       worker: "true",
-      at: "2026-11-21T00:04:00.000Z",
+      at: clock.iso(240000),
       home: f.home,
     })
     expect(replay.ok).toBe(false)
@@ -507,7 +511,7 @@ test("a deferred gate keeps the event pending", async () => {
     const gated = await runPass({
       id: "permissions-1862",
       worker,
-      at: "2026-11-21T00:02:00.000Z",
+      at: clock.iso(120000),
       home: f.home,
     })
     expect(gated.ok).toBe(false)
@@ -516,7 +520,7 @@ test("a deferred gate keeps the event pending", async () => {
         item: "desk-permissions-1862-gate-1",
         choice: "defer",
         by: "maintainer",
-        at: "2026-11-21T00:03:00.000Z",
+        at: clock.iso(180000),
       },
       home: f.home,
     })
@@ -529,7 +533,7 @@ test("a deferred gate keeps the event pending", async () => {
     const next = await runPass({
       id: "permissions-1862",
       worker: "true",
-      at: "2026-11-21T00:04:00.000Z",
+      at: clock.iso(240000),
       home: f.home,
     })
     expect(next.ok).toBe(false)
@@ -549,7 +553,7 @@ test("a pass quotes the steer notes it worked under, including one appended mid-
     await appendSteer({
       id: "permissions-1862",
       home: f.home,
-      note: { at: "2026-11-21T00:01:30.000Z", by: "human", text: "try the refusal path first" },
+      note: { at: clock.iso(90000), by: "human", text: "try the refusal path first" },
     })
     const worker = join(f.root, "worker.sh")
     writeFileSync(
@@ -557,7 +561,9 @@ test("a pass quotes the steer notes it worked under, including one appended mid-
       [
         "#!/bin/sh",
         // A human appending while the pass runs: the receipt must quote this too.
-        'printf "\\n## 2026-11-21T00:01:45.000Z \u2014 human\\n\\nquote me mid pass\\n" >> "$FACTORY_STEER"',
+        'printf "\\n## ' +
+          clock.iso(105000) +
+          ' \u2014 human\\n\\nquote me mid pass\\n" >> "$FACTORY_STEER"',
         "echo handled > handled.txt",
         'git add -A && git commit -q -m "handled"',
         "",
@@ -568,7 +574,7 @@ test("a pass quotes the steer notes it worked under, including one appended mid-
     const result = await runPass({
       id: "permissions-1862",
       worker,
-      at: "2026-11-21T00:02:00.000Z",
+      at: clock.iso(120000),
       home: f.home,
     })
     expect(result.ok).toBe(true)
@@ -590,7 +596,7 @@ test("a desk item or report raised during the pass counts as work", async () => 
     expect(
       await producedDecision({
         id: "permissions-1862",
-        since: "2026-11-21T00:01:00.000Z",
+        since: clock.iso(60000),
         home: f.home,
       }),
     ).toBe(false)
@@ -603,14 +609,14 @@ test("a desk item or report raised during the pass counts as work", async () => 
         body: "The pass stopped for a human.",
         choices: ["accept", "decline"],
         route: "live",
-        at: "2026-11-21T00:02:00.000Z",
+        at: clock.iso(120000),
       },
       home: f.home,
     })
     expect(
       await producedDecision({
         id: "permissions-1862",
-        since: "2026-11-21T00:01:00.000Z",
+        since: clock.iso(60000),
         home: f.home,
       }),
     ).toBe(true)
@@ -647,13 +653,13 @@ test("a blocked report parks the workstream only when a desk card can answer it"
       body: "The loop cannot read staging without it.",
       choices: ["a:supply credential", "b:hand over windows"],
       route: "live" as const,
-      at: "2026-11-21T00:03:00.000Z",
+      at: clock.iso(180000),
     })
     // No report yet: the queue keeps moving.
     expect(await reportHolds({ id: "permissions-1862", home: f.home })).toBe(false)
     // A report with no card: nothing could answer the hold, so it is not one.
     await writeReport({
-      report: report({ id: "r-no-card", at: "2026-11-21T00:02:00.000Z", blocked: true }),
+      report: report({ id: "r-no-card", at: clock.iso(120000), blocked: true }),
       home: f.home,
     })
     expect(await reportHolds({ id: "permissions-1862", home: f.home })).toBe(false)
@@ -663,19 +669,19 @@ test("a blocked report parks the workstream only when a desk card can answer it"
     expect(await reportHolds({ id: "permissions-1862", home: f.home })).toBe(false)
     // A blocked report at or after the newest card: park.
     await writeReport({
-      report: report({ id: "r-blocked", at: "2026-11-21T00:04:00.000Z", blocked: true }),
+      report: report({ id: "r-blocked", at: clock.iso(240000), blocked: true }),
       home: f.home,
     })
     expect(await reportHolds({ id: "permissions-1862", home: f.home })).toBe(true)
     // A later card is a new question; the older blocked report does not answer it.
     await raiseDesk({
-      item: { ...card("desk-later"), at: "2026-11-21T00:05:00.000Z" },
+      item: { ...card("desk-later"), at: clock.iso(300000) },
       home: f.home,
     })
     expect(await reportHolds({ id: "permissions-1862", home: f.home })).toBe(false)
     // A non-blocking report is not a hold, even with a card open.
     await writeReport({
-      report: report({ id: "r-quality", at: "2026-11-21T00:06:00.000Z", blocked: false }),
+      report: report({ id: "r-quality", at: clock.iso(360000), blocked: false }),
       home: f.home,
     })
     expect(await reportHolds({ id: "permissions-1862", home: f.home })).toBe(false)
@@ -700,21 +706,21 @@ test("a card stamped with the poll's own instant is the harness's, not the pass'
         body: "Raised by the kernel at the poll's own instant.",
         choices: ["resume", "defer"],
         route: "live",
-        at: "2026-11-21T00:02:00.000Z",
+        at: clock.iso(120000),
       },
       home: f.home,
     })
     expect(
       await producedDecision({
         id: "permissions-1862",
-        since: "2026-11-21T00:02:00.000Z",
+        since: clock.iso(120000),
         home: f.home,
       }),
     ).toBe(false)
     expect(
       await producedDecision({
         id: "permissions-1862",
-        since: "2026-11-21T00:01:59.999Z",
+        since: clock.iso(119999),
         home: f.home,
       }),
     ).toBe(true)
@@ -738,7 +744,7 @@ test("a pass seeds the continuity note from the event and the last commit", asyn
     const result = await runPass({
       id: "permissions-1862",
       worker,
-      at: "2026-11-21T00:02:00.000Z",
+      at: clock.iso(120000),
       home: f.home,
     })
     expect(result.ok).toBe(true)
@@ -769,7 +775,7 @@ test("a continuity note names this pass's event and keeps what the worker learne
     const result = await runPass({
       id: "permissions-1862",
       worker,
-      at: "2026-11-21T00:02:00.000Z",
+      at: clock.iso(120000),
       home: f.home,
     })
     expect(result.ok).toBe(true)

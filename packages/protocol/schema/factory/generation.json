@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://autotelic.dev/tackle/protocol/factory/generation.json",
+  "title": "Generation",
+  "description": "The build a factory record belongs to: the source revision and the toolchain build.",
+  "type": "object",
+  "required": ["gitSha", "buildHash"],
+  "additionalProperties": false,
+  "properties": {
+    "gitSha": { "type": "string", "minLength": 1 },
+    "buildHash": { "type": "string", "minLength": 1 }
+  }
+}

@@ -18,6 +18,9 @@ import {
   setCandidateEnvironmentState,
   writeCandidateEnvironment,
 } from "../src/factory/candidate-environments.ts"
+import { testClock } from "./clock.ts"
+
+const clock = testClock()
 
 const SHA = "1".repeat(40)
 
@@ -39,13 +42,13 @@ const workstreamRecord = (input: { id: string; path: string; head?: string }) =>
   phase: "build",
   deps: [],
   lease: { holder: "test", generation: 1 },
-  cursors: { github: "2026-11-23T00:00:00.000Z", linear: "" },
+  cursors: { github: clock.iso(), linear: "" },
   budgets: { passesPerPhase: 5, wallMinutesPerPass: 30, tokensPerDay: 0, roundsOfChanges: 2 },
   autonomy: [],
   desk: [],
-  checkpoint: { sha: SHA, ref: "refs/bench/x", at: "2026-11-23T00:00:00.000Z", pushed: true },
-  createdAt: "2026-11-23T00:00:00.000Z",
-  updatedAt: "2026-11-23T00:00:00.000Z",
+  checkpoint: { sha: SHA, ref: "refs/bench/x", at: clock.iso(), pushed: true },
+  createdAt: clock.iso(),
+  updatedAt: clock.iso(),
 })
 
 const withHome = async (run: (home: string) => Promise<void>): Promise<void> => {
@@ -87,7 +90,7 @@ test("a candidate round-trips through the store", () =>
       branch: "candidate/tackle-factory/spike",
       head: SHA,
       home,
-      at: "2026-11-23T10:00:00.000Z",
+      at: clock.iso(36000000),
     })
     expect(written.state).toBe("open")
     expect(written.room).toBe(written.id)
@@ -141,23 +144,23 @@ test("promote and drop move the state and leave the record addressable", () =>
       branch: "candidate/tackle-factory/spike",
       head: SHA,
       home,
-      at: "2026-11-23T10:00:00.000Z",
+      at: clock.iso(36000000),
     })
     const promoted = await setCandidateEnvironmentState({
       id: open.id,
       state: "promoted",
       home,
-      at: "2026-11-23T11:00:00.000Z",
+      at: clock.iso(39600000),
     })
     expect(promoted.state).toBe("promoted")
-    expect(promoted.at).toBe("2026-11-23T11:00:00.000Z")
+    expect(promoted.at).toBe(clock.iso(39600000))
     expect((await readCandidateEnvironment({ id: open.id, home }))?.state).toBe("promoted")
 
     const dropped = await setCandidateEnvironmentState({
       id: open.id,
       state: "dropped",
       home,
-      at: "2026-11-23T12:00:00.000Z",
+      at: clock.iso(43200000),
     })
     expect(dropped.state).toBe("dropped")
     // A dropped lane keeps its record: the floor folds it rather than losing the fact.
@@ -185,8 +188,8 @@ test("a write of a record the schema does not name is refused before it lands", 
         label: "spike",
         // SAFETY: the refusal under test is a state the schema does not name.
         state: "abandoned" as unknown as "open",
-        createdAt: "2026-11-23T10:00:00.000Z",
-        at: "2026-11-23T10:00:00.000Z",
+        createdAt: clock.iso(36000000),
+        at: clock.iso(36000000),
       },
       home,
     }).catch((cause: unknown) => cause)
@@ -213,7 +216,7 @@ test("new checks out the workstream head on the candidate's own branch", () =>
         label: "spike",
         roomRoot,
         home,
-        at: "2026-11-23T10:00:00.000Z",
+        at: clock.iso(36000000),
       })
       expect(created.state).toBe("open")
       expect(created.head).toBe(repo.head)

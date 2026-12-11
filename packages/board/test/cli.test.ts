@@ -15,6 +15,10 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { Option, Schema } from "effect"
 import { expect, test } from "vitest"
+import { testClock } from "./clock.ts"
+import { boundPort, freePort } from "./net.ts"
+
+const clock = testClock()
 
 const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url))
 const run = (
@@ -94,11 +98,11 @@ test("presence serves each workstream's repo gate", () => {
         checkpoint: {
           sha: "0".repeat(40),
           ref: "refs/bench/gate-probe",
-          at: "2026-11-22T10:00:00.000Z",
+          at: clock.iso(3600000),
           pushed: false,
         },
-        createdAt: "2026-11-22T09:00:00.000Z",
-        updatedAt: "2026-11-22T10:00:00.000Z",
+        createdAt: clock.iso(),
+        updatedAt: clock.iso(3600000),
       }),
     )
     const quality = { available: true, errors: 0, warnings: 0, note: "jig check" }
@@ -107,7 +111,7 @@ test("presence serves each workstream's repo gate", () => {
       JSON.stringify({
         workstream: "gate-probe",
         pass: 2,
-        at: "2026-11-22T10:30:00.000Z",
+        at: clock.iso(5400000),
         status: "done",
         phase: "build",
         events: [],
@@ -186,7 +190,7 @@ test("status reports the lock it claims to own", () => {
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
-}, 15_000)
+}, 30_000)
 
 test("board up serves presence and queue until down", async () => {
   const root = mkdtempSync(join(tmpdir(), "board-up-"))
@@ -201,7 +205,7 @@ test("board up serves presence and queue until down", async () => {
         state: { _tag: "Paused", repo: "/r", scope: "dev", createdAt: 1, pausedAt: 2 },
       }),
     )
-    const port = 20_000 + Math.floor(Math.random() * 20_000)
+    const port = await freePort()
     const up = run(["up", "--root", "rooms", "--port", String(port), "--detach"], root)
     expect(up.status, up.stderr).toBe(0)
     expect(up.stdout).toContain("listening on http://127.0.0.1:" + port)
@@ -247,7 +251,7 @@ test("board up on another address also answers on loopback", async () => {
       probe.listen(0, "::1", () => probe.close(() => resolve(true)))
     })
     if (!bindable) return
-    const port = 20_000 + Math.floor(Math.random() * 20_000)
+    const port = await freePort("::1")
     const up = run(
       ["up", "--root", "rooms", "--host", "::1", "--port", String(port), "--detach"],
       root,
@@ -284,7 +288,7 @@ test("restarts a room supervisor that died", async () => {
       join(rooms, "r1", "run.json"),
       JSON.stringify({ pid: 99999999, exec: "sleep 30", startedAt: 1, log: "room.log" }),
     )
-    const port = 20_000 + Math.floor(Math.random() * 20_000)
+    const port = await freePort()
     expect(run(["up", "--root", "rooms", "--port", String(port), "--detach"], root).status).toBe(0)
     let pid = 99999999
     const record = join(rooms, "r1", "run.json")
@@ -318,7 +322,7 @@ test("starts a room that is wanted but has no run record", async () => {
         desired: true,
       }),
     )
-    const port = 20_000 + Math.floor(Math.random() * 20_000)
+    const port = await freePort()
     expect(run(["up", "--root", "rooms", "--port", String(port), "--detach"], root).status).toBe(0)
     const record = join(rooms, "r2", "run.json")
     let pid = 0
@@ -371,11 +375,11 @@ const workstreamRecord = (input: {
     checkpoint: {
       sha: "0".repeat(40),
       ref: "refs/bench/" + input.id,
-      at: "2026-11-22T10:00:00.000Z",
+      at: clock.iso(3600000),
       pushed: false,
     },
-    createdAt: "2026-11-22T09:00:00.000Z",
-    updatedAt: "2026-11-22T10:00:00.000Z",
+    createdAt: clock.iso(),
+    updatedAt: clock.iso(3600000),
   })
 
 test("presence carries an environment for every workstream", () => {
@@ -417,6 +421,9 @@ test("presence carries an environment for every workstream", () => {
       environments.map((environment: { workstream: string }) => environment.workstream),
     ).toEqual(ordered.map((record) => record.id))
     for (const [index, environment] of environments.entries()) {
+      // A record whose path is the room's worktree is served by agentOS; the others are host
+      // worktrees. Presence reflects where the pass actually runs.
+      const kind = ordered[index]?.path === roomWorktree ? "agentos" : "worktree"
       expect(environment).toEqual({
         workstream: ordered[index]?.id,
         // The machine is the tailnet's self entry. A host without the daemon has no self, and
@@ -425,7 +432,7 @@ test("presence carries an environment for every workstream", () => {
           environment.machine === null
             ? null
             : { host: environment.machine.host, dnsName: environment.machine.dnsName },
-        runtime: { kind: "worktree", path: ordered[index]?.path },
+        runtime: { kind, path: ordered[index]?.path },
         // A port is served only when a room's lease names this worktree; a null here is the
         // honest answer for a workstream that no room holds.
         port:
@@ -524,11 +531,11 @@ test("presence serves the status a probe observed for a declared service", async
     response.end("answer\n")
   })
   try {
-    const port = 20_000 + Math.floor(Math.random() * 20_000)
     await new Promise<void>((resolve, reject) => {
       server.once("error", reject)
-      server.listen(port, "127.0.0.1", resolve)
+      server.listen(0, "127.0.0.1", resolve)
     })
+    const port = boundPort(server)
     const factoryHome = join(root, "factory")
     const workstreams = join(factoryHome, "workstreams")
     mkdirSync(workstreams, { recursive: true })
@@ -750,13 +757,12 @@ test("board up routes a workstream's preview to its room's leased service", asyn
     response.end("path " + (request.url ?? "") + "\n")
   })
   try {
-    // A chosen port rather than a read-back one: the address union is a representation this
-    // test does not need to narrow, and the range is the same random one the other cases use.
-    const servicePort = 20_000 + Math.floor(Math.random() * 20_000)
+    // The kernel assigns the service port: a random range can collide with another process.
     await new Promise<void>((resolve, reject) => {
       server.once("error", reject)
-      server.listen(servicePort, "127.0.0.1", resolve)
+      server.listen(0, "127.0.0.1", resolve)
     })
+    const servicePort = boundPort(server)
     // Three rooms beside one another, because the route's two refusals are the claim as much as
     // its one answer: a service that answers, a room that declares none, and a declared service
     // nothing listens on. The rooms are not named after their workstreams, so the lease reaches
@@ -808,7 +814,7 @@ test("board up routes a workstream's preview to its room's leased service", asyn
       )
     }
 
-    const boardPort = 20_000 + Math.floor(Math.random() * 20_000)
+    const boardPort = await freePort()
     const up = run(["up", "--root", "rooms", "--port", String(boardPort), "--detach"], root, {
       FACTORY_HOME: factoryHome,
     })

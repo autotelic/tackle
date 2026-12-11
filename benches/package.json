@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "description": "CommonJS because frontdoor.js is copied to /usr/local/bin/frontdoor without an extension, where Node uses the CommonJS default; an ESM import would need a different filename.",
+  "type": "commonjs"
+}

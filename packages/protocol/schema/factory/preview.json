@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://autotelic.dev/tackle/protocol/factory/preview.json",
+  "title": "Preview",
+  "description": "Where a running preview can be reached. Two shapes, because a bench is a host and a port while a hosted sandbox hands back a URL.",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": ["kind", "host", "port"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "hostPort" },
+        "host": { "type": "string", "minLength": 1 },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["kind", "url"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "providerUrl" },
+        "url": { "type": "string", "minLength": 1 }
+      }
+    }
+  ]
+}

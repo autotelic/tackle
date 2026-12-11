@@ -29,7 +29,7 @@
   "_generated": {
     "workstream": "perms-1862",
     "pass": 3,
-    "at": "2026-11-21T22:50:00.000Z",
+    "at": "2031-11-21T22:50:00.000Z",
     "defaulted": ["install", "protectedPaths"],
     "deliberatelyAbsent": [
       "phase",

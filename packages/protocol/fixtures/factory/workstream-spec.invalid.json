@@ -1,0 +1,20 @@
+{
+  "id": "ws-protocol-factory",
+  "repo": {
+    "url": "https://github.com/autotelic/tackle",
+    "sha": "0f3c9a2e5b7d"
+  },
+  "base": "factory-new",
+  "delivery": {
+    "repo": {
+      "url": "https://github.com/autotelic/tackle",
+      "sha": "0f3c9a2e5b7d"
+    },
+    "base": "factory-new",
+    "mode": "pr",
+    "requires": ["checks"],
+    "merger": "human",
+    "onRed": "hold"
+  },
+  "capabilities": "all"
+}

@@ -19,13 +19,19 @@ import {
   watchOnce,
   type WatchEvent,
 } from "../src/factory/watch.ts"
+import { relativeDates, testClock } from "./clock.ts"
+
+const clock = testClock()
 
 /* oxlint-disable plumb/prefer-property-tests, no-reinterpret-cast, require-safety-comment-for-type-assertion -- the fixtures are trusted local JSON and the test shape is the assertion. */
 
 const fixture = <A>(name: string): A =>
-  JSON.parse(
-    readFileSync(fileURLToPath(new URL("./factory-fixtures/" + name, import.meta.url)), "utf8"),
-  ) as A
+  relativeDates(
+    JSON.parse(
+      readFileSync(fileURLToPath(new URL("./factory-fixtures/" + name, import.meta.url)), "utf8"),
+    ) as A,
+    clock,
+  )
 
 const base = (): Workstream =>
   recordOf({
@@ -43,7 +49,7 @@ const base = (): Workstream =>
       baseSha: "6e4f4ffc8",
       prHead: "55aa5293a4b9d0f7f0e1c1b6a1f0d3c8e7b6a5d4",
       phase: "build",
-      at: "2026-11-21T22:00:00.000Z",
+      at: clock.iso(57600000),
       checkpoint: { sha: "55aa5293a", ref: "refs/bench/perms-1862", at: "…", pushed: true },
     },
   })
@@ -74,10 +80,10 @@ test("a trunk workstream watches its base branch, not a PR", () => {
     delivery: "trunk" as const,
     pr: undefined,
     base: "main",
-    cursors: { ...base().cursors, github: "2026-11-21T23:00:00.000Z" },
+    cursors: { ...base().cursors, github: clock.iso(61200000) },
   }
   const sha = "ab12cd34"
-  const at = "2026-11-21T23:30:00.000Z"
+  const at = clock.iso(63000000)
   const runGit = (args: ReadonlyArray<string>) =>
     args[0] === "merge-base"
       ? Result.fail("not an ancestor")
@@ -119,21 +125,21 @@ test("a failed check becomes a check event for the head", () => {
   const sha = base().head
   const events = githubEvents({
     record: base(),
-    at: "2026-11-21T23:30:00.000Z",
+    at: clock.iso(63000000),
     runGh: githubChecks([
       {
         __typename: "CheckRun",
         name: "check",
         status: "COMPLETED",
         conclusion: "FAILURE",
-        completedAt: "2026-11-21T23:29:00.000Z",
+        completedAt: clock.iso(62940000),
       },
       {
         __typename: "CheckRun",
         name: "test",
         status: "COMPLETED",
         conclusion: "SUCCESS",
-        completedAt: "2026-11-21T23:28:00.000Z",
+        completedAt: clock.iso(62880000),
       },
     ]),
   })
@@ -147,14 +153,14 @@ test("a failed check becomes a check event for the head", () => {
 test("a fully green check rollup becomes one check event", () => {
   const events = githubEvents({
     record: base(),
-    at: "2026-11-21T23:30:00.000Z",
+    at: clock.iso(63000000),
     runGh: githubChecks([
       {
         __typename: "CheckRun",
         name: "check",
         status: "COMPLETED",
         conclusion: "SUCCESS",
-        completedAt: "2026-11-21T23:29:00.000Z",
+        completedAt: clock.iso(62940000),
       },
       { __typename: "StatusContext", context: "vercel", state: "SUCCESS" },
     ]),
@@ -169,7 +175,7 @@ test("a merged PR becomes a retirement event and nothing else", () => {
   const sha = base().head
   const events = githubEvents({
     record: base(),
-    at: "2026-11-21T23:30:00.000Z",
+    at: clock.iso(63000000),
     runGh: () =>
       Result.succeed(
         JSON.stringify({
@@ -177,7 +183,7 @@ test("a merged PR becomes a retirement event and nothing else", () => {
           reviews: [],
           comments: [],
           state: "MERGED",
-          mergedAt: "2026-11-21T23:29:00.000Z",
+          mergedAt: clock.iso(62940000),
           mergeCommit: { oid: "abc123" },
         }),
       ),
@@ -195,12 +201,12 @@ test("a passed check at the current checkpoint is consumed without a pass", asyn
     const outcome = await watchOnce({
       id: record.id,
       home: root,
-      at: "2026-11-24T00:00:00.000Z",
+      at: clock.iso(237600000),
       events: [
         {
           id: "check-1",
           kind: "check",
-          at: "2026-11-24T00:00:00.000Z",
+          at: clock.iso(237600000),
           payload: { state: "passed", headRefOid: record.checkpoint.sha },
         },
       ],
@@ -221,12 +227,12 @@ test("a failed check at the current head queues a CI-fix task in landing", async
     const outcome = await watchOnce({
       id: record.id,
       home: root,
-      at: "2026-11-24T00:00:00.000Z",
+      at: clock.iso(237600000),
       events: [
         {
           id: "check-failed-1",
           kind: "check",
-          at: "2026-11-24T00:00:00.000Z",
+          at: clock.iso(237600000),
           payload: { state: "failed", headRefOid: record.head },
         },
       ],
@@ -251,18 +257,18 @@ test("a build pass ignores CI checks and retires a stale check-failed task", asy
     const outcome = await watchOnce({
       id: record.id,
       home: root,
-      at: "2026-11-24T00:00:00.000Z",
+      at: clock.iso(237600000),
       events: [
         {
           id: "check-1",
           kind: "check",
-          at: "2026-11-24T00:00:00.000Z",
+          at: clock.iso(237600000),
           payload: { state: "failed", headRefOid: record.head },
         },
         {
           id: "check-failed-stale",
           kind: "check-failed",
-          at: "2026-11-24T00:00:00.000Z",
+          at: clock.iso(237600000),
           payload: { task: "fix CI" },
         },
       ],
@@ -291,12 +297,12 @@ test("an exhausted pass budget no longer stops a queued event or raises a cap ca
     await watchOnce({
       id: record.id,
       home: root,
-      at: "2026-11-24T00:00:00.000Z",
+      at: clock.iso(237600000),
       events: [
         {
           id: "task-1",
           kind: "task",
-          at: "2026-11-24T00:00:00.000Z",
+          at: clock.iso(237600000),
           payload: {},
         },
       ],
@@ -324,13 +330,13 @@ test("a merged PR closes the pending ready desk", async () => {
         body: "Land it?",
         choices: ["done", "continue"],
         route: "live",
-        at: "2026-11-22T00:00:00.000Z",
+        at: clock.iso(64800000),
       },
     })
     await watchOnce({
       id: record.id,
       home: root,
-      at: "2026-11-22T00:06:00.000Z",
+      at: clock.iso(65160000),
       runGh: () =>
         Result.succeed(
           JSON.stringify({
@@ -338,7 +344,7 @@ test("a merged PR closes the pending ready desk", async () => {
             reviews: [],
             comments: [],
             state: "MERGED",
-            mergedAt: "2026-11-22T00:05:00.000Z",
+            mergedAt: clock.iso(65100000),
             mergeCommit: { oid: "abc123" },
           }),
         ),
@@ -365,7 +371,7 @@ test("a done desk answer retires the workstream without a pass", async () => {
         body: "Land it?",
         choices: ["done", "continue"],
         route: "live",
-        at: "2026-11-22T00:00:00.000Z",
+        at: clock.iso(64800000),
       },
     })
     await answerDesk({
@@ -374,13 +380,13 @@ test("a done desk answer retires the workstream without a pass", async () => {
         item: "ready-1",
         choice: "done",
         by: "human",
-        at: "2026-11-22T00:05:00.000Z",
+        at: clock.iso(65100000),
       },
     })
     const outcome = await watchOnce({
       id: record.id,
       home: root,
-      at: "2026-11-22T00:06:00.000Z",
+      at: clock.iso(65160000),
       runGh: githubChecks([]),
     })
     expect(outcome.passes).toEqual([])
@@ -394,7 +400,7 @@ test("a moved parent branch becomes a parent wake", () => {
   const record = base()
   const events = githubEvents({
     record,
-    at: "2026-11-24T00:00:00.000Z",
+    at: clock.iso(237600000),
     runGh: () =>
       Result.succeed(
         JSON.stringify({
@@ -417,15 +423,15 @@ test("a moved parent branch becomes a parent wake", () => {
 
 test("a check rollup without timestamps keeps a stable event id", () => {
   const runGh = githubChecks([{ __typename: "StatusContext", context: "vercel", state: "SUCCESS" }])
-  const first = githubEvents({ record: base(), at: "2026-11-21T23:30:00.000Z", runGh })
-  const second = githubEvents({ record: base(), at: "2026-11-21T23:31:00.000Z", runGh })
+  const first = githubEvents({ record: base(), at: clock.iso(63000000), runGh })
+  const second = githubEvents({ record: base(), at: clock.iso(63060000), runGh })
   expect(first[0]?.id).toBe(second[0]?.id)
 })
 
 test("a pending check rollup stays silent until every check has finished", () => {
   const events = githubEvents({
     record: base(),
-    at: "2026-11-21T23:30:00.000Z",
+    at: clock.iso(63000000),
     runGh: githubChecks([
       {
         __typename: "CheckRun",
@@ -442,14 +448,14 @@ test("a pending check rollup stays silent until every check has finished", () =>
 test("a failed check is still actionable while another check is pending", () => {
   const events = githubEvents({
     record: base(),
-    at: "2026-11-21T23:30:00.000Z",
+    at: clock.iso(63000000),
     runGh: githubChecks([
       {
         __typename: "CheckRun",
         name: "check",
         status: "COMPLETED",
         conclusion: "FAILURE",
-        completedAt: "2026-11-21T23:29:00.000Z",
+        completedAt: clock.iso(62940000),
       },
       { __typename: "CheckRun", name: "test", status: "IN_PROGRESS", conclusion: null },
     ]),
@@ -473,7 +479,7 @@ test("a desk answer becomes an event for its own workstream", async () => {
         body: "Test",
         choices: ["yes"],
         route: "live",
-        at: "2026-11-22T00:00:00.000Z",
+        at: clock.iso(64800000),
       }),
     )
     writeFileSync(
@@ -482,7 +488,7 @@ test("a desk answer becomes an event for its own workstream", async () => {
         item: "d1",
         choice: "yes",
         by: "human",
-        at: "2026-11-22T00:05:00.000Z",
+        at: clock.iso(65100000),
       }),
     )
     const events = await deskEvents({ record: base(), home: root })
@@ -499,7 +505,7 @@ test("a done workstream reopens for a conflict or a moved parent, and only those
   const event = (kind: string): WatchEvent => ({
     id: "github:" + kind + ":1",
     kind,
-    at: "2026-11-24T00:00:00.000Z",
+    at: clock.iso(237600000),
     payload: {},
   })
   expect(reopenFor(done, event("merge-conflict"))?.phase).toBe("build")
@@ -568,13 +574,13 @@ test("Linear polling queues the project's open issues, never a closed one", () =
   const record: Workstream = {
     ...base(),
     linearProjectId: "proj-tackle",
-    cursors: { ...base().cursors, linear: "2026-11-21T07:00:00.000Z" },
+    cursors: { ...base().cursors, linear: clock.iso(3600000) },
   }
   const issue = (id: string, identifier: string, extra: Record<string, unknown>) => ({
     id,
     identifier,
     title: "Issue " + identifier,
-    updatedAt: "2026-11-21T08:00:00.000Z",
+    updatedAt: clock.iso(7200000),
     project: { id: "proj-tackle", name: "Tackle" },
     ...extra,
   })
@@ -591,7 +597,7 @@ test("Linear polling queues the project's open issues, never a closed one", () =
     }),
     {
       ...issue("i8", "AUT-8", { state: { name: "Todo", type: "unstarted" } }),
-      updatedAt: "2026-11-21T06:00:00.000Z",
+      updatedAt: clock.iso(),
     },
   ]
   const events = linearEvents({
@@ -609,7 +615,7 @@ test("Linear polling queues the project's open issues, never a closed one", () =
     source: "linear",
     ref: "AUT-1",
     title: "Issue AUT-1",
-    evidence: "Linear issue AUT-1 updated 2026-11-21T08:00:00.000Z",
+    evidence: "Linear issue AUT-1 updated " + clock.iso(7200000),
     key: "linear:issue:i1",
   })
 })
@@ -618,13 +624,13 @@ test("Linear priority orders the queue and a hold label parks an issue without c
   const record: Workstream = {
     ...base(),
     linearProjectId: "proj-tackle",
-    cursors: { ...base().cursors, linear: "2026-11-21T07:00:00.000Z" },
+    cursors: { ...base().cursors, linear: clock.iso(3600000) },
   }
   const issue = (id: string, priority: number, labels: ReadonlyArray<{ name: string }> = []) => ({
     id,
     identifier: "AUT-" + id,
     title: "Issue " + id,
-    updatedAt: "2026-11-21T08:00:00.000Z",
+    updatedAt: clock.iso(7200000),
     priority,
     labels,
     project: { id: "proj-tackle", name: "Tackle" },
@@ -657,8 +663,8 @@ test("Linear priority orders the queue and a hold label parks an issue without c
 const linearProjectRecord = (): Workstream => ({
   ...base(),
   linearProjectId: "proj-tackle",
-  cursors: { ...base().cursors, linear: "2026-11-21T07:00:00.000Z" },
-  updatedAt: "2026-11-21T08:00:00.000Z",
+  cursors: { ...base().cursors, linear: clock.iso(3600000) },
+  updatedAt: clock.iso(7200000),
 })
 
 const openIssue = (id: string, identifier: string, updatedAt: string) => ({
@@ -682,7 +688,7 @@ test("a consumed open issue is re-armed by the open-set driver", async () => {
       event: {
         id: eventId,
         kind: "issue",
-        at: "2026-11-21T08:00:00.000Z",
+        at: clock.iso(7200000),
         payload: { identifier: "AUT-1", title: "Issue AUT-1" },
         status: "consumed",
       },
@@ -690,12 +696,12 @@ test("a consumed open issue is re-armed by the open-set driver", async () => {
     const appended = await queueOpenSet({
       id: record.id,
       home: root,
-      at: "2026-11-21T09:00:00.000Z",
+      at: clock.iso(10800000),
       runLinear: () =>
         Result.succeed(
           JSON.stringify([
             {
-              ...openIssue("i1", "AUT-1", "2026-11-21T08:00:00.000Z"),
+              ...openIssue("i1", "AUT-1", clock.iso(7200000)),
               description: "write the context file",
             },
           ]),
@@ -718,14 +724,14 @@ test("the pass boundary queues every open project issue, past the cursor too", a
     const runLinear = () =>
       Result.succeed(
         JSON.stringify([
-          openIssue("i1", "AUT-1", "2026-11-21T08:00:00.000Z"),
-          openIssue("i2", "AUT-2", "2026-11-21T06:00:00.000Z"),
+          openIssue("i1", "AUT-1", clock.iso(7200000)),
+          openIssue("i2", "AUT-2", clock.iso()),
         ]),
       )
     const outcome = await watchOnce({
       id: record.id,
       home: root,
-      at: "2026-11-21T09:00:00.000Z",
+      at: clock.iso(10800000),
       runGh: githubChecks([]),
       runLinear,
     })
@@ -749,7 +755,7 @@ test("a pending task keeps the pass boundary from queueing the open issues", asy
       event: {
         id: "task-pending",
         kind: "task",
-        at: "2026-11-21T07:30:00.000Z",
+        at: clock.iso(5400000),
         payload: { task: "work" },
         status: "pending",
       },
@@ -757,10 +763,10 @@ test("a pending task keeps the pass boundary from queueing the open issues", asy
     const outcome = await watchOnce({
       id: record.id,
       home: root,
-      at: "2026-11-21T09:00:00.000Z",
+      at: clock.iso(10800000),
       runGh: githubChecks([]),
       runLinear: () =>
-        Result.succeed(JSON.stringify([openIssue("i1", "AUT-1", "2026-11-21T08:00:00.000Z")])),
+        Result.succeed(JSON.stringify([openIssue("i1", "AUT-1", clock.iso(7200000))])),
     })
     expect(outcome.appended.filter((id) => id.startsWith("linear:"))).toEqual([])
   } finally {
@@ -781,16 +787,16 @@ test("a project whose issues are all Done retires the workstream without a pass"
     const outcome = await watchOnce({
       id: record.id,
       home: root,
-      at: "2026-11-21T09:00:00.000Z",
+      at: clock.iso(10800000),
       runGh: githubChecks([]),
       runLinear: () =>
         Result.succeed(
           JSON.stringify([
             {
-              ...openIssue("i1", "AUT-1", "2026-11-21T08:00:00.000Z"),
+              ...openIssue("i1", "AUT-1", clock.iso(7200000)),
               state: { name: "Done", type: "completed" },
             },
-            { ...openIssue("i2", "AUT-2", "2026-11-21T08:00:00.000Z"), state: "Canceled" },
+            { ...openIssue("i2", "AUT-2", clock.iso(7200000)), state: "Canceled" },
           ]),
         ),
     })
@@ -810,7 +816,7 @@ test("an unreadable issue list is not evidence that the project is Done", async 
     const outcome = await watchOnce({
       id: record.id,
       home: root,
-      at: "2026-11-21T09:00:00.000Z",
+      at: clock.iso(10800000),
       runGh: githubChecks([]),
       runLinear: () => Result.fail("linearis is unavailable"),
     })
@@ -832,7 +838,7 @@ test("a pending task keeps an all-Done project from retiring the workstream", as
       event: {
         id: "task-pending",
         kind: "task",
-        at: "2026-11-21T07:30:00.000Z",
+        at: clock.iso(5400000),
         payload: { task: "work" },
         status: "pending",
       },
@@ -840,13 +846,13 @@ test("a pending task keeps an all-Done project from retiring the workstream", as
     await watchOnce({
       id: record.id,
       home: root,
-      at: "2026-11-21T09:00:00.000Z",
+      at: clock.iso(10800000),
       runGh: githubChecks([]),
       runLinear: () =>
         Result.succeed(
           JSON.stringify([
             {
-              ...openIssue("i1", "AUT-1", "2026-11-21T08:00:00.000Z"),
+              ...openIssue("i1", "AUT-1", clock.iso(7200000)),
               state: { name: "Done", type: "completed" },
             },
           ]),
@@ -885,11 +891,11 @@ const reportRecord = (reports: string) => {
       baseSha: "abc",
       prHead: "abc",
       phase: "build",
-      at: "2026-11-26T19:00:00.000Z",
+      at: clock.iso(478800000),
       checkpoint: {
         sha: "abc",
         ref: "refs/bench/tackle-underused",
-        at: "2026-11-26T19:00:00.000Z",
+        at: clock.iso(478800000),
         pushed: false,
       },
     },
@@ -930,11 +936,11 @@ const eventsOf = async (at: string, cursor: string) => {
 }
 
 test("a report raised before the cursor is not this workstream's event", async () => {
-  expect(await eventsOf("2026-11-21T23:00:00.000Z", "2026-11-26T19:00:00.000Z")).toEqual([])
+  expect(await eventsOf(clock.iso(61200000), clock.iso(478800000))).toEqual([])
 })
 
 test("a report raised after the cursor is an event", async () => {
-  const events = await eventsOf("2026-11-26T20:00:00.000Z", "2026-11-26T19:00:00.000Z")
+  const events = await eventsOf(clock.iso(482400000), clock.iso(478800000))
   expect(events.length).toBe(1)
   expect(events[0]?.id).toBe("report:report-elsewhere")
 })

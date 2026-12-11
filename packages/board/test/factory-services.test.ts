@@ -22,6 +22,9 @@ import {
   reservePortBlock,
   writeWorkstream,
 } from "../src/factory/store.ts"
+import { testClock } from "./clock.ts"
+
+const clock = testClock()
 
 const recordFor = (id: string, path: string): Workstream =>
   recordOf({
@@ -39,7 +42,7 @@ const recordFor = (id: string, path: string): Workstream =>
       baseSha: "abc",
       prHead: "abc",
       phase: "build",
-      at: "2026-11-22T00:00:00.000Z",
+      at: clock.iso(),
       checkpoint: { sha: "abc", ref: "refs/bench/" + id, at: "…", pushed: false },
     },
   })

@@ -53,6 +53,23 @@ runtime dependency. The room owns the durable turn log and the mailbox command; 
 owns the HTTP relay. A schema or state-machine change lands here first, so the two sides
 cannot disagree about what a receipt or a fence means.
 
+## Factory formats
+
+The factory has its own records — a bench, a workstream, a preview, a capability lease, and
+the generation provenance they share — but they are **not** one of the four seams. They are
+internal formats the factory parts agree on while they are still being built, published
+behind the `@autotelic/protocol/factory` subpath and deliberately absent from the root
+export:
+
+```ts
+import type { BenchSpec, WorkstreamSpec } from "@autotelic/protocol/factory"
+```
+
+Their schemas live under `schema/factory/`. Because the factory is still being shaped, these
+formats **may break in a 0.x release** without the new-lexicon-name rule the four seams
+follow. The stable public contract remains the root export: config, report, baseline, and the
+catalog/doc family. A factory type that graduates becomes a lexicon here first.
+
 ## The lexicons
 
 | name             | owner                | kind     | ver | schema                       | fixtures                   |

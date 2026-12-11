@@ -9,8 +9,11 @@ import {
   type RoomServiceObservation,
   type RoomVmPreview,
 } from "../src/environment.ts"
+import { testClock } from "./clock.ts"
 
-const at = "2026-11-22T12:00:00.000Z"
+const clock = testClock()
+
+const at = clock.iso()
 
 const tailnet = (self?: { readonly host: string; readonly dnsName?: string }): Tailnet => ({
   available: true,

@@ -1,0 +1,8 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://autotelic.dev/tackle/protocol/factory/digest.json",
+  "title": "Digest",
+  "description": "A content address: an algorithm prefix and the digest, such as `sha256:9f2c…`. Branded in TypeScript so it cannot be mistaken for an ordinary string.",
+  "type": "string",
+  "minLength": 1
+}

@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://autotelic.dev/tackle/protocol/factory/tool-report.json",
+  "title": "ToolReport",
+  "description": "What one tool did in one generation, and the artifact it produced. The artifact is named by both path and digest so a reader can verify rather than trust it.",
+  "type": "object",
+  "required": ["tool", "version", "generation", "exitCode", "artifact"],
+  "additionalProperties": false,
+  "properties": {
+    "tool": { "type": "string", "minLength": 1 },
+    "version": { "type": "string", "minLength": 1 },
+    "generation": {
+      "type": "object",
+      "required": ["gitSha", "buildHash"],
+      "additionalProperties": false,
+      "properties": {
+        "gitSha": { "type": "string", "minLength": 1 },
+        "buildHash": { "type": "string", "minLength": 1 }
+      }
+    },
+    "exitCode": { "type": "integer" },
+    "artifact": {
+      "type": "object",
+      "required": ["path", "digest"],
+      "additionalProperties": false,
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "digest": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

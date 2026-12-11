@@ -23,6 +23,10 @@
       "development": "./src/index.ts",
       "default": "./dist/index.js"
     },
+    "./factory": {
+      "development": "./src/factory/index.ts",
+      "default": "./dist/factory/index.js"
+    },
     "./schema/*": "./schema/*"
   },
   "publishConfig": {

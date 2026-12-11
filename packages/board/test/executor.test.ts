@@ -16,8 +16,11 @@ import {
   setGrants,
   writeLease,
 } from "../src/factory/executor.ts"
+import { testClock } from "./clock.ts"
 
-const at = "2026-11-26T00:00:00.000Z"
+const clock = testClock()
+
+const at = clock.iso()
 
 const scratch = async () => {
   const root = await mkdtemp(join(tmpdir(), "executor-"))

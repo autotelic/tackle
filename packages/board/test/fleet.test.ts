@@ -7,6 +7,9 @@ import { fleetJson, fleetView, lastRateLimitOf, renderFleet } from "../src/facto
 import { receiptsDir } from "../src/factory/kernel.ts"
 import { workstreamDir } from "../src/factory/store.ts"
 import type { Usage } from "../src/factory/usage.ts"
+import { testClock } from "./clock.ts"
+
+const clock = testClock()
 
 /* oxlint-disable plumb/prefer-property-tests -- fixed scratch receipt fixtures. */
 
@@ -38,10 +41,10 @@ test("the last 429 is the newest rate-limited receipt, expired or not", async ()
     body: {
       workstream: "fleet-a",
       pass: 1,
-      at: "2026-03-02T01:00:00.000Z",
+      at: clock.iso(3600000),
       status: "rate-limited",
       rateLimited: {
-        until: "2026-03-02T02:00:00.000Z",
+        until: clock.iso(7200000),
         window: "rolling",
         status: "exhausted",
         percent: 100,
@@ -55,10 +58,10 @@ test("the last 429 is the newest rate-limited receipt, expired or not", async ()
     body: {
       workstream: "fleet-a",
       pass: 2,
-      at: "2026-03-02T03:00:00.000Z",
+      at: clock.iso(10800000),
       status: "rate-limited",
       rateLimited: {
-        until: "2026-03-02T04:00:00.000Z",
+        until: clock.iso(14400000),
         window: "weekly",
         status: "exhausted",
         percent: 100,
@@ -69,11 +72,11 @@ test("the last 429 is the newest rate-limited receipt, expired or not", async ()
     home,
     id: "fleet-a",
     pass: 3,
-    body: { workstream: "fleet-a", pass: 3, at: "2026-03-02T05:00:00.000Z", status: "done" },
+    body: { workstream: "fleet-a", pass: 3, at: clock.iso(18000000), status: "done" },
   })
   const limit = await lastRateLimitOf({ id: "fleet-a", home })
   expect(limit?.window).toBe("weekly")
-  expect(limit?.until).toBe("2026-03-02T04:00:00.000Z")
+  expect(limit?.until).toBe(clock.iso(14400000))
 })
 
 test("a workstream never throttled has no 429 entry", async () => {
@@ -97,18 +100,18 @@ test("the view of an empty home is empty, not an error", async () => {
 
 test("the text view and the JSON document agree on the same reading", () => {
   const view = {
-    active: [{ workstream: "fleet-a", pass: 4, since: "2026-03-02T01:00:00.000Z" }],
+    active: [{ workstream: "fleet-a", pass: 4, since: clock.iso(3600000) }],
     slots: { held: 1, limit: 2 },
-    queued: [{ workstream: "fleet-b", pending: 3, oldest: "2026-03-02T00:00:00.000Z" }],
+    queued: [{ workstream: "fleet-b", pending: 3, oldest: clock.iso() }],
     meters: {
-      rolling: { status: "ok", percent: 42, resetsAt: "2026-03-02T06:00:00.000Z" },
+      rolling: { status: "ok", percent: 42, resetsAt: clock.iso(21600000) },
       weekly: null,
       monthly: null,
     },
     metersError: null,
     lastRateLimit: {
       "fleet-b": {
-        until: "2026-03-02T04:00:00.000Z",
+        until: clock.iso(14400000),
         window: "weekly" as const,
         status: "exhausted",
         percent: 100,

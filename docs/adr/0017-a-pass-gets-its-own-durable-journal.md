@@ -1,6 +1,6 @@
 # ADR 0017 — a pass gets its own durable journal
 
-Status: accepted
+Status: superseded by ADR 0028 (the journal is the conversation)
 Date: 2026-11-29
 
 ## Context

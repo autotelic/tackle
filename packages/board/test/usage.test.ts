@@ -13,13 +13,16 @@ import {
   USAGE_URL,
   type Usage,
 } from "../src/factory/usage.ts"
+import { testClock } from "./clock.ts"
+
+const clock = testClock()
 
 const cli = fileURLToPath(new URL("../src/factory/cli.ts", import.meta.url))
 
 const fixture = {
-  rolling: { status: "ok", percent: 12.5, resetsAt: "2026-11-23T01:00:00.000Z" },
-  weekly: { status: "warning", percent: 68, resetsAt: "2026-11-25T00:00:00.000Z" },
-  monthly: { status: "ok", percent: 41, resetsAt: "2026-12-01T00:00:00.000Z" },
+  rolling: { status: "ok", percent: 12.5, resetsAt: clock.iso() },
+  weekly: { status: "warning", percent: 68, resetsAt: clock.iso(169200000) },
+  monthly: { status: "ok", percent: 41, resetsAt: clock.iso(687600000) },
 }
 
 const empty: Usage = { rolling: null, weekly: null, monthly: null }

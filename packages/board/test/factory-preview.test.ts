@@ -21,6 +21,9 @@ import {
   type ServiceStatus,
 } from "../src/factory/services.ts"
 import { recordOf, reservePortBlock, writeWorkstream } from "../src/factory/store.ts"
+import { testClock } from "./clock.ts"
+
+const clock = testClock()
 
 const recordFor = (id: string, path: string) =>
   recordOf({
@@ -38,7 +41,7 @@ const recordFor = (id: string, path: string) =>
       baseSha: "abc",
       prHead: "abc",
       phase: "build",
-      at: "2026-11-22T00:00:00.000Z",
+      at: clock.iso(),
       checkpoint: { sha: "abc", ref: "refs/bench/" + id, at: "…", pushed: false },
     },
   })
@@ -49,7 +52,7 @@ const uiService = (port: number, overrides: Partial<ServiceStatus> = {}): Servic
   command: "node server.js",
   port,
   pid: 4242,
-  health: { state: "healthy", checkedAt: "2026-11-22T00:00:00.000Z" },
+  health: { state: "healthy", checkedAt: clock.iso() },
   ...overrides,
 })
 
@@ -71,7 +74,7 @@ const makeWorkstream = async (input: {
     schema: "ws_" + input.id,
     ports: record.ports!,
     services: input.services ?? [uiService(record.ports!.ui)],
-    startedAt: "2026-11-22T00:00:00.000Z",
+    startedAt: clock.iso(),
   }
   await mkdir(environmentDir(input.home), { recursive: true })
   await writeFile(environmentFile({ id: input.id, home: input.home }), JSON.stringify(environment))
@@ -89,14 +92,14 @@ test("a preview is an absolute tailnet URL carrying a fresh dev token from the a
       home,
       host: "macbook-pro.tailbd1623.ts.net",
       mint,
-      now: "2026-11-22T12:00:00.000Z",
+      now: clock.iso(43200000),
     })
     expect(preview.url).toBe(
       `http://macbook-pro.tailbd1623.ts.net:${environment.ports.ui}/?token=tok-1`,
     )
     expect(preview.port).toBe(environment.ports.ui)
     expect(preview.pinned).toBe(false)
-    expect(preview.expiresAt).toBe("2026-11-22T12:15:00.000Z")
+    expect(preview.expiresAt).toBe(clock.iso(44100000))
     expect(await readPreview({ id: "one", home })).toEqual(preview)
   } finally {
     await rm(home, { recursive: true, force: true })
@@ -199,20 +202,20 @@ test("an idle preview expires unless it is pinned, and touching restarts the clo
       host: "host.ts.net",
       mint,
       idleTtlSeconds: 60,
-      now: "2026-11-22T12:00:00.000Z",
+      now: clock.iso(43200000),
     })
-    expect(isIdleExpired({ preview: created, now: "2026-11-22T12:00:59.000Z" })).toBe(false)
-    expect(isIdleExpired({ preview: created, now: "2026-11-22T12:01:00.000Z" })).toBe(true)
+    expect(isIdleExpired({ preview: created, now: clock.iso(43259000) })).toBe(false)
+    expect(isIdleExpired({ preview: created, now: clock.iso(43260000) })).toBe(true)
 
-    const touched = await touchPreview({ id: "one", home, now: "2026-11-22T12:00:50.000Z" })
-    expect(touched.expiresAt).toBe("2026-11-22T12:01:50.000Z")
-    expect(isIdleExpired({ preview: touched, now: "2026-11-22T12:01:00.000Z" })).toBe(false)
+    const touched = await touchPreview({ id: "one", home, now: clock.iso(43250000) })
+    expect(touched.expiresAt).toBe(clock.iso(43310000))
+    expect(isIdleExpired({ preview: touched, now: clock.iso(43260000) })).toBe(false)
 
     const pinned = await setPreviewPinned({
       id: "one",
       pinned: true,
       home,
-      now: "2026-11-22T13:00:00.000Z",
+      now: clock.iso(46800000),
     })
     expect(pinned.expiresAt).toBeNull()
     expect(isIdleExpired({ preview: pinned, now: "2030-01-01T00:00:00.000Z" })).toBe(false)
@@ -221,9 +224,9 @@ test("an idle preview expires unless it is pinned, and touching restarts the clo
       id: "one",
       pinned: false,
       home,
-      now: "2026-11-22T13:00:00.000Z",
+      now: clock.iso(46800000),
     })
-    expect(unpinned.expiresAt).toBe("2026-11-22T13:01:00.000Z")
+    expect(unpinned.expiresAt).toBe(clock.iso(46860000))
   } finally {
     await rm(home, { recursive: true, force: true })
   }
@@ -240,7 +243,7 @@ test("the sweeper stops only expired, unpinned previews and leaves the rest up",
       host: "host.ts.net",
       mint,
       idleTtlSeconds: 60,
-      now: "2026-11-22T12:00:00.000Z",
+      now: clock.iso(43200000),
     })
     await createPreview({
       id: "pinned",
@@ -249,12 +252,12 @@ test("the sweeper stops only expired, unpinned previews and leaves the rest up",
       mint,
       idleTtlSeconds: 60,
       pin: true,
-      now: "2026-11-22T12:00:00.000Z",
+      now: clock.iso(43200000),
     })
     const stopped: Array<string> = []
     const swept = await sweepIdlePreviews({
       home,
-      now: "2026-11-22T12:05:00.000Z",
+      now: clock.iso(43500000),
       down: async (options) => {
         stopped.push(options.id)
       },

@@ -17,7 +17,7 @@
       "recipientDid": "did:web:recipient.example.invalid",
       "messageId": "3jzfcijpj2z2a",
       "recipientKeyId": "did:web:recipient.example.invalid#encryption",
-      "expiresAt": "2026-10-05T00:00:00.000Z"
+      "expiresAt": "2031-10-05T00:00:00.000Z"
     }
   },
   "leaseId": "3jzfcijpj2z2b",

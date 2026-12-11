@@ -1,6 +1,6 @@
 # ADR 0011 — a bound pass runs in its room's VM, and the gaps are named
 
-Status: accepted
+Status: superseded by ADR 0028 (a pass runs on the host)
 Date: 2026-11-27
 
 ## Context

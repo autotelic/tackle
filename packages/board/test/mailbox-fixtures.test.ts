@@ -2,12 +2,18 @@ import { expect, test } from "vitest"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { ack, acquire, deliver, empty, release, send } from "@autotelic/protocol"
+import { relativeDates, testClock } from "./clock.ts"
 
-const fixture = (name: string) =>
+const clock = testClock()
+
+const raw = (name: string) =>
   JSON.parse(
     readFileSync(join(import.meta.dirname, "mailbox-fixtures", "v0", name + ".json"), "utf8"),
   )
-const NOW = Date.parse("2026-10-04T00:00:00.000Z")
+// Every v0 file belongs to one conversation; anchor them on the receipt the send produced.
+const fixtureBase = Date.parse(raw("send.output").receipt.recordedAt)
+const fixture = (name: string) => relativeDates(raw(name), clock, fixtureBase)
+const NOW = clock.now
 const sender = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa"
 const recipient = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb"
 
@@ -163,7 +169,7 @@ test("retired and unresolved names produce his names, not a generic failure", ()
   const envelope = fixture("send.input").envelope
   state.names.set("old", {
     did: recipient,
-    retiredAt: "2026-10-01T00:00:00.000Z",
+    retiredAt: clock.iso(),
     successor: "new",
   })
   const retired = send(state, { envelope, resolvedFrom: "old" }, sender, NOW)

@@ -63,7 +63,9 @@ import {
   setCandidateEnvironmentState,
 } from "./candidate-environments.ts"
 import { runDaemon, startDaemon, stopDaemon } from "./daemon.ts"
+import { createInterface } from "node:readline/promises"
 import { runReady } from "./ready.ts"
+import { openWorkstreamConversation } from "./conversation.ts"
 import { readTelemetry } from "./telemetry.ts"
 import { readUsage, renderUsage, usageJson } from "./usage.ts"
 import { fleetJson, fleetView, renderFleet } from "./fleet.ts"
@@ -88,8 +90,9 @@ const usage = [
   "factory — adopt in-flight work as durable workstreams",
   "",
   "Usage:",
-  "  factory adopt --path <worktree> --project <linear> --label <label> [--pr <n> | --delivery trunk] [--reports <dir>] [--repo <owner/name>] --room <id> --room-root <path> [--notify <session> [--notify-outcomes done,blocked,gate,failed] [--notify-transport intercom|board]] [--phase reconcile|build|compress|land] [--id <id>] [--worker <command>] [--unbound]",
+  "  factory adopt --path <worktree> --project <linear> --label <label> [--pr <n> | --delivery trunk] [--reports <dir>] [--repo <owner/name>] [--room <id> --room-root <path>] [--notify <session> [--notify-outcomes done,blocked,gate,failed] [--notify-transport intercom|board]] [--phase reconcile|build|compress|land] [--id <id>] [--worker <command>]",
   "  factory status [--json] [--wait <seconds>]",
+  "  factory conversation --id <id> [--code <source>] [--generation <g>] [--save] [--json]",
   "  factory credentials list [--json]",
   "  factory credentials set --id <id> --kind github|opencode|mcp|service|generic --env NAME[=HOST] [--env ...] [--description <text>]",
   "  factory credentials remove --id <id>",
@@ -456,6 +459,39 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     // A view: one read of the slots, the logs and the meters, then print. It schedules nothing.
     const view = await fleetView()
     console.log(parsed.values.json ? fleetJson(view) : renderFleet(view))
+    return
+  }
+
+  if (command === "conversation") {
+    const parsed = parseArgs({
+      args: argv.slice(1),
+      options: {
+        id: { type: "string" },
+        code: { type: "string" },
+        generation: { type: "string" },
+        save: { type: "boolean", default: false },
+        json: { type: "boolean", default: false },
+      },
+      allowPositionals: false,
+    })
+    const id = parsed.values.id
+    if (id === undefined) return fail("conversation needs --id (see factory --help)")
+    const opened = await openWorkstreamConversation({
+      id,
+      generation: parsed.values.generation,
+    })
+    if (!opened.ok) return fail(opened.reason)
+    const evaluate = async (code: string): Promise<void> => {
+      const result = await opened.session.evaluate(code)
+      console.log(JSON.stringify(result, null, parsed.values.json ? 2 : 0))
+    }
+    if (parsed.values.code !== undefined) {
+      await evaluate(parsed.values.code)
+    } else {
+      const lines = createInterface({ input: process.stdin, output: process.stdout })
+      for await (const line of lines) if (line.trim() !== "") await evaluate(line)
+    }
+    if (parsed.values.save) await opened.session.save()
     return
   }
 
@@ -1941,12 +1977,8 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     return fail("--room and --room-root go together")
   const room =
     roomId === undefined || roomRoot === undefined ? undefined : { id: roomId, root: roomRoot }
-  // A chief conversation becomes a room-bound workstream. An unbound adoption is only an
-  // explicit internal choice; the default cannot silently recreate the host-worker mistake.
-  if (room === undefined && parsed.values.unbound !== true)
-    return fail(
-      "adopt needs --room and --room-root; use --unbound only for a host-only internal workstream",
-    )
+  // A room is optional worktree context (ADR 0028): the pass runs on the host either way. An
+  // existing `--unbound` stays accepted so older handoff scripts do not break.
   const notifySession = parsed.values.notify
   const outcomes = parsed.values["notify-outcomes"]
   const transport = parsed.values["notify-transport"]

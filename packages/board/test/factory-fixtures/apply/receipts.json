@@ -1,9 +1,9 @@
 {
   "$comment": "`board apply --from` writes one receipt per applied issue, never one per run: the question a year later is 'why is P-AUT-241 Done', and that is per issue. Also shows partial application, which is normal, and the one refusal that matters.",
   "report": {
-    "id": "report:perms-1862-2026-11-21T22-40Z",
-    "at": "2026-11-21T22:40:00.000Z",
-    "observed": { "linear": "2026-11-21T22:39:41.000Z", "github": "2026-11-21T22:39:12.000Z" }
+    "id": "report:perms-1862-2031-11-21T22-40Z",
+    "at": "2031-11-21T22:40:00.000Z",
+    "observed": { "linear": "2031-11-21T22:39:41.000Z", "github": "2031-11-21T22:39:12.000Z" }
   },
   "applied": [
     {
@@ -13,7 +13,7 @@
       "confidence": "evidence",
       "evidence": { "commits": ["55aa5293a"], "pr": 1862 },
       "appliedBy": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
-      "at": "2026-11-21T23:05:00.000Z"
+      "at": "2031-11-21T23:05:00.000Z"
     },
     {
       "issue": "P-AUT-242",
@@ -22,7 +22,7 @@
       "confidence": "evidence",
       "evidence": { "files": ["docs/permissions/refusals.md"] },
       "appliedBy": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
-      "at": "2026-11-21T23:05:00.000Z"
+      "at": "2031-11-21T23:05:00.000Z"
     },
     {
       "issue": "P-AUT-246",
@@ -32,7 +32,7 @@
       "note": "reverse drift: tracker said Done, branch had no evidence",
       "evidence": {},
       "appliedBy": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
-      "at": "2026-11-21T23:05:00.000Z"
+      "at": "2031-11-21T23:05:00.000Z"
     }
   ],
   "partial": {
@@ -48,13 +48,13 @@
     {
       "name": "stale-report",
       "given": {
-        "reportObserved": "2026-11-21T22:39:41.000Z",
-        "currentCursor": "2026-11-21T23:02:10.000Z"
+        "reportObserved": "2031-11-21T22:39:41.000Z",
+        "currentCursor": "2031-11-21T23:02:10.000Z"
       },
       "expected": {
         "code": "StaleReport",
         "exit": 1,
-        "message": "report is stale: observed 2026-11-21T22:39:41Z, cursor 2026-11-21T23:02:10Z",
+        "message": "report is stale: observed 2031-11-21T22:39:41Z, cursor 2031-11-21T23:02:10Z",
         "nothingWritten": true
       }
     },

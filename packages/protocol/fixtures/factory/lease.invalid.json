@@ -1,0 +1,5 @@
+{
+  "id": "lease-github-write",
+  "account": "github",
+  "tier": "write"
+}

@@ -1,13 +1,16 @@
 /* oxlint-disable plumb/prefer-property-tests -- one fixed session transcript; the decode is the assertion. */
 import { expect, test } from "vitest"
 import { telemetryOfSession } from "../src/factory/telemetry.ts"
+import { testClock } from "./clock.ts"
+
+const clock = testClock()
 
 test("a session transcript yields wall, model, tool, operation, and token telemetry", () => {
   const session = "factory-projects-list-1862-20261124T180000Z.jsonl"
   const lines = [
     {
       type: "message",
-      timestamp: "2026-11-24T18:00:00.000Z",
+      timestamp: clock.iso(),
       message: {
         role: "assistant",
         durationMs: 1000,
@@ -31,7 +34,7 @@ test("a session transcript yields wall, model, tool, operation, and token teleme
     },
     {
       type: "message",
-      timestamp: "2026-11-24T18:00:10.000Z",
+      timestamp: clock.iso(10000),
       message: { role: "toolResult", durationMs: 2000 },
     },
   ]

@@ -2,7 +2,7 @@
   "$comment": "Fresh: the ordinary case. Pins that a healthy workstream still reports its checkpoint age rather than a reassuring word, and that every fact in the text exists in the JSON.",
   "json": {
     "schema": 1,
-    "at": "2026-11-21T22:50:00.000Z",
+    "at": "2031-11-21T22:50:00.000Z",
     "workstreams": [
       {
         "id": "perms-1862",
@@ -13,12 +13,12 @@
         "checkpoint": {
           "sha": "9f1c2ab",
           "pass": 7,
-          "at": "2026-11-21T22:38:00.000Z",
+          "at": "2031-11-21T22:38:00.000Z",
           "ageSeconds": 720
         },
         "observed": {
-          "github": "2026-11-21T22:47:00.000Z",
-          "linear": "2026-11-21T22:46:30.000Z",
+          "github": "2031-11-21T22:47:00.000Z",
+          "linear": "2031-11-21T22:46:30.000Z",
           "ageSeconds": 180
         },
         "freshness": "fresh",

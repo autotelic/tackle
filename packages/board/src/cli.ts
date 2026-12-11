@@ -1343,7 +1343,9 @@ const detach = async ({
     { detached: true, stdio: "ignore", env: { ...process.env, BOARD_CHILD: "1" } },
   )
   child.unref()
-  for (let attempt = 0; attempt < 40; attempt++) {
+  // A detached start on a loaded laptop can take seconds to import and bind; two
+  // seconds was enough on CI and not enough under a full workspace test run.
+  for (let attempt = 0; attempt < 200; attempt++) {
     const shop = await readShop(root)
     if (shop.state === "held" && shop.alive && shop.pid === child.pid) {
       console.log(
@@ -1554,7 +1556,9 @@ const main = async (): Promise<void> => {
       return
     }
     process.kill(shop.pid, "SIGTERM")
-    for (let attempt = 0; attempt < 40; attempt++) {
+    // A detached start on a loaded laptop can take seconds to import and bind; two
+    // seconds was enough on CI and not enough under a full workspace test run.
+    for (let attempt = 0; attempt < 200; attempt++) {
       if (!alive(shop.pid)) break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }

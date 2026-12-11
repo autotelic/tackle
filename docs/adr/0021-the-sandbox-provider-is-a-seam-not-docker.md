@@ -1,6 +1,6 @@
 # ADR 0021 — the sandbox provider is a seam, not Docker
 
-Status: accepted
+Status: superseded by ADR 0022 (the bench is the unit) and ADR 0024 (providers dispatch by backend)
 Date: 2026-11-29
 
 ## Context

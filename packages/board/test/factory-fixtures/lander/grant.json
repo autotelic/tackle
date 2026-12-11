@@ -1,9 +1,9 @@
 {
   "$comment": "One land attempt: two entries, one per check mode. No ref names anywhere — baseSha is a commit, testedMergeSha is the merge commit GitHub actually tested. This file is the shape the desk item renders and the lander re-verifies at merge time.",
   "grant": {
-    "batchId": "batch-2026-11-21-a",
+    "batchId": "batch-2031-11-21-a",
     "grantedBy": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
-    "expiresAt": "2026-11-22T22:40:00.000Z",
+    "expiresAt": "2031-11-22T22:40:00.000Z",
     "entries": [
       {
         "repo": "Shakti-Reforestation/forestbuilder",

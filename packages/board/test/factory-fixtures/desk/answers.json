@@ -6,7 +6,7 @@
       "item": "desk-b7c1",
       "inReplyTo": "3n2u5aj4z2k3v",
       "answeredBy": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
-      "at": "2026-11-21T23:02:10.000Z",
+      "at": "2031-11-21T23:02:10.000Z",
       "values": { "decision": "merge-all" },
       "rows": {},
       "note": "both entries verified after the base move",
@@ -17,7 +17,7 @@
       "item": "desk-b7c1",
       "inReplyTo": "3n2u5aj4z2k3v",
       "answeredBy": "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH",
-      "at": "2026-11-21T23:03:40.000Z",
+      "at": "2031-11-21T23:03:40.000Z",
       "values": { "decision": "merge-subset" },
       "rows": { "entries": ["1854"] },
       "note": "1854 only — 1862 still needs the refusal test",
@@ -28,7 +28,7 @@
       "item": "desk-a4f9",
       "inReplyTo": "3n2u5aj4z2k50",
       "answeredBy": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
-      "at": "2026-11-21T23:05:00.000Z",
+      "at": "2031-11-21T23:05:00.000Z",
       "values": { "decision": "evidence-only" },
       "rows": {},
       "note": "leave the inference-only nine pending; I want to look at them individually",
@@ -39,7 +39,7 @@
       "item": "desk-d5a3",
       "inReplyTo": "3n2u5aj4z2k6b",
       "answeredBy": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
-      "at": "2026-11-21T23:06:12.000Z",
+      "at": "2031-11-21T23:06:12.000Z",
       "values": { "decision": "revert" },
       "rows": {},
       "note": "revert; the pass stays charged",
@@ -71,11 +71,11 @@
     },
     {
       "name": "stale-item",
-      "given": { "item": "desk-b7c1", "at": "2026-11-23T00:00:00.000Z" },
+      "given": { "item": "desk-b7c1", "at": "2031-11-23T00:00:00.000Z" },
       "expected": {
         "code": "ItemExpired",
         "exit": 1,
-        "message": "desk-b7c1 expired at 2026-11-22T22:52:00.000Z"
+        "message": "desk-b7c1 expired at 2031-11-22T22:52:00.000Z"
       }
     },
     {

@@ -7,6 +7,9 @@ import { listDesk } from "../src/factory/desk.ts"
 import { readEvents } from "../src/factory/events.ts"
 import { runReady } from "../src/factory/ready.ts"
 import { readWorkstream, recordOf, writeWorkstream } from "../src/factory/store.ts"
+import { testClock } from "./clock.ts"
+
+const clock = testClock()
 
 const fixture = async (command: string) => {
   const root = mkdtempSync(join(tmpdir(), "factory-ready-"))
@@ -26,11 +29,11 @@ const fixture = async (command: string) => {
       baseSha: "b".repeat(40),
       prHead: "a".repeat(40),
       phase: "compress",
-      at: "2026-11-24T00:00:00.000Z",
+      at: clock.iso(),
       checkpoint: {
         sha: "a".repeat(40),
         ref: "refs/bench/probe-1",
-        at: "2026-11-24T00:00:00.000Z",
+        at: clock.iso(),
         pushed: true,
       },
     },
@@ -49,7 +52,7 @@ const fixture = async (command: string) => {
     JSON.stringify({
       workstream: "probe-1",
       pass: 1,
-      at: "2026-11-24T00:00:30.000Z",
+      at: clock.iso(30000),
       status: "done",
       phase: "compress",
       events: [],
@@ -91,7 +94,7 @@ test("a green landing gate moves to land and raises one ready desk", async () =>
   const f = await fixture("true")
   process.env.GH_BIN = f.gh
   try {
-    const result = await runReady({ id: "probe-1", home: f.home, at: "2026-11-24T00:01:00.000Z" })
+    const result = await runReady({ id: "probe-1", home: f.home, at: clock.iso(60000) })
     expect(result.ok).toBe(true)
     expect((await readWorkstream({ id: "probe-1", home: f.home }))?.phase).toBe("land")
     expect((await listDesk({ home: f.home }))[0]?.title).toContain("Ready for review")
@@ -105,7 +108,7 @@ test("a red landing gate stays in build and queues a scoped fix task", async () 
   const f = await fixture("exit 7")
   process.env.GH_BIN = f.gh
   try {
-    const result = await runReady({ id: "probe-1", home: f.home, at: "2026-11-24T00:01:00.000Z" })
+    const result = await runReady({ id: "probe-1", home: f.home, at: clock.iso(60000) })
     expect(result.ok).toBe(false)
     expect((await readWorkstream({ id: "probe-1", home: f.home }))?.phase).toBe("compress")
     const events = await readEvents({ id: "probe-1", home: f.home })

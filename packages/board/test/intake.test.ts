@@ -4,6 +4,9 @@ import { join } from "node:path"
 import { expect, test } from "vitest"
 import { parseBullets, queueTasks, slugOf } from "../src/factory/intake.ts"
 import { readEvents } from "../src/factory/events.ts"
+import { testClock } from "./clock.ts"
+
+const clock = testClock()
 
 /* oxlint-disable plumb/prefer-property-tests -- one list, two appends. */
 
@@ -41,7 +44,7 @@ test("a file brief queues as one event, not one per line", async () => {
     const queued = await queueTasks({
       id: "ws",
       home,
-      at: "2026-11-29T00:00:00.000Z",
+      at: clock.iso(),
       items: [brief],
       whole: true,
     })
@@ -57,7 +60,7 @@ test("a file brief queues as one event, not one per line", async () => {
 test("a chat list queues each item once, with source and ref", async () => {
   const home = mkdtempSync(join(tmpdir(), "factory-intake-"))
   try {
-    const at = "2026-11-29T00:00:00.000Z"
+    const at = clock.iso()
     const first = await queueTasks({
       id: "ws",
       home,
@@ -71,7 +74,7 @@ test("a chat list queues each item once, with source and ref", async () => {
     const again = await queueTasks({
       id: "ws",
       home,
-      at: "2026-11-30T00:00:00.000Z",
+      at: clock.iso(86400000),
       items: ["halve the slow query", "fix the retry backoff"],
     })
     expect(again.queued).toEqual([])
@@ -106,7 +109,7 @@ test("a repeated bullet in one list is one item", async () => {
     const result = await queueTasks({
       id: "ws",
       home,
-      at: "2026-11-29T00:00:00.000Z",
+      at: clock.iso(),
       items: ["- trim the log", "- trim the log"],
     })
     expect(result.queued).toEqual(["chat:trim-the-log"])
@@ -123,7 +126,7 @@ test("a signal list is the same surface under another source", async () => {
     const result = await queueTasks({
       id: "ws",
       home,
-      at: "2026-11-29T00:00:00.000Z",
+      at: clock.iso(),
       source: "signal",
       items: ["investigate the 03:00 slow query"],
     })

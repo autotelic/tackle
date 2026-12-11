@@ -4,12 +4,15 @@ import { join } from "node:path"
 import { expect, test } from "vitest"
 import { activityOf, progressOfPasses } from "../src/factory/activity.ts"
 import { recordOf } from "../src/factory/store.ts"
+import { testClock } from "./clock.ts"
+
+const clock = testClock()
 
 /* oxlint-disable plumb/prefer-property-tests -- fixed local receipt and event fixtures. */
 
 const completed = (pass: number, checkpoint: string, errors: number) => ({
   pass,
-  at: "2026-11-22T00:00:00.000Z",
+  at: clock.iso(),
   status: "done" as const,
   phase: "build" as const,
   events: ["task-1"],
@@ -54,7 +57,7 @@ test("activity reports the last pass and the queued event's own words", async ()
       JSON.stringify({
         workstream: "tackle-factory",
         pass: 1,
-        at: "2026-11-22T00:00:00.000Z",
+        at: clock.iso(),
         status: "done",
         phase: "build",
         events: ["report:one"],
@@ -67,7 +70,7 @@ test("activity reports the last pass and the queued event's own words", async ()
       JSON.stringify({
         id: "report:two",
         kind: "report",
-        at: "2026-11-22T00:20:00.000Z",
+        at: clock.iso(1200000),
         payload: { actual: "the queue should say this" },
         status: "pending",
       }) + "\n",
@@ -87,14 +90,14 @@ test("activity reports the last pass and the queued event's own words", async ()
         baseSha: "abc",
         prHead: "abc",
         phase: "build",
-        at: "2026-11-22T00:00:00.000Z",
+        at: clock.iso(),
         checkpoint: { sha: "abc", ref: "refs/bench/tackle-factory", at: "…", pushed: false },
       },
     })
     const activity = await activityOf({
       record,
       home,
-      now: Date.parse("2026-11-22T00:30:00.000Z"),
+      now: Date.parse(clock.iso(1800000)),
     })
     expect(activity.lastPass?.pass).toBe(1)
     expect(activity.ageMinutes).toBe(30)
@@ -111,6 +114,7 @@ test("activity reports the last pass and the queued event's own words", async ()
  * read this state, and a dead writer used to read as busy forever.
  */
 const withRunningPass = async (pid: number) => {
+  const now = Date.now()
   const root = mkdtempSync(join(tmpdir(), "factory-running-"))
   const home = join(root, "home")
   const directory = join(home, "workstreams", "tackle-factory.receipts")
@@ -120,7 +124,7 @@ const withRunningPass = async (pid: number) => {
     JSON.stringify({
       workstream: "tackle-factory",
       pass: 1,
-      at: "2026-11-22T00:00:00.000Z",
+      at: new Date(now - 60_000).toISOString(),
       status: "running",
       phase: "land",
       events: [],
@@ -143,16 +147,16 @@ const withRunningPass = async (pid: number) => {
       baseSha: "abc",
       prHead: "abc",
       phase: "land",
-      at: "2026-11-22T00:00:00.000Z",
+      at: clock.iso(),
       checkpoint: {
         sha: "abc",
         ref: "refs/bench/tackle-factory",
-        at: "2026-11-22T00:00:00.000Z",
+        at: clock.iso(),
         pushed: false,
       },
     },
   })
-  const activity = await activityOf({ record, home, now: Date.parse("2026-11-22T00:01:00.000Z") })
+  const activity = await activityOf({ record, home, now })
   return { root, activity }
 }
 

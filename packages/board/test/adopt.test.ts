@@ -15,6 +15,9 @@ import { join } from "node:path"
 import { expect, test } from "vitest"
 import { adopt, ensurePullRequestLabel } from "../src/factory/adopt.ts"
 import { listWorkstreams } from "../src/factory/store.ts"
+import { testClock } from "./clock.ts"
+
+const clock = testClock()
 
 /* oxlint-disable plumb/prefer-property-tests -- fixed scratch repositories and one fake gh. */
 
@@ -67,7 +70,7 @@ const adoptInput = (root: string, path: string, overrides: Overrides = {}) => ({
   pr: 1862,
   id: "permissions-1862",
   phase: "reconcile" as const,
-  at: "2026-11-21T00:00:00.000Z",
+  at: clock.iso(),
   home: join(root, "home"),
   ...overrides,
 })

@@ -3,11 +3,14 @@ import { Aes128Gcm, CipherSuite, DhkemP256HkdfSha256, HkdfSha256 } from "@hpke/c
 import { Option } from "effect"
 import { Host } from "../src/mailbox/records.ts"
 import { sealEnvelope } from "../src/mailbox/envelope.ts"
+import { testClock } from "./clock.ts"
+
+const clock = testClock()
 
 const suite = () =>
   new CipherSuite({ kem: new DhkemP256HkdfSha256(), kdf: new HkdfSha256(), aead: new Aes128Gcm() })
 
-const NOW = Date.parse("2026-10-04T00:00:00.000Z")
+const NOW = Date.parse(clock.iso())
 
 test("a record gets a real at-uri and dag-cbor CID, and resolves across hosts", () => {
   const a = new Host("did:key:zA")
@@ -32,7 +35,7 @@ test("a message and its receipt cross from one host to the other", async () => {
     recipientDid: b.did,
     messageId: "3jzfcijpj2z2a",
     recipientKeyId: b.did + "#keyAgreement",
-    expiresAt: "2026-10-05T00:00:00.000Z",
+    expiresAt: clock.iso(86400000),
   }
   const envelope = await sealEnvelope({
     recipientPublicKey: keys.publicKey,

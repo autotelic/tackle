@@ -13,6 +13,9 @@ import {
   steerFile,
   steerNotes,
 } from "../src/factory/steer.ts"
+import { testClock } from "./clock.ts"
+
+const clock = testClock()
 
 const cli = fileURLToPath(new URL("../src/factory/cli.ts", import.meta.url))
 
@@ -23,18 +26,18 @@ test("a steer is an actor/timestamped note appended to the workstream's file", a
     await appendSteer({
       id: "permissions-1862",
       home,
-      note: { at: "2026-11-23T00:00:00.000Z", by: "tester", text: "try the refusal path" },
+      note: { at: clock.iso(), by: "tester", text: "try the refusal path" },
     })
     await appendSteer({
       id: "permissions-1862",
       home,
-      note: { at: "2026-11-23T00:01:00.000Z", by: "tester", text: "and keep the old one" },
+      note: { at: clock.iso(60000), by: "tester", text: "and keep the old one" },
     })
     const text = readFileSync(steerFile({ id: "permissions-1862", home }), "utf8")
     expect(text.startsWith("# Steering — permissions-1862\n")).toBe(true)
-    expect(text).toContain("## 2026-11-23T00:00:00.000Z — tester")
+    expect(text).toContain("## " + clock.iso() + " — tester")
     expect(text).toContain("try the refusal path")
-    expect(text).toContain("## 2026-11-23T00:01:00.000Z — tester")
+    expect(text).toContain("## " + clock.iso(60000) + " — tester")
     expect(text).toContain("and keep the old one")
     expect(await readSteer({ id: "permissions-1862", home })).toBe(text)
     expect(await readSteer({ id: "never-steered", home })).toBeUndefined()
@@ -52,7 +55,7 @@ test("a bound workstream gets the room projection the guest reads", async () => 
       id: "permissions-1862",
       home,
       room,
-      note: { at: "2026-11-23T00:00:00.000Z", by: "tester", text: "obey me first" },
+      note: { at: clock.iso(), by: "tester", text: "obey me first" },
     })
     expect(readFileSync(steerFile({ id: "permissions-1862", home }), "utf8")).toContain(
       "obey me first",
@@ -99,17 +102,17 @@ test("a note file parses back into its actor/timestamped notes", async () => {
     await appendSteer({
       id: "permissions-1862",
       home,
-      note: { at: "2026-11-23T00:00:00.000Z", by: "tester", text: "try the refusal path" },
+      note: { at: clock.iso(), by: "tester", text: "try the refusal path" },
     })
     await appendSteer({
       id: "permissions-1862",
       home,
-      note: { at: "2026-11-23T00:01:00.000Z", by: "someone", text: "keep the old one" },
+      note: { at: clock.iso(60000), by: "someone", text: "keep the old one" },
     })
     const text = (await readSteer({ id: "permissions-1862", home })) ?? ""
     expect(steerNotes(text)).toEqual([
-      { at: "2026-11-23T00:00:00.000Z", by: "tester", text: "try the refusal path" },
-      { at: "2026-11-23T00:01:00.000Z", by: "someone", text: "keep the old one" },
+      { at: clock.iso(), by: "tester", text: "try the refusal path" },
+      { at: clock.iso(60000), by: "someone", text: "keep the old one" },
     ])
     // A hand-edited heading is skipped, not a reason to lose the notes around it.
     expect(steerNotes("# Steering — x\n\n## not a heading\n\nignored\n")).toEqual([])
@@ -127,7 +130,7 @@ test("attribution quotes the last few notes, each truncated", async () => {
         id: "permissions-1862",
         home,
         note: {
-          at: "2026-11-23T00:0" + String(index) + ":00.000Z",
+          at: clock.iso(index * 60_000),
           by: "tester",
           text: "note " + String(index) + " " + "x".repeat(600),
         },

@@ -1,0 +1,13 @@
+{
+  "tool": "cutlist",
+  "version": "0.6.0",
+  "generation": {
+    "gitSha": "0f3c9a2e5b7d",
+    "buildHash": "build-2026-12-10"
+  },
+  "exitCode": 0,
+  "artifact": {
+    "path": "catalog.json",
+    "digest": "sha256:9f2c6a1d"
+  }
+}

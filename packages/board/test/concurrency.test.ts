@@ -8,6 +8,9 @@ import { adopt } from "../src/factory/adopt.ts"
 import { appendEvent } from "../src/factory/events.ts"
 import { runPass } from "../src/factory/kernel.ts"
 import { readWorkstream, writeWorkstream } from "../src/factory/store.ts"
+import { testClock } from "./clock.ts"
+
+const clock = testClock()
 
 const git = (cwd: string, ...args: ReadonlyArray<string>): string =>
   execFileSync("git", args, { cwd, encoding: "utf8" }).trim()
@@ -37,7 +40,7 @@ const adoptTrunk = async (input: {
     label: "dogfood",
     id: input.id,
     phase: "build",
-    at: "2026-11-23T00:00:00.000Z",
+    at: clock.iso(),
     home: join(input.root, "home"),
   })
   expect(adopted.ok).toBe(true)
@@ -68,8 +71,8 @@ test("two workstreams run concurrently without a global pass lock", async () => 
     const repoB = repository(root, "b")
     await adoptTrunk({ root, repo: repoA, id: "a" })
     await adoptTrunk({ root, repo: repoB, id: "b" })
-    await addTask({ root, id: "a", at: "2026-11-23T00:01:00.000Z" })
-    await addTask({ root, id: "b", at: "2026-11-23T00:01:01.000Z" })
+    await addTask({ root, id: "a", at: clock.iso(60000) })
+    await addTask({ root, id: "b", at: clock.iso(61000) })
 
     const witness = join(root, "witness")
     const worker = join(root, "worker.sh")
@@ -81,8 +84,8 @@ test("two workstreams run concurrently without a global pass lock", async () => 
     process.env.WITNESS = witness
 
     const [a, b] = await Promise.all([
-      runPass({ id: "a", worker, at: "2026-11-23T00:02:00.000Z", home: join(root, "home") }),
-      runPass({ id: "b", worker, at: "2026-11-23T00:02:00.000Z", home: join(root, "home") }),
+      runPass({ id: "a", worker, at: clock.iso(120000), home: join(root, "home") }),
+      runPass({ id: "b", worker, at: clock.iso(120000), home: join(root, "home") }),
     ])
     expect(a.ok).toBe(true)
     expect(b.ok).toBe(true)
@@ -102,7 +105,7 @@ test("a second pass on the same workstream refuses while the first holds the loc
   try {
     const repo = repository(root, "a")
     await adoptTrunk({ root, repo, id: "a" })
-    await addTask({ root, id: "a", at: "2026-11-23T00:01:00.000Z" })
+    await addTask({ root, id: "a", at: clock.iso(60000) })
 
     const witness = join(root, "witness")
     const worker = join(root, "worker.sh")
@@ -116,14 +119,14 @@ test("a second pass on the same workstream refuses while the first holds the loc
     const first = runPass({
       id: "a",
       worker,
-      at: "2026-11-23T00:02:00.000Z",
+      at: clock.iso(120000),
       home: join(root, "home"),
     })
     await new Promise((resolve) => setTimeout(resolve, 50))
     const second = await runPass({
       id: "a",
       worker,
-      at: "2026-11-23T00:02:01.000Z",
+      at: clock.iso(121000),
       home: join(root, "home"),
     })
     expect(second.ok).toBe(false)
@@ -149,7 +152,7 @@ test("a stale pass write preserves an operator budget change", async () => {
       record: {
         ...started,
         budgets: { ...started.budgets, passesPerPhase: 100 },
-        updatedAt: "2026-11-24T18:00:00.000Z",
+        updatedAt: clock.iso(151200000),
       },
     })
     await writeWorkstream({
@@ -169,7 +172,7 @@ test("a stale pass lock from a dead process is reclaimed after restart", async (
   try {
     const repo = repository(root, "a")
     await adoptTrunk({ root, repo, id: "a" })
-    await addTask({ root, id: "a", at: "2026-11-23T00:01:00.000Z" })
+    await addTask({ root, id: "a", at: clock.iso(60000) })
     const record = await readWorkstream({ id: "a", home: join(root, "home") })
     expect(record).toBeDefined()
     if (record === undefined) return
@@ -186,7 +189,7 @@ test("a stale pass lock from a dead process is reclaimed after restart", async (
     const result = await runPass({
       id: "a",
       worker,
-      at: "2026-11-23T00:02:00.000Z",
+      at: clock.iso(120000),
       home: join(root, "home"),
     })
     expect(result.ok).toBe(true)

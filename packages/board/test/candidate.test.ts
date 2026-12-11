@@ -17,6 +17,9 @@ import {
   type Observation,
 } from "../src/factory/candidate.ts"
 import type { Report } from "../src/factory/report.ts"
+import { relativeDates, testClock } from "./clock.ts"
+
+const clock = testClock()
 
 /* oxlint-disable plumb/prefer-property-tests -- one evidence identity, two observers. */
 
@@ -24,7 +27,7 @@ const report: Report = {
   id: "report-permissions-1862-1795303302409",
   workstream: "permissions-1862",
   kind: "conformance",
-  at: "2026-11-22T09:20:02.409Z",
+  at: clock.iso(),
   command: "jig check",
   expected: "0 error",
   actual: "packages/board/src/factory/adopt.ts:41 require-jsdoc-on-exported\nsecond line",
@@ -95,7 +98,7 @@ test("a repeat counts, and a new sha is a new sighting", () => {
         {
           workstream: "tackle-factory",
           observer: "permissions-1862",
-          at: "2026-11-22T12:41:10.000Z",
+          at: clock.iso(12067591),
         },
       ],
     }),
@@ -103,9 +106,9 @@ test("a repeat counts, and a new sha is a new sighting", () => {
   expect(twice.attribution.length).toBe(1)
   expect(twice.attribution[0]?.count).toBe(2)
   expect(twice.attribution[0]?.firstAt).toBe(report.at)
-  expect(twice.attribution[0]?.lastAt).toBe("2026-11-22T12:41:10.000Z")
+  expect(twice.attribution[0]?.lastAt).toBe(clock.iso(12067591))
   expect(twice.at).toBe(report.at)
-  expect(twice.updatedAt).toBe("2026-11-22T12:41:10.000Z")
+  expect(twice.updatedAt).toBe(clock.iso(12067591))
 
   const shipped = mergeObservation({
     existing: twice,
@@ -115,7 +118,7 @@ test("a repeat counts, and a new sha is a new sighting", () => {
           workstream: "tackle-factory",
           observer: "permissions-1862",
           sha: "7c9e1f0",
-          at: "2026-11-22T13:02:00.000Z",
+          at: clock.iso(13317591),
         },
       ],
     }),
@@ -164,9 +167,18 @@ test("evidence must name what proves it, and the state must belong to its kind",
 })
 
 test("the recorded fixture is one candidate with two sightings", () => {
-  const text = readFileSync(
-    fileURLToPath(new URL("./factory-fixtures/candidate/self-observation.json", import.meta.url)),
-    "utf8",
+  const text = JSON.stringify(
+    relativeDates(
+      JSON.parse(
+        readFileSync(
+          fileURLToPath(
+            new URL("./factory-fixtures/candidate/self-observation.json", import.meta.url),
+          ),
+          "utf8",
+        ),
+      ),
+      clock,
+    ),
   )
   const decoded = Schema.decodeResult(Schema.fromJsonString(Candidate))(text)
   expect(Result.isSuccess(decoded)).toBe(true)

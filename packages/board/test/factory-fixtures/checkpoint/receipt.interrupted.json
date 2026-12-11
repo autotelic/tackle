@@ -3,8 +3,8 @@
   "receipt": {
     "workstream": "enterprise-1854",
     "pass": 3,
-    "startedAt": "2026-11-21T21:05:00.000Z",
-    "endedAt": "2026-11-21T21:07:12.000Z",
+    "startedAt": "2031-11-21T21:05:00.000Z",
+    "endedAt": "2031-11-21T21:07:12.000Z",
     "charged": true,
     "chargedAt": "startedAt",
     "interrupted": true,
@@ -18,7 +18,7 @@
     "checkpointRef": null,
     "checkpointSha": null,
     "journal": null,
-    "cursors": { "github": "2026-11-21T21:02:40.000Z", "linear": "2026-11-21T21:01:02.000Z" },
+    "cursors": { "github": "2031-11-21T21:02:40.000Z", "linear": "2031-11-21T21:01:02.000Z" },
     "consumedEvents": [],
     "checks": [],
     "desk": []

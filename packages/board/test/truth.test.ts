@@ -3,6 +3,9 @@ import { expect, test } from "vitest"
 import type { Activity } from "../src/factory/activity.ts"
 import type { DeskItem } from "../src/factory/desk.ts"
 import { heldBy, truthOf } from "../src/factory/truth.ts"
+import { testClock } from "./clock.ts"
+
+const clock = testClock()
 
 const activity = (over: Partial<Activity>): Activity => ({
   workstream: "tackle-factory",
@@ -26,7 +29,7 @@ const desk = (over: Partial<DeskItem>): DeskItem => ({
   body: "",
   choices: ["done", "continue"],
   route: "live",
-  at: "2026-11-23T00:00:00.000Z",
+  at: clock.iso(86400000),
   ...over,
 })
 
@@ -36,7 +39,7 @@ test("a live pass is named with its pid and start, not just the word running", (
       state: "working",
       lastPass: {
         pass: 4,
-        at: "2026-11-23T01:02:03.000Z",
+        at: clock.iso(90123000),
         status: "running",
         phase: "build",
         events: ["task-1"],
@@ -50,13 +53,13 @@ test("a live pass is named with its pid and start, not just the word running", (
   expect(truth.running).toEqual({
     pass: 4,
     pid: 4242,
-    startedAt: "2026-11-23T01:02:03.000Z",
+    startedAt: clock.iso(90123000),
   })
   // A pass that has not captured a checkpoint has null, never a made-up sha.
   expect(truth.lastReceipt).toEqual({
     pass: 4,
     status: "running",
-    at: "2026-11-23T01:02:03.000Z",
+    at: clock.iso(90123000),
     checkpoint: null,
   })
 })
@@ -68,7 +71,7 @@ test("a receipt that says running while its process is gone is not a running pas
       state: "queued",
       lastPass: {
         pass: 4,
-        at: "2026-11-23T01:02:03.000Z",
+        at: clock.iso(90123000),
         status: "running",
         phase: "build",
         events: [],
@@ -76,7 +79,7 @@ test("a receipt that says running while its process is gone is not a running pas
         exit: undefined,
         pid: 4242,
       },
-      pending: [{ id: "task-1", kind: "task", at: "2026-11-23T01:05:00.000Z", summary: "x" }],
+      pending: [{ id: "task-1", kind: "task", at: clock.iso(90300000), summary: "x" }],
     }),
     desk: [],
   })
@@ -89,8 +92,8 @@ test("pending events are counted and the queue's next one is named", () => {
   const truth = truthOf({
     activity: activity({
       pending: [
-        { id: "review:17", kind: "review", at: "2026-11-23T00:10:00.000Z", summary: "fix it" },
-        { id: "task-2", kind: "task", at: "2026-11-23T00:20:00.000Z", summary: "next" },
+        { id: "review:17", kind: "review", at: clock.iso(87000000), summary: "fix it" },
+        { id: "task-2", kind: "task", at: clock.iso(87600000), summary: "next" },
       ],
     }),
     desk: [],
@@ -99,7 +102,7 @@ test("pending events are counted and the queue's next one is named", () => {
   expect(truth.nextEvent).toEqual({
     id: "review:17",
     kind: "review",
-    at: "2026-11-23T00:10:00.000Z",
+    at: clock.iso(87000000),
   })
 })
 
@@ -123,8 +126,8 @@ test("the newest open question is the one served, because it is the live one", (
   const truth = truthOf({
     activity: activity({ phase: "blocked", state: "blocked" }),
     desk: [
-      desk({ id: "desk-old", at: "2026-11-22T00:00:00.000Z" }),
-      desk({ id: "desk-new", at: "2026-11-23T05:00:00.000Z" }),
+      desk({ id: "desk-old", at: clock.iso() }),
+      desk({ id: "desk-new", at: clock.iso(104400000) }),
     ],
   })
   expect(truth.openDesk?.id).toBe("desk-new")

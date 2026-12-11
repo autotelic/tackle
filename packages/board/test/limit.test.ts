@@ -17,6 +17,9 @@ import {
   releaseFleetSlot,
 } from "../src/factory/limit.ts"
 import type { Usage, UsageResult } from "../src/factory/usage.ts"
+import { testClock } from "./clock.ts"
+
+const clock = testClock()
 
 /* oxlint-disable plumb/prefer-property-tests -- fixed scratch fleet and meter fixtures. */
 
@@ -61,8 +64,8 @@ test("the fleet limit is configurable and a malformed value is the default", () 
 })
 
 test("an exhausted meter names its reset; an undated one backs off", () => {
-  const reset = "2026-11-29T00:00:00.000Z"
-  const now = Date.parse("2026-11-28T00:00:00.000Z")
+  const reset = clock.iso(86400000)
+  const now = Date.parse(clock.iso())
   expect(
     rateLimitOf({
       usage: {
@@ -124,7 +127,7 @@ test("an exhausted meter keeps the event pending and charges no pass", async () 
     pr: 7,
     id: "fleet-limiter",
     phase: "build",
-    at: "2026-11-29T00:00:00.000Z",
+    at: clock.iso(86400000),
     home,
   })
   expect(adopted.ok).toBe(true)
@@ -134,7 +137,7 @@ test("an exhausted meter keeps the event pending and charges no pass", async () 
     event: {
       id: "task-1",
       kind: "task",
-      at: "2026-11-29T00:00:01.000Z",
+      at: clock.iso(86401000),
       payload: { task: "one small ticket" },
       status: "pending",
     },
@@ -144,7 +147,7 @@ test("an exhausted meter keeps the event pending and charges no pass", async () 
   const exhausted: UsageResult = {
     usage: {
       ...emptyMeters,
-      weekly: { status: "exhausted", percent: 100, resetsAt: "2026-12-02T00:00:00.000Z" },
+      weekly: { status: "exhausted", percent: 100, resetsAt: clock.iso(345600000) },
     },
     error: null,
   }
@@ -152,14 +155,12 @@ test("an exhausted meter keeps the event pending and charges no pass", async () 
     reads += 1
     return exhausted
   }
-  expect(
-    rateLimitFrom({ result: exhausted, now: Date.parse("2026-11-29T00:00:02.000Z") }),
-  ).not.toBeNull()
+  expect(rateLimitFrom({ result: exhausted, now: Date.parse(clock.iso(86402000)) })).not.toBeNull()
 
   const first = await runPass({
     id: "fleet-limiter",
     worker: "true",
-    at: "2026-11-29T00:00:02.000Z",
+    at: clock.iso(86402000),
     home,
     readUsage: readMeter,
   })
@@ -177,7 +178,7 @@ test("an exhausted meter keeps the event pending and charges no pass", async () 
   const second = await runPass({
     id: "fleet-limiter",
     worker: "true",
-    at: "2026-11-29T01:00:00.000Z",
+    at: clock.iso(90000000),
     home,
     readUsage: readMeter,
   })

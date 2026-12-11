@@ -3,6 +3,9 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, test } from "vitest"
 import { deliverReport, fingerprintOf, readReport, writeReport } from "../src/factory/report.ts"
+import { testClock } from "./clock.ts"
+
+const clock = testClock()
 
 /* oxlint-disable plumb/prefer-property-tests -- one stable report record. */
 
@@ -24,7 +27,7 @@ test("a report round-trips and its fingerprint ignores the later lines", async (
       id: "report-perms-1862-1",
       workstream: "perms-1862",
       kind: "conformance" as const,
-      at: "2026-11-21T23:22:00.000Z",
+      at: clock.iso(),
       command: "jig check",
       expected: "0 error",
       actual: "1 warn",

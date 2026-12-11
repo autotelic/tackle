@@ -21,7 +21,7 @@
           "recipientDid": "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
           "messageId": "3jzfcijpj2z2a",
           "recipientKeyId": "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb#keyAgreement",
-          "expiresAt": "2026-10-05T00:00:00.000Z"
+          "expiresAt": "2031-10-05T00:00:00.000Z"
         }
       },
       "receipt": {
@@ -32,7 +32,7 @@
         "recipientDid": "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
         "state": "accepted",
         "seq": 1,
-        "recordedAt": "2026-10-04T00:00:00.000Z",
+        "recordedAt": "2031-10-04T00:00:00.000Z",
         "woke": false
       }
     },
@@ -47,7 +47,7 @@
         "recipientDid": "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
         "state": "acked",
         "seq": 2,
-        "recordedAt": "2026-10-04T00:00:00.000Z",
+        "recordedAt": "2031-10-04T00:00:00.000Z",
         "woke": false
       }
     }

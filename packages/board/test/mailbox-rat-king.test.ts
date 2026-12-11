@@ -2,6 +2,9 @@ import { expect, test } from "vitest"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { Host } from "../src/mailbox/records.ts"
+import { testClock } from "./clock.ts"
+
+const clock = testClock()
 
 const checkout = process.env.RAT_KING_CHECKOUT
 const fixture = (name: string) =>
@@ -14,7 +17,7 @@ const runner = checkout === undefined ? test.skip : test
 runner(
   "the pinned Rat King checkout admits its message and resolves our record",
   () => {
-    const now = Date.parse("2026-10-04T00:00:00.000Z")
+    const now = Date.parse(clock.iso())
     const input = fixture("send.input")
     const expected = fixture("send.output")
     const sender = input.envelope.aad.senderDid

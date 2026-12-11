@@ -13,6 +13,9 @@ import {
   type EnvironmentRecord,
 } from "../src/factory/services.ts"
 import { recordOf, reservePortBlock, type Workstream } from "../src/factory/store.ts"
+import { testClock } from "./clock.ts"
+
+const clock = testClock()
 
 /**
  * The two-tab proof: two workstream records, allocated by the real ledger, get
@@ -39,7 +42,7 @@ const recordFor = (id: string, path: string): Workstream =>
       baseSha: "abc",
       prHead: "abc",
       phase: "build",
-      at: "2026-11-22T00:00:00.000Z",
+      at: clock.iso(),
       checkpoint: { sha: "abc", ref: "refs/bench/" + id, at: "…", pushed: false },
     },
   })
@@ -70,10 +73,10 @@ const makeTab = async (input: {
         command: "node server.js",
         port: ports.ui,
         pid: 4242,
-        health: { state: "healthy", checkedAt: "2026-11-22T00:00:00.000Z" },
+        health: { state: "healthy", checkedAt: clock.iso() },
       },
     ],
-    startedAt: "2026-11-22T00:00:00.000Z",
+    startedAt: clock.iso(),
   }
   await mkdir(environmentDir(input.home), { recursive: true })
   await writeFile(
@@ -105,14 +108,14 @@ test("two tabs hold different port blocks, preview URLs and databases", async ()
       home,
       host: "macbook-pro.tailbd1623.ts.net",
       mint: async () => "tok-alpha",
-      now: "2026-11-22T12:00:00.000Z",
+      now: clock.iso(43200000),
     })
     const betaPreview = await createPreview({
       id: "ws-beta",
       home,
       host: "macbook-pro.tailbd1623.ts.net",
       mint: async () => "tok-beta",
-      now: "2026-11-22T12:00:00.000Z",
+      now: clock.iso(43200000),
     })
 
     expect(alphaPreview.port).toBe(alpha.workstream.ports!.ui)
@@ -143,7 +146,7 @@ test("touching one tab ages only that tab, and an idle tab keeps its block and U
   try {
     const alpha = await makeTab({ home, id: "ws-alpha" })
     const beta = await makeTab({ home, id: "ws-beta" })
-    const at = "2026-11-22T12:00:00.000Z"
+    const at = clock.iso(43200000)
 
     const alphaPreview = await createPreview({
       id: "ws-alpha",
@@ -166,12 +169,12 @@ test("touching one tab ages only that tab, and an idle tab keeps its block and U
     const touched = await touchPreview({
       id: "ws-alpha",
       home,
-      now: "2026-11-22T12:00:50.000Z",
+      now: clock.iso(43250000),
     })
-    expect(touched.lastActivityAt).toBe("2026-11-22T12:00:50.000Z")
+    expect(touched.lastActivityAt).toBe(clock.iso(43250000))
     expect((await readPreview({ id: "ws-beta", home }))!.lastActivityAt).toBe(at)
 
-    const later = "2026-11-22T12:01:10.000Z"
+    const later = clock.iso(43270000)
     expect(isIdleExpired({ preview: touched, now: later })).toBe(false)
     expect(isIdleExpired({ preview: betaPreview, now: later })).toBe(true)
 

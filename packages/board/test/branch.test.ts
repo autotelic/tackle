@@ -8,6 +8,9 @@ import { adopt } from "../src/factory/adopt.ts"
 import { branchGuard } from "../src/factory/branch.ts"
 import { appendEvent, readEvents } from "../src/factory/events.ts"
 import { passesUsed, runPass } from "../src/factory/kernel.ts"
+import { testClock } from "./clock.ts"
+
+const clock = testClock()
 
 const git = (cwd: string, ...args: ReadonlyArray<string>): string =>
   execFileSync("git", args, { cwd, encoding: "utf8" }).trim()
@@ -46,7 +49,7 @@ const adoptIt = async (f: Fixture) => {
     pr: undefined,
     id: ID,
     phase: "build",
-    at: "2026-11-22T00:00:00.000Z",
+    at: clock.iso(),
     home: f.home,
   })
   expect(result.ok).toBe(true)
@@ -57,10 +60,10 @@ const queueEvent = (f: Fixture) =>
     id: ID,
     home: f.home,
     event: {
-      id: "desk-1",
-      kind: "desk",
-      at: "2026-11-22T00:01:00.000Z",
-      payload: {},
+      id: "task-1",
+      kind: "task",
+      at: new Date().toISOString(),
+      payload: { task: "one small ticket" },
       status: "pending",
     },
   })
@@ -87,7 +90,7 @@ test("a pass on a worktree switched off the record's branch is refused, charged 
     const result = await runPass({
       id: ID,
       worker: "exit 0",
-      at: "2026-11-22T00:02:00.000Z",
+      at: new Date().toISOString(),
       home: f.home,
     })
     expect(result.ok).toBe(false)
@@ -117,7 +120,7 @@ test("a pass on the record's own branch runs", async () => {
     const result = await runPass({
       id: ID,
       worker,
-      at: "2026-11-22T00:02:00.000Z",
+      at: new Date().toISOString(),
       home: f.home,
     })
     expect(result.ok).toBe(true)
@@ -139,7 +142,7 @@ test("a detached HEAD is refused rather than read as its own kind of match", asy
     const result = await runPass({
       id: ID,
       worker: "exit 0",
-      at: "2026-11-22T00:02:00.000Z",
+      at: new Date().toISOString(),
       home: f.home,
     })
     expect(result.ok).toBe(false)

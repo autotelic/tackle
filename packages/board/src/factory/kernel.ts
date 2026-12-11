@@ -11,13 +11,12 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { captureCheckpoint, ensurePullRequestLabel } from "./adopt.ts"
 import { branchGuard } from "./branch.ts"
-import { seedContinuity } from "./continuity.ts"
+import { passHandoff, seedContinuity } from "./continuity.ts"
 import { listDesk, raiseDesk, readAnswer, readDesk } from "./desk.ts"
 import { newestDesk } from "./truth.ts"
 import { appendEvent, consumeEvents, readEvents, type Event } from "./events.ts"
 import { selectShipPaths, stageShipPaths, subjectFor } from "./commit.ts"
 import { baseWorkerEnv, prepareWorkstreamCredentials, resolveCredentialEnv } from "./executor.ts"
-import { snapshotJournal } from "./journal.ts"
 import { observeUsage, recordObservation } from "./ledger.ts"
 import {
   acquireFleetSlot,
@@ -27,16 +26,8 @@ import {
   type RateLimit,
 } from "./limit.ts"
 import { notifyPass, type Notice } from "./notify.ts"
-import { passHandoff, passJournalKey } from "./pass-journal.ts"
 import { listReports } from "./report.ts"
 import { resolveRoom } from "./room-binding.ts"
-import {
-  estimateVmCpu,
-  guestEnv,
-  supervisorGuest,
-  type RoomGuest,
-  type VmCpuEstimate,
-} from "./room-vm.ts"
 import { steerAttribution, steerFile, type SteerNote } from "./steer.ts"
 import { readUsage, type UsageResult } from "./usage.ts"
 import {
@@ -301,23 +292,7 @@ export interface Receipt {
     readonly after: Quality
     readonly regressed: boolean
   }
-  readonly journal?: string
   readonly compress?: CompressReport | undefined
-  /**
-   * The room VM the pass occupied, and whether this pass is what started it.
-   *
-   * Recorded rather than inferred: the room owns the VM's lifetime, so "the pass booted one"
-   * is a fact an operator needs when the VM is still up after the pass ends.
-   */
-  readonly vm?:
-    | {
-        readonly room: string
-        readonly socket: string
-        readonly pid: number
-        readonly started: boolean
-        readonly cpu?: VmCpuEstimate | undefined
-      }
-    | undefined
   /**
    * The steering notes this pass worked under, quoted so a later review can say why a change
    * exists (`docs/factory-loop.md` §8). A steer is additive and unfenced, so it is never an
@@ -487,9 +462,9 @@ const PriorReceipt = Schema.Struct({
 /**
  * The handoff from the last charged pass, read from its receipt.
  *
- * Each pass opens a fresh durable journal (ADR 0017), so this line is the *only* cross-pass
- * continuity the worker gets. A missing or unreadable receipt is nothing to say, not a refusal:
- * the pass still runs, it just starts from its prompt alone.
+ * The continuity note names the previous receipt; the conversation itself persists in one
+ * durable journal per workstream (ADR 0023). A missing or unreadable receipt is nothing to say,
+ * not a refusal: the pass still runs.
  */
 const priorPassHandoff = async (input: {
   readonly id: string
@@ -792,10 +767,10 @@ const promptOf = (input: {
           "A red test found during build costs a turn and a re-run; the same test at landing costs one turn for the whole PR. Building is the throughput phase; verification is a phase.",
           "Build may leave code that does not compile or fails its own test; the factory ships it, and that is expected. The first ready may be red. That is the gate working.",
           "Do not stage, commit, or push. The factory stages tracked changes and new source files beside them at pass end. The worktree root is not a scratch pad: put probes and throwaway scripts in /tmp, never in the repository.",
-          "Do not run recursive secret scans over /home, /opt, /room, or the filesystem root: the room mounts the Pi runtime and its own journal there. To check tracked files for credentials, use `git ls-files -z | xargs -0 grep -l ...` from /workspace, never a recursive scan of the whole guest.",
-          "In a bound room, /workspace is the git checkout and git is on PATH with the linked worktree's gitdir mounted. Use `git status --short` and `git log -1 --oneline` only to orient; do not use `git grep`, `git ls-files`, or repo-wide scans, and do not search the filesystem for .git, look for a JavaScript git library, or install git. The room's 30s V8 CPU bucket is per VM, and git-heavy orientation spends it before the ticket.",
-          "The durable conversation is fresh for this pass. Read `$FACTORY_CONTINUITY` first if it exists; the harness seeds it from this ticket, the last commit and the previous receipt. Before you stop, update that file with what you learned, the files you inspected, and the exact next edit. Keep it small. A pass that only reads must leave that note; a pass with an edit or commit should update it too.",
-          "Read only `$FACTORY_CONTINUITY` and the worktree for continuity. Do not read /tmp pass dumps or /room/durable transcripts; they are the transcript the note replaces.",
+          "Do not run recursive secret scans over /home or the filesystem root. To check tracked files for credentials, use `git ls-files -z | xargs -0 grep -l ...` from the checkout.",
+          "You run on the host, in the workstream's checkout, with git on PATH. Use `git status --short` and `git log -1 --oneline` only to orient; do not use `git grep`, `git ls-files`, or repo-wide scans, and do not search the filesystem for .git, look for a JavaScript git library, or install git.",
+          "The conversation persists across passes. Read `$FACTORY_CONTINUITY` first if it exists; the harness seeds it from this ticket, the last commit and the previous receipt. Before you stop, update that file with what you learned, the files you inspected, and the exact next edit. Keep it small. A pass that only reads must leave that note; a pass with an edit or commit should update it too.",
+          "The durable journal is the conversation; `$FACTORY_CONTINUITY` is the pass contract. Do not read /tmp pass dumps.",
           "A human may append to `$FACTORY_STEER` while you work. The harness hands each new note to you before your next turn; obey it before your own plan. Do not use a slash command for steering, and do not wait for a new event.",
         ]),
     "If a commit is already pushed and a mechanical gate failed afterward, do not redo the work. Report the gate with the commit, and resolve the stale event explicitly instead of replaying the committed change.",
@@ -894,10 +869,8 @@ const runProcess = (
  * Run the worker inside a Herdr terminal when hc is available. The terminal carries
  * the workstream label, so the factory panel can focus the live pass instead of guessing.
  *
- * This is the unbound pass's runner. A bound pass runs in the room's VM and has no host
- * terminal to label: the room's own label is on its station terminal (`room use`) and on the
- * receipt's `vm.room`, and the worker inside the guest is told which room it is in by the room
- * contract's `TACKLE_ROOM_ID`, not by a terminal it cannot see.
+ * Every pass runs here now: the VM path is retired, so a room-bound pass is a host process in
+ * the room's worktree and carries the same `workstream=<id>` label as any other.
  */
 const runInTerminal = async (input: {
   readonly record: Workstream
@@ -997,8 +970,6 @@ interface RunPassInput {
   readonly at: string
   readonly home?: string | undefined
   readonly eventIds?: ReadonlyArray<string>
-  /** The room VM seam; absent is the room's own supervisor. Replaced only by a test. */
-  readonly guest?: RoomGuest | undefined
   /** The meter seam; absent reads the real Go endpoint. Replaced only by a test. */
   readonly readUsage?: (() => Promise<UsageResult>) | undefined
 }
@@ -1082,14 +1053,14 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   const guard = await branchGuard({ path: record.path, record, home: input.home })
   if (guard._tag === "Mismatch") return { ok: false, reason: guard.reason }
 
-  // The room's bridge has a 30s V8 bucket; boot and prompt import spend most of it before the
-  // first tool call. Build is a model pass, so it runs on the host; landing is where commands
-  // need the sandbox, and it still runs in the room. The binding remains on the record.
-  const useRoom = record.room !== undefined && record.phase === "land"
-  // A bound pass runs in its room, or it does not run. A missing room is a refusal, never a
-  // quiet fallback to `record.path`: that fallback would make the binding a note rather than a
-  // contract, and the worker would write to a checkout nobody is watching.
-  const bound = useRoom ? await resolveRoom({ room: record.room, path: record.path }) : undefined
+  // The room survives as a worktree binding, not a VM (ADR 0028). A pass that resolves a room
+  // runs on the host in that room's checkout; a missing room is still a refusal, because the
+  // binding is a contract about which checkout is the workstream's, not a note. Nothing boots
+  // and nothing crosses a bridge.
+  const bound =
+    record.room === undefined
+      ? undefined
+      : await resolveRoom({ room: record.room, path: record.path })
   if (bound !== undefined && !bound.ok) return { ok: false, reason: bound.reason }
   const room = bound !== undefined && bound.ok ? bound.value : undefined
   const cwd = room?.worktree ?? record.path
@@ -1180,9 +1151,8 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     }
   }
 
-  // Build uses the daemon's host worker; landing uses the record's room worker. The daemon
-  // passes its host worker explicitly, so a room path in `record.worker` is not run on the host.
-  const worker = useRoom ? (record.worker ?? input.worker) : (input.worker ?? record.worker)
+  // Every pass runs the record's worker on the host; the daemon may name one explicitly.
+  const worker = input.worker ?? record.worker
   if (worker === undefined)
     return { ok: false, reason: "NoWorker: set the workstream worker or pass --worker" }
 
@@ -1208,32 +1178,6 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     return { ok: false, reason: "Executor: " + String(cause) }
   }
 
-  // A bound pass occupies the room's VM, so the boot is part of starting the pass — and it
-  // happens before the receipt for the same reason the room resolution does: a pass that could
-  // not run is not charged, and its events stay pending for whoever fixes the VM. A missing or
-  // unstartable VM is that refusal, never a host process wearing the room's cwd.
-  const binding = useRoom ? record.room : undefined
-  const guest = input.guest ?? supervisorGuest
-  // An intercom worker is a live host session answering an ask; there is no guest copy of it to
-  // run, so a bound room refuses it here rather than quietly running the pass on the host.
-  if (binding !== undefined && room !== undefined && worker.startsWith("intercom:"))
-    return {
-      ok: false,
-      reason:
-        "RoomVmHostWorker: room " +
-        binding.id +
-        " runs passes in its guest, and an intercom worker is a host session",
-    }
-  const booted =
-    binding === undefined || room === undefined
-      ? undefined
-      : await guest.start({ room: binding, worktree: room.worktree, restart: true })
-  if (booted !== undefined && !booted.ok) return { ok: false, reason: booted.reason }
-  const vm: Receipt["vm"] =
-    booted === undefined || binding === undefined
-      ? undefined
-      : { room: binding.id, socket: booted.socket, pid: booted.pid, started: booted.started }
-
   const pass = used + 1
   const startHeadResult = spawnSync("git", ["-C", record.path, "rev-parse", "HEAD"], {
     encoding: "utf8",
@@ -1250,7 +1194,6 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     checkpoint: undefined,
     exit: undefined,
     pid: process.pid,
-    ...(vm === undefined ? {} : { vm }),
   }
   await writeReceipt({ id: input.id, receipt, home: input.home })
 
@@ -1262,9 +1205,9 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
       : 2_147_000_000
   const compressReport = join(factoryHome(), "compress", record.id + "-" + pass + ".json")
   await mkdir(join(factoryHome(), "compress"), { recursive: true, mode: 0o700 })
-  // A fresh durable journal per pass, keyed by the pass number: one journal per workstream
-  // replays every earlier turn into this pass's model request, and in a room that transcript is
-  // what exhausts the guest's CPU budget. The pass record stays the receipt (ADR 0009, ADR 0017).
+  // The continuity note is seeded from the previous receipt. The transcript itself no longer
+  // crosses a pass boundary: one durable journal per workstream holds the conversation
+  // (ADR 0023, ADR 0028), and the receipt stays the pass record (ADR 0009).
   const handoff = await priorPassHandoff({ id: record.id, pass: used, home: input.home })
   // The harness owns the note a fresh conversation starts from: seed it before the worker can
   // read it, from the ticket, the last commit and the previous receipt. A note the worker wrote
@@ -1284,8 +1227,8 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     PATH: [workerBase.PATH, "/opt/homebrew/bin", join(homedir(), ".local", "bin")]
       .filter((part): part is string => part !== undefined && part !== "")
       .join(":"),
-    // The room's own contract: root, id and the absolute session path. A restarted pass
-    // resumes the conversation its own journal key names, never the whole workstream's.
+    // The room's own contract, when the workstream is bound: root, id and the absolute
+    // session path. It is a directory contract now; no guest consumes it.
     ...(room?.environment ?? {}),
     // The worker is an agent this factory creates. Low thinking is the default; a Pi
     // worker must pass it to `pi --thinking` because this env is a descriptor, not a flag.
@@ -1293,23 +1236,22 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     PI_REASONING_LEVEL: "low",
     FACTORY_WORKSTREAM: record.id,
     FACTORY_PASS: String(pass),
-    // The journal key, computed here so the worker and this record agree on one name.
-    FACTORY_PASS_JOURNAL: passJournalKey({ workstream: record.id, pass }),
-    ...(handoff === undefined ? {} : { FACTORY_PASS_HANDOFF: handoff }),
+    // One conversation per workstream (ADR 0023): every pass appends to the same durable
+    // journal, so the worker's thread survives the pass boundary instead of being replayed
+    // from a transcript or restarted from a one-line handoff.
+    FACTORY_DURABLE_JOURNAL: record.id,
     FACTORY_PROJECT: record.project,
     FACTORY_PHASE: record.phase,
     FACTORY_EVENTS: JSON.stringify(events),
     FACTORY_REPORT_DIR: join(factoryHome(), "reports"),
     FACTORY_CONTINUITY: continuity,
-    FACTORY_STEER:
-      room === undefined
-        ? steerFile({ id: record.id, home: input.home })
-        : "/room/steer/" + record.id + ".md",
+    FACTORY_STEER: steerFile({ id: record.id, home: input.home }),
     FACTORY_COMPRESS_REPORT: compressReport,
     FACTORY_PROMPT: promptOf({ record, events }),
   }
-  // The guest has no Pi login store. The host already knows the provider key; put it in the
-  // pass environment so the mounted Pi Durable worker can authenticate without a second login.
+  // The worker may not have a Pi login store (a fresh bench, a daemon without a shell); the
+  // host already knows the provider key, so put it in the pass environment once, without
+  // printing it.
   if ((workerEnv.OPENCODE_API_KEY ?? "") === "") {
     const key = spawnSync("pi", ["auth", "print-api-key", "--provider", "opencode-go"], {
       encoding: "utf8",
@@ -1317,63 +1259,8 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     const value = key.status === 0 ? key.stdout.trim() : ""
     if (value !== "") workerEnv.OPENCODE_API_KEY = value
   }
-  // A bound pass is the guest's or it does not run: the host shell and the host terminal below
-  // are what an unbound pass runs in, and the guest's exit code is the worker's own, so the
-  // receipt reads the same either way.
-  const inGuest =
-    vm === undefined || binding === undefined
-      ? undefined
-      : await guest.run({
-          socket: vm.socket,
-          room: binding,
-          worker,
-          env: guestEnv(workerEnv),
-          wallMs,
-        })
-  if (binding !== undefined && receipt.vm !== undefined) {
-    const cpu = await estimateVmCpu(binding)
-    receipt = { ...receipt, vm: { ...receipt.vm, cpu } }
-  }
-  if (inGuest !== undefined && !inGuest.ok) {
-    const journal = await snapshotJournal({
-      id: record.id,
-      pass,
-      at: input.at,
-      status: "failed",
-      home: input.home,
-    })
-    const failed: Receipt = { ...receipt, status: "failed", exit: -1, journal }
-    await writeReceipt({ id: input.id, receipt: failed, home: input.home })
-    if (failed.vm?.cpu?.exhausted === true) {
-      await raiseDesk({
-        item: {
-          id: "desk-" + record.id + "-cpu-" + pass,
-          workstream: record.id,
-          kind: "decision",
-          title: "Pass #" + pass + " exhausted the room's V8 CPU budget",
-          body:
-            "The guest's cumulative v8_cpu_time_ms bucket reached " +
-            String(failed.vm.cpu.usedMs ?? failed.vm.cpu.budgetMs) +
-            "/" +
-            String(failed.vm.cpu.budgetMs) +
-            " ms. The event stays pending; the next pass recycles the VM and starts with the full bucket. This is not a no-work pass and halving the ticket will not fix a git-heavy orientation.",
-          choices: ["continue", "done"],
-          route: "live",
-          at: input.at,
-        },
-        home: input.home,
-      })
-    }
-    return { ok: false, reason: inGuest.reason, receipt: failed }
-  }
   let result: ProcessResult
-  if (inGuest !== undefined && inGuest.ok) {
-    // A guest command has no terminal attached to it, so what it printed is written here or
-    // lost: the pass's own transcript is the only record of the worker's voice.
-    if (inGuest.stdout !== "") process.stdout.write(inGuest.stdout)
-    if (inGuest.stderr !== "") process.stderr.write(inGuest.stderr)
-    result = { status: inGuest.status, signal: null }
-  } else if (worker.startsWith("intercom:")) {
+  if (worker.startsWith("intercom:")) {
     result = await runIntercom({
       cwd,
       session: worker.slice("intercom:".length),
@@ -1406,18 +1293,10 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   if (steer.length > 0) receipt = { ...receipt, steer }
 
   if (result.status === 2) {
-    const journal = await snapshotJournal({
-      id: record.id,
-      pass,
-      at: input.at,
-      status: "failed",
-      home: input.home,
-    })
     const blockedReceipt: Receipt = {
       ...receipt,
       status: "failed",
       exit: 2,
-      journal,
     }
     await writeReceipt({ id: input.id, receipt: blockedReceipt, home: input.home })
     await writeWorkstream({
@@ -1443,18 +1322,10 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   if (result.status !== 0) {
     const timedOut =
       result.signal === "SIGTERM" || (result.error?.message ?? "").includes("ETIMEDOUT")
-    const journal = await snapshotJournal({
-      id: record.id,
-      pass,
-      at: input.at,
-      status: "failed",
-      home: input.home,
-    })
     const failed: Receipt = {
       ...receipt,
       status: "failed",
       exit: result.status ?? -1,
-      journal,
     }
     await writeReceipt({ id: input.id, receipt: failed, home: input.home })
     return {
@@ -1475,14 +1346,7 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
       encoding: "utf8",
     })
     if (dirty.status !== 0) {
-      const journal = await snapshotJournal({
-        id: record.id,
-        pass,
-        at: input.at,
-        status: "failed",
-        home: input.home,
-      })
-      const failed: Receipt = { ...receipt, status: "failed", exit: -1, journal }
+      const failed: Receipt = { ...receipt, status: "failed", exit: -1 }
       await writeReceipt({ id: input.id, receipt: failed, home: input.home })
       return { ok: false, reason: "ShipDirtyUnreadable", receipt: failed }
     }
@@ -1513,14 +1377,7 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
         const committed =
           added.status === 0 ? spawnSync("git", commitArgs, { encoding: "utf8" }) : added
         if (committed.status !== 0) {
-          const journal = await snapshotJournal({
-            id: record.id,
-            pass,
-            at: input.at,
-            status: "failed",
-            home: input.home,
-          })
-          const failed: Receipt = { ...receipt, status: "failed", exit: -1, journal }
+          const failed: Receipt = { ...receipt, status: "failed", exit: -1 }
           await writeReceipt({ id: input.id, receipt: failed, home: input.home })
           return {
             ok: false,
@@ -1606,13 +1463,6 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     changed.length === 0 &&
     !(await producedDecision({ id: record.id, since: receipt.at, home: input.home }))
   if (noWork) {
-    const journal = await snapshotJournal({
-      id: record.id,
-      pass,
-      at: input.at,
-      status: "failed",
-      home: input.home,
-    })
     // A proof-only compress pass touches no repo files, but its sidecar is the proof the
     // ready gate needs. Do not drop the compress block just because the tree was unchanged.
     const compressProof =
@@ -1629,7 +1479,6 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
       status: "failed",
       exit: 0,
       noWork: true,
-      journal,
       ...(compressProof === undefined ? {} : { compress: compressProof }),
     }
     await writeReceipt({ id: record.id, receipt: failed, home: input.home })
@@ -1654,11 +1503,7 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
             " and #" +
             pass +
             " both ended with status 0 and left no commit, diff, desk item or report. The event is still pending; the workstream is not parked. Halve the scope of the next event so a single pass can move it, then answer continue; answer done to retire the workstream."
-          : "The pass ended with status 0 but left no commit, diff, desk item or report. Its event was left pending, not consumed. The room's CPU budget was not exhausted (" +
-            String(receipt.vm?.cpu?.usedMs ?? "no warning") +
-            "/" +
-            String(receipt.vm?.cpu?.budgetMs ?? 30_000) +
-            " ms), so this is a read-only start or an event too large for one pass, not a budget failure. A second no-work pass asks you to halve the event's scope.",
+          : "The pass ended with status 0 but left no commit, diff, desk item or report. Its event was left pending, not consumed, so this is a read-only start or an event too large for one pass. A second no-work pass asks you to halve the event's scope.",
         choices: ["continue", "done"],
         route: "live",
         at: input.at,
@@ -1692,19 +1537,11 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   }
 
   if (protectedTouched.length > 0) {
-    const journal = await snapshotJournal({
-      id: record.id,
-      pass,
-      at: input.at,
-      status: "failed",
-      home: input.home,
-    })
     const failed: Receipt = {
       ...receipt,
       status: "failed",
       exit: 0,
       checkpoint: captured.value.sha,
-      journal,
     }
     await writeReceipt({ id: record.id, receipt: failed, home: input.home })
     await writeWorkstream({
@@ -1737,20 +1574,12 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   }
 
   if (regressed) {
-    const journal = await snapshotJournal({
-      id: record.id,
-      pass,
-      at: input.at,
-      status: "failed",
-      home: input.home,
-    })
     const failed: Receipt = {
       ...receipt,
       status: "failed",
       exit: 0,
       checkpoint: captured.value.sha,
       quality: { before, after, regressed },
-      journal,
     }
     await writeReceipt({ id: record.id, receipt: failed, home: input.home })
     return { ok: false, reason: "quality-regressed", receipt: failed }
@@ -1759,13 +1588,6 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   await consumeEvents({
     id: record.id,
     ids: receipt.events,
-    home: input.home,
-  })
-  const journal = await snapshotJournal({
-    id: record.id,
-    pass,
-    at: input.at,
-    status: "done",
     home: input.home,
   })
   const compress =
@@ -1787,7 +1609,6 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     pushed,
     pushedAt: pushed ? commitAt : undefined,
     quality: { before, after, regressed },
-    journal,
     ...(compress === undefined ? {} : { compress }),
   }
   await writeReceipt({ id: record.id, receipt: done, home: input.home })

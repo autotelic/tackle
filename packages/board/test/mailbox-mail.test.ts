@@ -11,12 +11,15 @@ import {
   topicLexicon,
   type MailRecord,
 } from "../src/mailbox/mail.ts"
+import { testClock } from "./clock.ts"
+
+const clock = testClock()
 
 const letter = (overrides: Partial<MailRecord> = {}): MailRecord => ({
   $type: MAIL_NSID,
   topic: "review",
   body: "please read the baseline",
-  sentAt: "2026-11-29T18:00:00.000Z",
+  sentAt: clock.iso(),
   ...overrides,
 })
 

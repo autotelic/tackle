@@ -31,7 +31,7 @@
   "_generated": {
     "workstream": "enterprise-1854",
     "pass": 1,
-    "at": "2026-11-21T22:50:00.000Z",
+    "at": "2031-11-21T22:50:00.000Z",
     "defaulted": ["install"],
     "note": "phase is land, so the kernel will pass a single mergeable-making task rather than a ticket."
   }

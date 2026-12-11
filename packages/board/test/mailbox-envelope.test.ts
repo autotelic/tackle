@@ -10,6 +10,9 @@ import {
 } from "../src/mailbox/did.ts"
 import { openEnvelope, sealEnvelope } from "../src/mailbox/envelope.ts"
 import { empty, send } from "@autotelic/protocol"
+import { testClock } from "./clock.ts"
+
+const clock = testClock()
 
 const suite = () =>
   new CipherSuite({ kem: new DhkemP256HkdfSha256(), kdf: new HkdfSha256(), aead: new Aes128Gcm() })
@@ -19,7 +22,7 @@ const aad = {
   recipientDid: "did:key:zRecipient",
   messageId: "3jzfcijpj2z2a",
   recipientKeyId: "did:key:zRecipient#keyAgreement",
-  expiresAt: "2026-10-05T00:00:00.000Z",
+  expiresAt: clock.iso(86400000),
 }
 
 test("HPKE seals and opens; a foreign key fails", async () => {
@@ -58,7 +61,7 @@ test("a plaintext body is not an envelope and is refused", () => {
     empty(),
     { envelope: { body: "hello" } },
     "did:key:zSender",
-    Date.parse("2026-10-04T00:00:00.000Z"),
+    Date.parse(clock.iso()),
   )
   expect(result.ok).toBe(false)
   if (!result.ok) expect(result.error._tag).toBe("UnsupportedEnvelope")

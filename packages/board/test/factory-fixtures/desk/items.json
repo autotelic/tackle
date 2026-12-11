@@ -48,9 +48,9 @@
           }
         ]
       },
-      "refs": ["pr:1862", "pr:1854", "grant:batch-2026-11-21-a"],
-      "createdAt": "2026-11-21T22:52:00.000Z",
-      "expiresAt": "2026-11-22T22:52:00.000Z"
+      "refs": ["pr:1862", "pr:1854", "grant:batch-2031-11-21-a"],
+      "createdAt": "2031-11-21T22:52:00.000Z",
+      "expiresAt": "2031-11-22T22:52:00.000Z"
     },
 
     {
@@ -93,8 +93,8 @@
           { "v": "unknown", "label": "2 issues with no evidence either way", "on": false }
         ]
       },
-      "refs": ["report:perms-1862-2026-11-21T22-40Z"],
-      "createdAt": "2026-11-21T22:40:30.000Z"
+      "refs": ["report:perms-1862-2031-11-21T22-40Z"],
+      "createdAt": "2031-11-21T22:40:30.000Z"
     },
 
     {
@@ -129,7 +129,7 @@
         }
       ],
       "refs": ["pr:1862", "project:P-AUT-128"],
-      "createdAt": "2026-11-21T22:41:00.000Z"
+      "createdAt": "2031-11-21T22:41:00.000Z"
     },
 
     {
@@ -172,7 +172,7 @@
         ]
       },
       "refs": ["pass:4", "checkpoint:3d7e901", "receipt:pass-4"],
-      "createdAt": "2026-11-21T21:07:30.000Z"
+      "createdAt": "2031-11-21T21:07:30.000Z"
     },
 
     {
@@ -183,8 +183,8 @@
       "why": "no decision needed; the report is the artifact",
       "body": "26 evidenced, 9 inference-only, 2 unknown. Report committed beside the workstream record.",
       "choices": [],
-      "refs": ["report:perms-1862-2026-11-21T22-40Z"],
-      "createdAt": "2026-11-21T22:40:00.000Z"
+      "refs": ["report:perms-1862-2031-11-21T22-40Z"],
+      "createdAt": "2031-11-21T22:40:00.000Z"
     }
   ],
   "rules": [

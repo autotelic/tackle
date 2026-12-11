@@ -10,6 +10,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, test } from "vitest"
+import { freePort } from "./net.ts"
 import { Room, RoomMachine, roomProviders } from "../src/alchemy/Room.ts"
 
 const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url))
@@ -44,7 +45,7 @@ test("Alchemy creates a room and starts its VM through board", async () => {
   const root = join(scratch, "rooms")
   const factoryHome = join(scratch, "factory")
   const repo = repository(scratch)
-  const port = 20_000 + Math.floor(Math.random() * 20_000)
+  const port = await freePort()
   const up = run(["up", "--root", "rooms", "--port", String(port), "--detach"], scratch, {
     FACTORY_HOME: factoryHome,
   })

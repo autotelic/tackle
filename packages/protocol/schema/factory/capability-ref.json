@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://autotelic.dev/tackle/protocol/factory/capability-ref.json",
+  "title": "CapabilityRef",
+  "description": "A capability as a reference: the account, the tier, and the broker that resolves it. Never the resolved value.",
+  "type": "object",
+  "required": ["account", "tier", "via"],
+  "additionalProperties": false,
+  "properties": {
+    "account": { "type": "string", "minLength": 1 },
+    "tier": { "enum": ["look", "use", "read", "add", "write", "never"] },
+    "via": { "enum": ["deadbolt", "doppler", "env"] },
+    "ref": {
+      "type": "string",
+      "description": "A broker-side locator. Opaque here; never the resolved value."
+    }
+  }
+}

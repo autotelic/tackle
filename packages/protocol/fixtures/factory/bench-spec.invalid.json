@@ -1,0 +1,18 @@
+{
+  "id": "bench-web",
+  "backend": "gcp",
+  "arch": "arm64",
+  "image": "ghcr.io/autotelic/bench:latest",
+  "repo": {
+    "url": "https://github.com/autotelic/tackle",
+    "sha": "0f3c9a2e5b7d"
+  },
+  "boot": [],
+  "resources": {
+    "cpus": 4,
+    "memoryMib": 8192
+  },
+  "snapshots": {
+    "maxFilesystemStateMib": 2048
+  }
+}

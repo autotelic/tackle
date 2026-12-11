@@ -5,6 +5,9 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { testClock } from "./clock.ts"
+
+const clock = testClock()
 
 const cli = fileURLToPath(new URL("../src/factory/cli.ts", import.meta.url))
 
@@ -33,11 +36,11 @@ const record = {
   checkpoint: {
     sha: "0".repeat(40),
     ref: "refs/bench/x",
-    at: "2026-11-23T00:00:00.000Z",
+    at: clock.iso(),
     pushed: false,
   },
-  createdAt: "2026-11-23T00:00:00.000Z",
-  updatedAt: "2026-11-23T00:00:00.000Z",
+  createdAt: clock.iso(),
+  updatedAt: clock.iso(),
 }
 
 test("fleet --json reads the slots, the queue and the meters without scheduling", () => {
@@ -290,6 +293,7 @@ test("status serves a running pass, the queue, and the open question beside the 
     const home = join(root, "home")
     const workstreams = join(home, "workstreams")
     const receipts = join(workstreams, record.id + ".receipts")
+    const startedAt = new Date(Date.now() - 60_000).toISOString()
     mkdirSync(receipts, { recursive: true })
     mkdirSync(join(home, "desk"), { recursive: true })
     writeFileSync(
@@ -301,7 +305,7 @@ test("status serves a running pass, the queue, and the open question beside the 
       JSON.stringify({
         workstream: record.id,
         pass: 1,
-        at: "2026-11-23T01:00:00.000Z",
+        at: startedAt,
         status: "running",
         phase: "blocked",
         events: ["task-1"],
@@ -314,7 +318,7 @@ test("status serves a running pass, the queue, and the open question beside the 
       JSON.stringify({
         id: "task-1",
         kind: "task",
-        at: "2026-11-23T00:59:00.000Z",
+        at: clock.iso(3540000),
         payload: { task: "one small ticket" },
         status: "pending",
       }) + "\n",
@@ -329,7 +333,7 @@ test("status serves a running pass, the queue, and the open question beside the 
         body: "",
         choices: ["done", "continue"],
         route: "live",
-        at: "2026-11-23T01:01:00.000Z",
+        at: clock.iso(3660000),
       }) + "\n",
     )
     const run = (...args: ReadonlyArray<string>): string =>
@@ -346,13 +350,13 @@ test("status serves a running pass, the queue, and the open question beside the 
     expect(truth.running).toEqual({
       pass: 1,
       pid: process.pid,
-      startedAt: "2026-11-23T01:00:00.000Z",
+      startedAt,
     })
     expect(truth.pendingEvents).toBe(1)
     expect(truth.nextEvent).toEqual({
       id: "task-1",
       kind: "task",
-      at: "2026-11-23T00:59:00.000Z",
+      at: clock.iso(3540000),
     })
     expect(truth.openDesk).toEqual({
       id: "desk-" + record.id + "-ready-1",
@@ -366,7 +370,7 @@ test("status serves a running pass, the queue, and the open question beside the 
     expect(truth.lastReceipt).toEqual({
       pass: 1,
       status: "running",
-      at: "2026-11-23T01:00:00.000Z",
+      at: startedAt,
       checkpoint: null,
     })
 
@@ -387,6 +391,7 @@ test("a receipt left saying running with no process reads as interrupted", () =>
     const home = join(root, "home")
     const workstreams = join(home, "workstreams")
     const receipts = join(workstreams, record.id + ".receipts")
+    const startedAt = new Date(Date.now() - 60_000).toISOString()
     mkdirSync(receipts, { recursive: true })
     writeFileSync(join(workstreams, record.id + ".json"), JSON.stringify(record, null, 2) + "\n")
     // No pid: the writer is not askable, so nothing confirms the pass is live.
@@ -395,7 +400,7 @@ test("a receipt left saying running with no process reads as interrupted", () =>
       JSON.stringify({
         workstream: record.id,
         pass: 1,
-        at: "2026-11-23T01:00:00.000Z",
+        at: startedAt,
         status: "running",
         phase: "build",
         events: [],
@@ -430,7 +435,7 @@ test("desk list marks the workstream a question actually holds", () => {
         body: "",
         choices: ["done", "continue"],
         route: "live",
-        at: "2026-11-23T01:01:00.000Z",
+        at: clock.iso(3660000),
       }) + "\n",
     )
     const run = (...args: ReadonlyArray<string>): string =>

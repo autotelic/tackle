@@ -1,0 +1,11 @@
+{
+  "repo": {
+    "url": "https://github.com/autotelic/tackle",
+    "sha": "0f3c9a2e5b7d"
+  },
+  "base": "main",
+  "mode": "rebase",
+  "requires": ["checks"],
+  "merger": "human",
+  "onRed": "hold"
+}

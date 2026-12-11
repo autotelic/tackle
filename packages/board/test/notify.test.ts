@@ -14,6 +14,9 @@ import {
   type BoardNotice,
 } from "../src/factory/notify.ts"
 import { readWorkstream, workstreamFile } from "../src/factory/store.ts"
+import { testClock } from "./clock.ts"
+
+const clock = testClock()
 
 /* oxlint-disable plumb/prefer-property-tests -- one fixed scratch repository and one fake CLI. */
 
@@ -48,7 +51,7 @@ const adopted = (f: Fixture, overrides: Partial<AdoptInput> = {}) =>
     pr: undefined,
     id: "permissions-1862",
     phase: "build",
-    at: "2026-11-23T00:00:00.000Z",
+    at: clock.iso(),
     home: f.home,
     ...overrides,
   })
@@ -60,7 +63,7 @@ const taskEvent = (f: Fixture) =>
     event: {
       id: "ticket-1",
       kind: "task",
-      at: "2026-11-23T00:01:00.000Z",
+      at: clock.iso(60000),
       payload: { task: "report the pass" },
       status: "pending",
     },
@@ -118,7 +121,7 @@ test("a board-transport workstream falls back to intercom without a live extensi
     const result = await runPass({
       id: "permissions-1862",
       worker: "echo done > pass.txt",
-      at: "2026-11-23T00:02:00.000Z",
+      at: clock.iso(120000),
       home: f.home,
     })
     expect(result.ok).toBe(true)
@@ -141,7 +144,7 @@ test("a board acknowledgement suppresses intercom", async () => {
     expect((await adopted(f, { notify: { session: "herdr", transport: "board" } })).ok).toBe(true)
     const posted: Array<BoardNotice> = []
     const notice = await notifyPass({
-      at: "2026-11-23T00:02:00.000Z",
+      at: clock.iso(120000),
       home: f.home,
       board: {
         post: async (item) => {
@@ -177,7 +180,7 @@ test("a board timeout sends intercom and records the fallback", async () => {
     const intercom = fakeIntercom(f)
     expect((await adopted(f, { notify: { session: "herdr", transport: "board" } })).ok).toBe(true)
     const notice = await notifyPass({
-      at: "2026-11-23T00:02:00.000Z",
+      at: clock.iso(120000),
       home: f.home,
       board: {
         post: async () => undefined,
@@ -217,7 +220,7 @@ test("a done pass tells the session once, with the truth fields", async () => {
     const result = await runPass({
       id: "permissions-1862",
       worker: "echo done > pass.txt",
-      at: "2026-11-23T00:02:00.000Z",
+      at: clock.iso(120000),
       home: f.home,
     })
     expect(result.ok).toBe(true)
@@ -250,11 +253,11 @@ test("a gate outcome names the desk that is waiting for an answer", async () => 
         body: "protected path",
         choices: ["resume", "defer"],
         route: "live",
-        at: "2026-11-23T00:02:00.000Z",
+        at: clock.iso(120000),
       },
     })
     const notice = await notifyPass({
-      at: "2026-11-23T00:02:00.000Z",
+      at: clock.iso(120000),
       home: f.home,
       outcome: {
         ok: false,
@@ -291,7 +294,7 @@ test("a failed pass is attention, not a completion", async () => {
     const failed = await runPass({
       id: "permissions-1862",
       worker: "exit 3",
-      at: "2026-11-23T00:02:00.000Z",
+      at: clock.iso(120000),
       home: f.home,
     })
     expect(failed.ok).toBe(false)
@@ -303,10 +306,10 @@ test("a failed pass is attention, not a completion", async () => {
     const done = await runPass({
       id: "permissions-1862",
       worker: "echo done > pass.txt",
-      at: "2026-11-23T00:03:00.000Z",
+      at: clock.iso(180000),
       home: f.home,
     })
-    expect(done.ok).toBe(true)
+    expect(done.ok, done.ok ? "" : done.reason).toBe(true)
     expect(intercom.sent()).toHaveLength(1)
     expect(done.receipt?.notify).toBeUndefined()
   } finally {
@@ -324,7 +327,7 @@ test("a workstream with no session, and a refusal, tell nobody", async () => {
     const refused = await runPass({
       id: "permissions-1862",
       worker: "true",
-      at: "2026-11-23T00:02:00.000Z",
+      at: clock.iso(120000),
       home: f.home,
     })
     expect(refused.ok).toBe(false)
@@ -346,10 +349,10 @@ test("an unreachable session is recorded on the receipt, not fatal", async () =>
     const result = await runPass({
       id: "permissions-1862",
       worker: "echo done > pass.txt",
-      at: "2026-11-23T00:02:00.000Z",
+      at: clock.iso(120000),
       home: f.home,
     })
-    expect(result.ok).toBe(true)
+    expect(result.ok, result.ok ? "" : result.reason).toBe(true)
     expect(result.receipt?.notify?.sent).toBe(false)
     expect(result.receipt?.notify?.detail).toContain("no such session")
     // The pass still consumed its event: a silent intercom did not undo the work.
@@ -370,7 +373,7 @@ test("a stale heartbeat cannot capture a short-session notice", async () => {
       JSON.stringify({ session: "dead-111-222", at: "2025-01-01T00:00:00.000Z" }) + "\n",
     )
     await postBoardNotice(
-      { id: "stale-1", session: "dead-111", text: "stale", at: "2026-11-29T00:00:00.000Z" },
+      { id: "stale-1", session: "dead-111", text: "stale", at: clock.iso(518400000) },
       home,
     )
     expect(existsSync(boardNoticeFile({ id: "stale-1", session: "dead-111", home }))).toBe(true)

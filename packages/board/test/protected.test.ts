@@ -2,6 +2,9 @@
 import { expect, test } from "vitest"
 import { isProtectedPath } from "../src/factory/kernel.ts"
 import { recordOf } from "../src/factory/store.ts"
+import { testClock } from "./clock.ts"
+
+const clock = testClock()
 
 // The patterns are the subject, so the fixture puts them on the record. Without this the
 // record carried the store's default trunk list and the assertions were green for the wrong
@@ -22,7 +25,7 @@ const record = (protectedPaths: ReadonlyArray<string>) => ({
       baseSha: "abc",
       prHead: "abc",
       phase: "build",
-      at: "2026-11-22T00:00:00.000Z",
+      at: clock.iso(),
       checkpoint: { sha: "abc", ref: "refs/bench/probe", at: "…", pushed: false },
     },
   }),

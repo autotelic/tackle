@@ -5,6 +5,9 @@ import { join } from "node:path"
 import { expect, test } from "vitest"
 import { selectShipPaths } from "../src/factory/commit.ts"
 import { appendEvent } from "../src/factory/events.ts"
+import { testClock } from "./clock.ts"
+
+const clock = testClock()
 
 test("a sweep ships tracked and contract-named paths, and leaves unnamed scratch", async () => {
   const home = mkdtempSync(join(tmpdir(), "factory-ship-paths-"))
@@ -15,7 +18,7 @@ test("a sweep ships tracked and contract-named paths, and leaves unnamed scratch
       event: {
         id: "task-1",
         kind: "task",
-        at: "2026-11-29T00:00:00.000Z",
+        at: clock.iso(),
         payload: { task: "write services/ui/app/parts.tsx" },
         status: "pending",
       },
@@ -65,7 +68,7 @@ test("a contract's directory and brace shorthand cover implied sibling files", a
       event: {
         id: "task-2",
         kind: "task",
-        at: "2026-11-29T00:00:00.000Z",
+        at: clock.iso(),
         payload: {
           task: "WRITE CONTRACT: `services/ui/app/components/StatusPill/{index,parts}.tsx`",
         },
@@ -98,7 +101,7 @@ test("a test in the package test directory ships for a named source file", async
       event: {
         id: "task-3",
         kind: "task",
-        at: "2026-11-29T00:00:00.000Z",
+        at: clock.iso(),
         payload: { task: "Write packages/board/src/factory/limit.ts" },
         status: "pending",
       },
@@ -138,7 +141,7 @@ test("a test ships when its tracked source exists even if the contract did not n
       event: {
         id: "task-4",
         kind: "task",
-        at: "2026-11-29T00:00:00.000Z",
+        at: clock.iso(),
         payload: { task: "implement the limiter" },
         status: "pending",
       },

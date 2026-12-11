@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://autotelic.dev/tackle/protocol/factory/bench-spec.json",
+  "title": "BenchSpec",
+  "description": "The machine a workstream is developed and verified on. Describes what must exist, not how a host creates it.",
+  "type": "object",
+  "required": ["id", "backend", "arch", "image", "repo", "boot", "resources", "snapshots"],
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string", "minLength": 1 },
+    "backend": { "enum": ["local", "archil", "e2b"] },
+    "arch": { "enum": ["arm64", "amd64"] },
+    "image": { "type": "string", "minLength": 1 },
+    "repo": {
+      "type": "object",
+      "required": ["url", "sha"],
+      "additionalProperties": false,
+      "properties": {
+        "url": { "type": "string", "minLength": 1 },
+        "sha": { "type": "string", "minLength": 1 }
+      }
+    },
+    "boot": { "type": "array", "items": { "type": "string" } },
+    "frontDoor": {
+      "type": "object",
+      "required": ["guestPort", "appPort"],
+      "additionalProperties": false,
+      "properties": {
+        "guestPort": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "appPort": { "type": "integer", "minimum": 1, "maximum": 65535 }
+      }
+    },
+    "resources": {
+      "type": "object",
+      "required": ["cpus", "memoryMib"],
+      "additionalProperties": false,
+      "properties": {
+        "cpus": { "type": "number", "exclusiveMinimum": 0 },
+        "memoryMib": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "snapshots": {
+      "type": "object",
+      "required": ["maxFilesystemStateMib"],
+      "additionalProperties": false,
+      "properties": {
+        "maxFilesystemStateMib": { "type": "integer", "minimum": 1 }
+      }
+    }
+  }
+}

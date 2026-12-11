@@ -13,6 +13,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, test } from "vitest"
+import { freePort } from "./net.ts"
 
 /*
  * The room front door in Herdr.
@@ -107,7 +108,7 @@ const down = (root: string) =>
     encoding: "utf8",
   })
 
-const port = (): number => 20_000 + Math.floor(Math.random() * 20_000)
+const port = (): Promise<number> => freePort()
 
 test("opens the terminal that already carries the room label", async () => {
   const root = mkdtempSync(join(tmpdir(), "board-open-label-"))
@@ -119,7 +120,7 @@ test("opens the terminal that already carries the room label", async () => {
       JSON.stringify({ terminals: [{ address: "t18", cwd: "/elsewhere", state: "live" }] }),
     )
     writeFileSync(join(root, "get.json"), JSON.stringify({ labels: { room: "r1" } }))
-    const listener = port()
+    const listener = await port()
     await serve({
       root,
       port: listener,
@@ -152,7 +153,7 @@ test("starts the shell in the room worktree with the label at spawn, then focuse
     const { bin, log } = fakeBinaries(root)
     writeFileSync(join(root, "ls.json"), JSON.stringify({ terminals: [] }))
     writeFileSync(join(root, "get.json"), JSON.stringify({ labels: {} }))
-    const listener = port()
+    const listener = await port()
     await serve({
       root,
       port: listener,
@@ -194,7 +195,7 @@ test("reports a failed start instead of opening another room's terminal", async 
       JSON.stringify({ terminals: [{ address: "t20", cwd: "/repo/r2", state: "live" }] }),
     )
     writeFileSync(join(root, "get.json"), JSON.stringify({ labels: { room: "r2" } }))
-    const listener = port()
+    const listener = await port()
     await serve({
       root,
       port: listener,
@@ -232,7 +233,7 @@ test("refuses a room that does not exist before it looks for a terminal", async 
       JSON.stringify({ terminals: [{ address: "t20", cwd: "/repo/r2", state: "live" }] }),
     )
     writeFileSync(join(root, "get.json"), JSON.stringify({ labels: { room: "r2" } }))
-    const listener = port()
+    const listener = await port()
     await serve({
       root,
       port: listener,

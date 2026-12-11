@@ -18,6 +18,9 @@ import { adopt, type AdoptInput } from "../src/factory/adopt.ts"
 import { appendEvent, readEvents } from "../src/factory/events.ts"
 import { runPass } from "../src/factory/kernel.ts"
 import { readWorkstream, workstreamFile } from "../src/factory/store.ts"
+import { testClock } from "./clock.ts"
+
+const clock = testClock()
 
 /* oxlint-disable plumb/prefer-property-tests -- one fixed scratch repository and one real room. */
 
@@ -52,7 +55,7 @@ const fixture = async () => {
     repo,
     scope: "permissions-overhaul",
     base: "main",
-    at: Date.parse("2026-11-21T00:00:00.000Z"),
+    at: Date.parse(clock.iso()),
   })
   expect(room.ok).toBe(true)
   return { root, repo, roomRoot, roomId, worktree, home: join(root, "home") }
@@ -69,7 +72,7 @@ const adopted = (f: Fixture, overrides: Partial<AdoptInput> = {}) =>
     pr: undefined,
     id: f.roomId,
     phase: "build",
-    at: "2026-11-21T00:00:00.000Z",
+    at: clock.iso(),
     room: { id: f.roomId, root: f.roomRoot },
     home: f.home,
     ...overrides,
@@ -82,7 +85,7 @@ const taskEvent = (f: Fixture) =>
     event: {
       id: "ticket-1",
       kind: "task",
-      at: "2026-11-21T00:01:00.000Z",
+      at: new Date().toISOString(),
       payload: { task: "bind the room" },
       status: "pending",
     },
@@ -150,14 +153,14 @@ test("a record written before the binding decodes unchanged", async () => {
 test("a room that disappeared refuses the pass instead of falling back to the record", async () => {
   const f = await fixture()
   try {
-    expect((await adopted(f)).ok).toBe(true)
+    expect((await adopted(f, { phase: "land" })).ok).toBe(true)
     await taskEvent(f)
     rmSync(join(roomDir({ root: f.roomRoot, id: f.roomId }), "room.json"))
 
     const result = await runPass({
       id: f.roomId,
       worker: "true",
-      at: "2026-11-21T00:02:00.000Z",
+      at: new Date().toISOString(),
       home: f.home,
     })
     expect(result.ok).toBe(false)

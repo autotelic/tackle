@@ -1,6 +1,6 @@
 # ADR 0018 — the steer note is the record, the room file is its projection
 
-Status: accepted
+Status: accepted; the room projection is retired by ADR 0028
 Date: 2026-11-29
 
 ## Context

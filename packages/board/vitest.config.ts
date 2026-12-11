@@ -8,5 +8,21 @@ import { defineConfig } from "vitest/config"
  * and fails every one of those suites with "Vitest failed to find the current
  * suite" -- the files run without the view package's root, so the gate was red on
  * trunk for a directory that is not this package's to run.
+ *
+ * The integration suites spawn detached board processes and room VMs; their startup
+ * can take longer than vitest's 5s default on a loaded machine. Per-test overrides
+ * remain where a case needs more (or less) than this floor.
+ *
+ * Files run one at a time. Sixty files each spawning git and board subprocesses can
+ * exhaust the process table on a loaded machine; one transient `git status` failure
+ * reads as "the pass changed nothing" and surfaces as an unrelated no-work flake.
+ * Serial files also match the integration tier's `--workspace-concurrency=1`.
  */
-export default defineConfig({ test: { dir: "test" } })
+export default defineConfig({
+  test: {
+    dir: "test",
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
+    fileParallelism: false,
+  },
+})

@@ -2,7 +2,7 @@
   "$comment": "Unobserved: nobody has looked since adoption. This is the value that a boolean freshness flag silently merges into 'stale', which reads as 'nothing happened'. It is the one case where the text must say NOT OBSERVED and give the instant we last looked — or say never.",
   "json": {
     "schema": 1,
-    "at": "2026-11-21T22:50:00.000Z",
+    "at": "2031-11-21T22:50:00.000Z",
     "workstreams": [
       {
         "id": "perms-1862",

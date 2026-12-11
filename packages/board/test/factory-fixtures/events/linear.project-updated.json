@@ -8,25 +8,25 @@
           "id": "c1d2e3f4-0000-4000-8000-00000000a128",
           "name": "Permissions overhaul",
           "description": "Scope: project membership gates every read path. Out of scope: org-wide roles.",
-          "updatedAt": "2026-11-21T03:00:00.000-05:00"
+          "updatedAt": "2031-11-21T03:00:00.000-05:00"
         },
         "changedFields": ["description"]
       }
     }
   },
   "normalized": {
-    "id": "linear:project:c1d2e3f4-0000-4000-8000-00000000a128:description:2026-11-21T08:00:00.000Z",
+    "id": "linear:project:c1d2e3f4-0000-4000-8000-00000000a128:description:2031-11-21T08:00:00.000Z",
     "source": "linear",
     "kind": "project.updated",
-    "at": "2026-11-21T08:00:00.000Z",
+    "at": "2031-11-21T08:00:00.000Z",
     "subject": {
       "project": "P-AUT-128",
       "field": "description"
     },
     "actor": null,
-    "dedupeKey": "linear:project:c1d2e3f4-0000-4000-8000-00000000a128:description:2026-11-21T08:00:00.000Z"
+    "dedupeKey": "linear:project:c1d2e3f4-0000-4000-8000-00000000a128:description:2031-11-21T08:00:00.000Z"
   },
-  "cursorAfter": "2026-11-21T08:00:00.000Z",
+  "cursorAfter": "2031-11-21T08:00:00.000Z",
   "policy": {
     "mayEdit": false,
     "mayPropose": true,

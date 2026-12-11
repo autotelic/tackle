@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://autotelic.dev/tackle/protocol/factory/repo-ref.json",
+  "title": "RepoRef",
+  "description": "A repository at a revision. The url is how to fetch it; the sha is the identity.",
+  "type": "object",
+  "required": ["url", "sha"],
+  "additionalProperties": false,
+  "properties": {
+    "url": { "type": "string", "minLength": 1 },
+    "sha": { "type": "string", "minLength": 1 }
+  }
+}

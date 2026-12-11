@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://autotelic.dev/tackle/protocol/factory/workstream-spec.json",
+  "title": "WorkstreamSpec",
+  "description": "One line of work: its repository and base, how its result lands, and the capabilities it may use.",
+  "type": "object",
+  "required": ["id", "repo", "base", "delivery", "capabilities"],
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string", "minLength": 1 },
+    "repo": {
+      "type": "object",
+      "required": ["url", "sha"],
+      "additionalProperties": false,
+      "properties": {
+        "url": { "type": "string", "minLength": 1 },
+        "sha": { "type": "string", "minLength": 1 }
+      }
+    },
+    "base": { "type": "string", "minLength": 1 },
+    "delivery": {
+      "type": "object",
+      "required": ["repo", "base", "mode", "requires", "merger", "onRed"],
+      "additionalProperties": false,
+      "properties": {
+        "repo": {
+          "type": "object",
+          "required": ["url", "sha"],
+          "additionalProperties": false,
+          "properties": {
+            "url": { "type": "string", "minLength": 1 },
+            "sha": { "type": "string", "minLength": 1 }
+          }
+        },
+        "base": { "type": "string", "minLength": 1 },
+        "mode": { "enum": ["pr", "trunk", "merge-queue"] },
+        "requires": {
+          "type": "array",
+          "items": { "enum": ["checks", "review", "human-merge"] },
+          "uniqueItems": true
+        },
+        "merger": { "enum": ["human", "agent"] },
+        "onRed": { "enum": ["hold", "fix-forward"] }
+      }
+    },
+    "capabilities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["account", "tier", "via"],
+        "additionalProperties": false,
+        "properties": {
+          "account": { "type": "string", "minLength": 1 },
+          "tier": { "enum": ["look", "use", "read", "add", "write", "never"] },
+          "via": { "enum": ["deadbolt", "doppler", "env"] },
+          "ref": {
+            "type": "string",
+            "description": "A broker-side locator. Opaque here; never the resolved value."
+          }
+        }
+      }
+    }
+  }
+}

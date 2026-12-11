@@ -11,6 +11,9 @@ import {
   readEvents,
   type Event,
 } from "../src/factory/events.ts"
+import { testClock } from "./clock.ts"
+
+const clock = testClock()
 
 /* oxlint-disable plumb/prefer-property-tests -- two appends and one log. */
 
@@ -40,7 +43,7 @@ const task = (input: {
 test("the same event id is queued once", async () => {
   const home = mkdtempSync(join(tmpdir(), "factory-events-"))
   try {
-    const event = task({ id: "task-1", at: "2026-11-29T00:00:00.000Z" })
+    const event = task({ id: "task-1", at: clock.iso() })
     expect(await appendEvent({ id: "ws", home, event })).toBe(true)
     expect(await appendEvent({ id: "ws", home, event })).toBe(false)
     expect((await readEvents({ id: "ws", home })).map((each) => each.id)).toEqual(["task-1"])
@@ -52,7 +55,7 @@ test("the same event id is queued once", async () => {
 test("a second producer of the same item is not a second event", async () => {
   const home = mkdtempSync(join(tmpdir(), "factory-events-"))
   try {
-    const at = "2026-11-29T00:00:00.000Z"
+    const at = clock.iso()
     expect(await appendEvent({ id: "ws", home, event: task({ id: "task-1", at, key: "k" }) })).toBe(
       true,
     )

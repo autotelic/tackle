@@ -12,7 +12,8 @@
  * that took it would look like success while serving the wrong product.
  *
  * This is the broker half of `docs/sandbox-orbs-plan.md` (port broker); it knows
- * nothing about Docker. `sandbox.ts` is the provider that leases through it.
+ * nothing about Docker. A bench provider leases through it; the old Docker-shaped adapter retired
+ * with ADR 0022.
  */
 
 import { createServer } from "node:net"

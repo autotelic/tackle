@@ -1,0 +1,22 @@
+{
+  "id": "bench-web",
+  "backend": "archil",
+  "arch": "arm64",
+  "image": "ghcr.io/autotelic/bench:latest",
+  "repo": {
+    "url": "https://github.com/autotelic/tackle",
+    "sha": "0f3c9a2e5b7d"
+  },
+  "boot": ["pnpm install", "pnpm build"],
+  "frontDoor": {
+    "guestPort": 3000,
+    "appPort": 8080
+  },
+  "resources": {
+    "cpus": 4,
+    "memoryMib": 8192
+  },
+  "snapshots": {
+    "maxFilesystemStateMib": 2048
+  }
+}

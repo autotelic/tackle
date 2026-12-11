@@ -5,6 +5,9 @@ import { dirname, join } from "node:path"
 import type { Activity } from "../src/factory/activity.ts"
 import { expect, test } from "vitest"
 import { workstreamsWithGates } from "../src/gate.ts"
+import { testClock } from "./clock.ts"
+
+const clock = testClock()
 
 const baseline = (identities: ReadonlyArray<string>): string =>
   JSON.stringify({ lexicon: { name: "baseline", version: 1 }, identities })
@@ -28,7 +31,7 @@ const activity = (input: {
       ? null
       : {
           pass: 4,
-          at: "2026-11-22T11:00:00.000Z",
+          at: clock.iso(),
           status: "done",
           phase: "build",
           events: [],
@@ -50,7 +53,7 @@ const activity = (input: {
   blockedBy: [],
 })
 
-const serve = (path: string, at = "2026-11-22T12:00:00.000Z") =>
+const serve = (path: string, at = clock.iso(3600000)) =>
   workstreamsWithGates({
     workstreams: [{ id: "probe", repo: "autotelic/tackle", path }],
     activities: [activity({ workstream: "probe", quality: { errors: 2, warnings: 1 } })],
@@ -70,7 +73,7 @@ test("the gate counts the configured baseline and the newest pass", async () => 
     expect(served?.gate).toMatchObject({
       repo: "autotelic/tackle",
       path,
-      observedAt: "2026-11-22T12:00:00.000Z",
+      observedAt: clock.iso(3600000),
       baseline: {
         state: "present",
         file: "tools/accepted.json",
@@ -111,7 +114,7 @@ test("no pass means the quality is unmeasured, not zero", async () => {
     const [served] = await workstreamsWithGates({
       workstreams: [{ id: "probe", repo: "autotelic/tackle", path }],
       activities: [],
-      observedAt: "2026-11-22T12:00:00.000Z",
+      observedAt: clock.iso(3600000),
     })
     expect(served?.gate.quality).toMatchObject({ state: "unmeasured" })
     if (served?.gate.quality.state === "unmeasured")

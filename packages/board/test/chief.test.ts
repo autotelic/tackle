@@ -23,8 +23,11 @@ import {
   readTranscript,
   type Row,
 } from "../src/factory/chief.ts"
+import { testClock } from "./clock.ts"
 
-const at = "2026-12-01T00:00:00.000Z"
+const clock = testClock()
+
+const at = clock.iso()
 const session = "01a0307a-3a69-7792-9b42-b15c72393296"
 
 const row = (over: Partial<Row> = {}): Row => ({
@@ -311,9 +314,8 @@ test("a plan names the room, workstream, first ticket, transcript and notify tar
   expect(planned.ticket).toBe("task-1795906953111")
   expect(planned.transcript).toBe(`/tmp/sessions/${session}.jsonl`)
   expect(planned.notify).toEqual({ session, transport: "board" })
-  // Room-bound, not merely room-adjacent: the worker a pass runs is the room's guest, and it
-  // names its root because `room run` would otherwise resolve `.room` against the pass cwd.
-  expect(planned.worker.startsWith("room run --id repo --root /work/repo/.room -- ")).toBe(true)
+  // The worker runs on the host (ADR 0028); the room is only the worktree the plan creates.
+  expect(planned.worker).toBe("node /work/tackle/scripts/factory-durable-worker.mjs")
   expect(planned.commands.map((command) => command[0])).toEqual([
     "room",
     "factory",
@@ -325,7 +327,7 @@ test("a plan names the room, workstream, first ticket, transcript and notify tar
   expect(planned.commands[1]).toContain("board")
 })
 
-test("a room root with a space survives the one command string a plan builds", () => {
+test("a checkout with a space names its room without re-splitting the worker", () => {
   const planned = handoffPlan({
     cwd: "/work/my repo",
     session,
@@ -333,9 +335,8 @@ test("a room root with a space survives the one command string a plan builds", (
     project: "tackle",
     worker: "node worker.mjs",
   })
-  expect(planned.worker).toBe(
-    "room run --id my-repo --root '/work/my repo/.room' -- node worker.mjs",
-  )
+  expect(planned.worker).toBe("node worker.mjs")
+  expect(planned.commands[0]).toContain("/work/my repo/.room")
 })
 
 test("a mandate that names no ticket is handed over as itself, not as a guessed id", () => {

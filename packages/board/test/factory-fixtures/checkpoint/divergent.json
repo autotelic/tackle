@@ -4,9 +4,9 @@
     "workstream": "perms-1862",
     "phase": "blocked",
     "blocked": "divergent",
-    "checkpoint": { "sha": "9f1c2ab", "pass": 7, "at": "2026-11-21T22:38:00.000Z" },
+    "checkpoint": { "sha": "9f1c2ab", "pass": 7, "at": "2031-11-21T22:38:00.000Z" },
     "divergence": {
-      "detectedAt": "2026-11-21T22:44:02.000Z",
+      "detectedAt": "2031-11-21T22:44:02.000Z",
       "origin": "restore",
       "expectedJournalSha": "b6f0a5c1d2e3f40516273849506a7b8c9d0e1f2a3b4c5d6e7f8091a2b3c4d5e6",
       "foundJournalSha": "0c9d8e7f6a5b4c3d2e1f00112233445566778899aabbccddeeff001122334455",
@@ -16,7 +16,7 @@
     },
     "action": {
       "merged": false,
-      "quarantinedTo": "~/.factory/quarantine/perms-1862-gen3-2026-11-21T22-44-02Z",
+      "quarantinedTo": "~/.factory/quarantine/perms-1862-gen3-2031-11-21T22-44-02Z",
       "generation": 4,
       "note": "the old copy is fenced out and cannot write after generation 4 is granted"
     }

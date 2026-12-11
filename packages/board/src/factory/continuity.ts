@@ -1,11 +1,11 @@
 /**
  * The continuity note a pass starts from.
  *
- * Each pass opens a fresh durable journal (ADR 0017), so nothing of the previous conversation
- * crosses the boundary. The only cross-pass continuity is a small note the harness owns: it is
- * seeded at pass start from the pending ticket/event, the last commit, and the previous receipt,
- * and it lives beside the worktree rather than in a transcript. The worker may update it with
- * what it learned; a pass that only reads leaves it behind for the next one.
+ * The conversation persists in one durable journal per workstream (ADR 0023, ADR 0028), so the
+ * note is not the transcript: it is the pass's contract. It is seeded at pass start from the
+ * pending ticket/event, the last commit and the previous receipt, and it lives beside the
+ * worktree. The worker may update it with what it learned; a pass that only reads leaves it
+ * behind for the next one.
  *
  * The note is reseeded at every pass, because its first section is the pass's contract: the
  * event this pass is about to work. Leaving a previous pass's ticket in place let a worker redo
@@ -18,6 +18,38 @@ import { dirname, join } from "node:path"
 import { normalizeContractText } from "./commit.ts"
 import type { Event } from "./events.ts"
 import { factoryHome, type Workstream } from "./store.ts"
+
+/** The default ceiling for a handoff, in characters. Kept small: the note is a pointer. */
+export const passHandoffLimit = 600
+
+/** What the previous receipt says that the continuity note still needs to know. */
+export interface PassHandoffInput {
+  readonly pass: number
+  readonly status: string
+  readonly phase?: string | undefined
+  readonly exit?: number | undefined
+  readonly commit?: string | undefined
+  readonly events?: ReadonlyArray<string> | undefined
+}
+
+/**
+ * One line about the pass before this one, bounded to {@link passHandoffLimit} characters.
+ *
+ * @param input - the previous pass's receipt fields.
+ * @returns the handoff text, or undefined when there is nothing worth carrying.
+ */
+export const passHandoff = (input: PassHandoffInput): string | undefined => {
+  const facts = [
+    "pass " + String(input.pass) + ": status " + input.status,
+    input.exit === undefined ? undefined : "exit " + String(input.exit),
+    input.phase === undefined ? undefined : "phase " + input.phase,
+    input.commit === undefined ? undefined : "commit " + input.commit.slice(0, 12),
+    (input.events ?? []).length === 0 ? undefined : "events " + (input.events ?? []).join(", "),
+  ].filter((fact): fact is string => fact !== undefined)
+  const line = facts.join("; ")
+  if (line === "") return undefined
+  return line.length > passHandoffLimit ? line.slice(0, passHandoffLimit) + "…" : line
+}
 
 /** Where a pass reads its continuity note: the room projection when bound, the home otherwise. */
 export const continuityFile = (input: {

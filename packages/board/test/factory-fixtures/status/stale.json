@@ -2,7 +2,7 @@
   "$comment": "Stale plus a cap stop: the two things that make a workstream look idle when it is not. The text must say what the cap was and how many passes, not the word 'blocked' alone.",
   "json": {
     "schema": 1,
-    "at": "2026-11-21T22:50:00.000Z",
+    "at": "2031-11-21T22:50:00.000Z",
     "workstreams": [
       {
         "id": "enterprise-1854",
@@ -13,10 +13,10 @@
         "checkpoint": {
           "sha": "3d7e901",
           "pass": 5,
-          "at": "2026-11-21T20:50:00.000Z",
+          "at": "2031-11-21T20:50:00.000Z",
           "ageSeconds": 7200
         },
-        "observed": { "github": "2026-11-21T21:20:00.000Z", "linear": null, "ageSeconds": null },
+        "observed": { "github": "2031-11-21T21:20:00.000Z", "linear": null, "ageSeconds": null },
         "freshness": "stale",
         "desk": { "open": 1 },
         "budget": { "passes": { "used": 5, "of": 5 }, "capStop": "passes" }

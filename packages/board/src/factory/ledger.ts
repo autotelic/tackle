@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import * as Result from "effect/Result"
@@ -165,7 +166,10 @@ export const recordObservation = async (input: {
   const observations = [...ledger.observations, input.observation].slice(-LEDGER_LIMIT)
   const path = ledgerFile(input.home)
   await mkdir(join(input.home ?? factoryHome(), "fleet"), { recursive: true })
-  const temporary = path + ".tmp"
+  // A fixed `.tmp` name is a race: two passes reading the same exhausted meter would rename
+  // each other's file and one would fail with ENOENT. A unique name makes each write atomic;
+  // the last writer wins, and a lost observation only costs a re-read of the meter.
+  const temporary = path + "." + process.pid + "." + randomUUID() + ".tmp"
   await writeFile(temporary, JSON.stringify({ observations }, null, 2) + "\n")
   await rename(temporary, path)
 }

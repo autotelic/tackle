@@ -6,20 +6,20 @@
     {
       "id": "g1",
       "pr": 1862,
-      "updatedAt": "2026-11-21T07:00:00Z",
-      "instant": "2026-11-21T07:00:00.000Z"
+      "updatedAt": "2031-11-21T07:00:00Z",
+      "instant": "2031-11-21T07:00:00.000Z"
     },
     {
       "id": "g2",
       "pr": 1854,
-      "updatedAt": "2026-11-21T07:30:00Z",
-      "instant": "2026-11-21T07:30:00.000Z"
+      "updatedAt": "2031-11-21T07:30:00Z",
+      "instant": "2031-11-21T07:30:00.000Z"
     },
     {
       "id": "g3",
       "pr": 1862,
-      "updatedAt": "2026-11-21T08:00:00Z",
-      "instant": "2026-11-21T08:00:00.000Z"
+      "updatedAt": "2031-11-21T08:00:00Z",
+      "instant": "2031-11-21T08:00:00.000Z"
     }
   ],
   "lexicalOrder": ["g1", "g2", "g3"],
@@ -27,7 +27,7 @@
   "cases": [
     {
       "cursor": "g1",
-      "since": "2026-11-21T07:00:00Z",
+      "since": "2031-11-21T07:00:00Z",
       "stringComparisonReturns": ["g2", "g3"],
       "mustReturn": ["g2", "g3"],
       "why": "Here the naive implementation is accidentally correct. The test asserts the instant-backed path gives the same answer, so one code path serves both sources."

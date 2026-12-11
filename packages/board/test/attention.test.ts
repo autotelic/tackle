@@ -4,8 +4,11 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { attentionOf, servedStatus, waitForAttention } from "../src/factory/attention.ts"
+import { testClock } from "./clock.ts"
 
-const started = Date.parse("2026-11-28T00:00:00.000Z")
+const clock = testClock()
+
+const started = Date.parse(clock.iso(86400000))
 
 const record = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
   version: 1,
@@ -31,11 +34,11 @@ const record = (over: Record<string, unknown> = {}): Record<string, unknown> => 
   checkpoint: {
     sha: "0".repeat(40),
     ref: "refs/bench/tech-seams",
-    at: "2026-11-28T00:00:00.000Z",
+    at: clock.iso(86400000),
     pushed: false,
   },
-  createdAt: "2026-11-27T00:00:00.000Z",
-  updatedAt: "2026-11-27T00:00:00.000Z",
+  createdAt: clock.iso(),
+  updatedAt: clock.iso(),
   ...over,
 })
 

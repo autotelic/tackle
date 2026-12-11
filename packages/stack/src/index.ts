@@ -1,0 +1,37 @@
+export * from "./spec.ts"
+export * from "./config.ts"
+export * from "./msb.ts"
+export * from "./preview.ts"
+export * from "./capability.ts"
+export * from "./sandboxes.ts"
+export * from "./bench.ts"
+export * from "./golden.ts"
+export * from "./conversation.ts"
+export * from "./session.ts"
+export * from "./backends.ts"
+export * from "./hosted.ts"
+export * from "./rest.ts"
+export * from "./e2b.ts"
+export * from "./errors.ts"
+export * from "./proxy.ts"
+export * from "./routes.ts"
+export * from "./dns.ts"
+
+import { Layer } from "effect"
+import { BenchProviderWith } from "./backends.ts"
+import { ConversationProvider } from "./conversation.ts"
+import { GoldenProvider } from "./golden.ts"
+import { engines } from "./backends.ts"
+import type { Msb } from "./msb.ts"
+
+/** Every provider a stack composes, once per machine. */
+export const providers = (input: {
+  readonly msb: Msb
+  readonly archil?: import("./hosted.ts").HostedClient | undefined
+  readonly e2b?: import("./hosted.ts").HostedClient | undefined
+}) =>
+  Layer.mergeAll(
+    BenchProviderWith(engines(input)),
+    GoldenProvider(input.msb),
+    ConversationProvider(),
+  )

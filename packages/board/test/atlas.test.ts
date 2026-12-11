@@ -4,6 +4,9 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { atlasOf, summaryOf } from "../src/atlas.ts"
+import { testClock } from "./clock.ts"
+
+const clock = testClock()
 
 const scratch = (): string => {
   const root = mkdtempSync(join(tmpdir(), "atlas-"))
@@ -34,7 +37,7 @@ describe("the atlas reads the workspace", () => {
   it("keeps a package even when its README is missing", async () => {
     const root = scratch()
     try {
-      const atlas = await atlasOf({ root, generatedAt: "2026-11-23T00:00:00.000Z" })
+      const atlas = await atlasOf({ root, generatedAt: clock.iso() })
       expect(atlas.packages.map((entry) => entry.name)).toEqual([
         "@autotelic/alpha",
         "@autotelic/beta",
@@ -48,7 +51,7 @@ describe("the atlas reads the workspace", () => {
   it("keeps only workspace-internal dependency edges", async () => {
     const root = scratch()
     try {
-      const atlas = await atlasOf({ root, generatedAt: "2026-11-23T00:00:00.000Z" })
+      const atlas = await atlasOf({ root, generatedAt: clock.iso() })
       expect(atlas.edges).toEqual([{ from: "@autotelic/alpha", to: "@autotelic/beta" }])
       expect(atlas.packages[0]?.workspaceDependencies).toEqual(["@autotelic/beta"])
       expect(atlas.packages[0]?.scripts).toEqual(["build", "test"])

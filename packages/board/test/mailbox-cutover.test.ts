@@ -3,6 +3,9 @@ import { Aes128Gcm, CipherSuite, DhkemP256HkdfSha256, HkdfSha256 } from "@hpke/c
 import { Option } from "effect"
 import { Host } from "../src/mailbox/records.ts"
 import { sealEnvelope } from "../src/mailbox/envelope.ts"
+import { testClock } from "./clock.ts"
+
+const clock = testClock()
 
 const suite = () =>
   new CipherSuite({ kem: new DhkemP256HkdfSha256(), kdf: new HkdfSha256(), aead: new Aes128Gcm() })
@@ -11,7 +14,7 @@ const suite = () =>
 test("TAC-14 and TAC-15 coordinate through the mailbox and records, without intercom", async () => {
   const tac14 = new Host("did:key:zTAC14")
   const tac15 = new Host("did:key:zTAC15")
-  const NOW = Date.parse("2026-11-21T00:00:00.000Z")
+  const NOW = Date.parse(clock.iso())
 
   const ship = tac14.publish("dev.autotelic.work.ship", "ship-1", {
     bench: "dev-1575",
@@ -26,7 +29,7 @@ test("TAC-14 and TAC-15 coordinate through the mailbox and records, without inte
     recipientDid: tac15.did,
     messageId: "3jzfcijpj2z2b",
     recipientKeyId: tac15.did + "#keyAgreement",
-    expiresAt: "2026-11-22T00:00:00.000Z",
+    expiresAt: clock.iso(86400000),
   }
   const envelope = await sealEnvelope({
     recipientPublicKey: keys.publicKey,
