@@ -58,7 +58,9 @@ RUN printf '%s\n' \
       "host all all ::1/128 trust" \
       > /etc/postgresql/17/main/pg_hba.conf
 
-# pnpm is pinned to the line the bench was validated against, not to whatever npm resolves.
+# The image ships a pnpm, but a repo's `packageManager` field makes pnpm switch to that
+# version at creation, so the repo's pin — not this one — is what installs dependencies.
+# The version here only has to be new enough to read the lockfile and perform that switch.
 RUN npm install --global pnpm@12.16.1 \
   && pnpm --version
 

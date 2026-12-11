@@ -22,7 +22,6 @@ export class RoomAlreadyExists extends Domain.Rejection(
 export class CreateRoom extends Domain.Command(
   "CreateRoom",
   {
-    target: RoomId,
     input: {
       roomId: RoomId,
       repo: Schema.String,

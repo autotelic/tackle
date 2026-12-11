@@ -1,4 +1,12 @@
-import { hostFn, openConversation, type ConversationSession } from "@autotelic/stack"
+import {
+  hostFn,
+  makeMsb,
+  msbRunner,
+  openConversation,
+  type ConversationSession,
+  type Msb,
+} from "../provider.ts"
+import { benchGlobals } from "./bench-tools.ts"
 import { readWorkstream } from "./store.ts"
 
 /**
@@ -17,9 +25,12 @@ export const openWorkstreamConversation = async (input: {
   readonly home?: string | undefined
   /** The generation the snapshot must belong to; defaults to the workstream's head. */
   readonly generation?: string | undefined
+  /** The bench engine; injected so a conversation can be tested without a daemon. */
+  readonly msb?: Msb | undefined
 }): Promise<WorkstreamConversation> => {
   const record = await readWorkstream({ id: input.id, home: input.home })
   if (record === undefined) return { ok: false, reason: "UnknownWorkstream: " + input.id }
+  const msb = input.msb ?? makeMsb({ runner: msbRunner() })
   const globals = () => ({
     workstream: hostFn(() => ({
       id: record.id,
@@ -30,6 +41,8 @@ export const openWorkstreamConversation = async (input: {
       head: record.head,
     })),
     now: hostFn(() => Date.now()),
+    // The bench is the workstream's machine; the conversation's only filesystem and shell.
+    ...benchGlobals(msb, record.id),
   })
   const session = await openConversation({
     key: record.id + "/chief",

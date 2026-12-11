@@ -1,4 +1,5 @@
-import { spawnSync } from "node:child_process"
+import { exec, spawnSync } from "node:child_process"
+import { promisify } from "node:util"
 import { readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import * as Result from "effect/Result"
@@ -142,34 +143,64 @@ const failureExcerpt = (output: string): string => {
   return (interesting.length === 0 ? lines : interesting).slice(0, 16).join("\n").slice(0, 1400)
 }
 
-const runGate = (input: {
+const execAsync = promisify(exec)
+
+/**
+ * Run one gate without blocking the daemon.
+ *
+ * A landing gate is routinely minutes long; `spawnSync` froze every other workstream for the
+ * duration. `exec` is asynchronous, and a timeout is the child being killed rather than an
+ * `ETIMEDOUT` errno, so the classifier reads `killed` first.
+ */
+const runGate = async (input: {
   readonly workstream: Workstream
   readonly gate: { readonly name: string; readonly command: string }
   readonly timeoutMs: number
-}): GateResult => {
+}): Promise<GateResult> => {
   const started = Date.now()
-  const result = spawnSync("sh", ["-c", input.gate.command], {
-    cwd: input.workstream.path,
-    encoding: "utf8",
-    // The suite can print well over the 1 MB default; a full mocha block has to survive the
-    // buffer or readiness cannot name the failing test.
-    maxBuffer: 256 * 1024 * 1024,
-    timeout: input.timeoutMs,
-  })
-  const output = ((result.stdout ?? "") + (result.stderr ?? "")).trim()
-  return {
+  const base = {
     name: input.gate.name,
     command: input.gate.command,
-    exit: result.status ?? -1,
-    durationMs: Date.now() - started,
-    output: output.slice(-4000),
-    failure: failureExcerpt(output),
-    failureKind:
-      (result.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT"
-        ? "timeout"
-        : failureKind(result.status ?? -1, output),
-    failures: failureTitles(output),
+    durationMs: 0,
     timeoutMs: input.timeoutMs,
+  }
+  try {
+    const result = await execAsync(input.gate.command, {
+      cwd: input.workstream.path,
+      encoding: "utf8",
+      // The suite can print well over the 1 MB default; a full mocha block has to survive the
+      // buffer or readiness cannot name the failing test.
+      maxBuffer: 256 * 1024 * 1024,
+      timeout: input.timeoutMs,
+    })
+    const output = ((result.stdout ?? "") + (result.stderr ?? "")).trim()
+    return {
+      ...base,
+      exit: 0,
+      durationMs: Date.now() - started,
+      output: output.slice(-4000),
+      failure: "",
+      failureKind: "ok",
+      failures: [],
+    }
+  } catch (error) {
+    const failure = error as {
+      readonly stdout?: string
+      readonly stderr?: string
+      readonly code?: number | null
+      readonly killed?: boolean
+    }
+    const output = ((failure.stdout ?? "") + (failure.stderr ?? "")).trim()
+    const code = typeof failure.code === "number" ? failure.code : -1
+    return {
+      ...base,
+      exit: code,
+      durationMs: Date.now() - started,
+      output: output.slice(-4000),
+      failure: failureExcerpt(output),
+      failureKind: failure.killed === true ? "timeout" : failureKind(code, output),
+      failures: failureTitles(output),
+    }
   }
 }
 
@@ -266,9 +297,9 @@ const runReadyInner = async (input: {
   const gates = record.gates?.onReady ?? []
   if (gates.length === 0)
     return { ok: false, checks: [], reason: "NoOnReadyGates: declare gates.onReady" }
-  const checks = gates.map((gate) =>
-    runGate({ workstream: record, gate, timeoutMs: input.timeoutMs ?? 900_000 }),
-  )
+  const checks: Array<GateResult> = []
+  for (const gate of gates)
+    checks.push(await runGate({ workstream: record, gate, timeoutMs: input.timeoutMs ?? 900_000 }))
   const ok = checks.every((check) => check.exit === 0)
   await writeWorkstream({
     home: input.home,

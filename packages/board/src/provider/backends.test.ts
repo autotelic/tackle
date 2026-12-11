@@ -48,6 +48,7 @@ test("local read reflects the engine, not the declaration", async () => {
     status: "Running",
     hostPort: 32100,
     url: "https://127.0.0.1:32100",
+    home: expect.any(String),
   })
 })
 

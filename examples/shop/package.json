@@ -5,7 +5,7 @@
   "description": "The reference control repo: one machine and two projects (goldens, workstreams, chiefs), declared in Alchemy.",
   "type": "module",
   "dependencies": {
-    "@autotelic/stack": "workspace:*",
+    "@autotelic/board": "workspace:*",
     "alchemy": "2.0.0-beta.87",
     "effect": "catalog:"
   }

@@ -1,12 +1,20 @@
 import { Effect } from "effect"
-import { benchAttributes, ensureBench, retainBench, Bench, type BenchAttributes } from "./bench.ts"
+import {
+  benchAttributes,
+  ensureBench,
+  readHostPort,
+  retainBench,
+  Bench,
+  type BenchAttributes,
+} from "./bench.ts"
 import { MsbError, type Msb } from "./msb.ts"
 import { HostedError, UnsupportedBackend } from "./errors.ts"
 import type { HostedClient } from "./hosted.ts"
 import { hostedEngine } from "./hosted.ts"
 import * as Provider from "alchemy/Provider"
+import type { PortConflict } from "./ports.ts"
 import { attemptRoutes, recordOf, removeRoute, upsertRoute } from "./routes.ts"
-import type { Backend, BenchProps } from "./spec.ts"
+import type { Backend, BenchProps, Preview } from "./spec.ts"
 
 /**
  * The backend seam.
@@ -19,22 +27,31 @@ import type { Backend, BenchProps } from "./spec.ts"
 export interface BenchEngine {
   readonly read: (
     spec: BenchProps,
-  ) => Effect.Effect<BenchAttributes | undefined, MsbError | UnsupportedBackend | HostedError>
+  ) => Effect.Effect<
+    BenchAttributes | undefined,
+    MsbError | UnsupportedBackend | HostedError | PortConflict
+  >
   readonly ensure: (
     spec: BenchProps,
-  ) => Effect.Effect<BenchAttributes, MsbError | UnsupportedBackend | HostedError>
+  ) => Effect.Effect<
+    BenchAttributes,
+    MsbError | UnsupportedBackend | HostedError | PortConflict
+  >
   readonly retain: (
     attributes: BenchAttributes,
-  ) => Effect.Effect<void, MsbError | UnsupportedBackend | HostedError>
+  ) => Effect.Effect<void, MsbError | UnsupportedBackend | HostedError | PortConflict>
 }
 
 export { UnsupportedBackend } from "./errors.ts"
 
 export const localEngine = (msb: Msb): BenchEngine => ({
   read: (spec) =>
-    msb
-      .inspect(spec.id)
-      .pipe(Effect.map((info) => (info === undefined ? undefined : benchAttributes(spec, info)))),
+    Effect.gen(function* () {
+      const info = yield* msb.inspect(spec.id)
+      if (info === undefined) return undefined
+      const hostPort = yield* readHostPort(spec)
+      return hostPort === undefined ? undefined : benchAttributes(spec, info, hostPort)
+    }),
   ensure: (spec) => ensureBench(msb, spec),
   retain: (attributes) => retainBench(msb, attributes),
 })
@@ -53,8 +70,13 @@ export const localOnly = (msb: Msb): EngineRegistry => ({
   e2b: missingEngine("e2b"),
 })
 
+/*
+ * `Record<Backend, …>` is complete by construction, but `noUncheckedIndexedAccess` still types
+ * the lookup as possibly absent. Fall back to the refusal engine rather than asserting: a
+ * backend that somehow has no engine must fail at reconcile, not run somewhere else.
+ */
 export const engineFor = (registry: EngineRegistry, backend: Backend): BenchEngine =>
-  registry[backend]
+  registry[backend] ?? missingEngine(backend)
 
 /**
  * A registry from the clients a machine has. A hosted client that is absent leaves its backend
@@ -83,15 +105,16 @@ export const BenchProviderWith = (registry: EngineRegistry) =>
         }),
         reconcile: Effect.fn(function* ({ news }: { readonly news: BenchProps }) {
           const attributes = yield* engineFor(registry, news.backend).ensure(news)
-          const route = recordOf({
-            id: attributes.id,
-            backend: news.backend,
-            preview: {
-              kind: "hostPort",
-              host: news.domain ?? "127.0.0.1",
-              port: attributes.hostPort,
-            },
-          })
+          // A hosted backend already has a URL; only the local bench needs the machine's proxy.
+          const preview: Preview =
+            news.backend === "local"
+              ? {
+                  kind: "hostPort",
+                  host: news.domain ?? "127.0.0.1",
+                  port: attributes.hostPort,
+                }
+              : { kind: "providerUrl", url: attributes.url }
+          const route = recordOf({ id: attributes.id, backend: news.backend, preview })
           if (route !== undefined)
             yield* attemptRoutes(() => upsertRoute(route)).pipe(
               Effect.catch((error) =>

@@ -10,17 +10,24 @@ import {
   PreviewRefused,
   previewFile,
   readPreview,
+  removePreview,
   setPreviewPinned,
   sweepIdlePreviews,
   touchPreview,
 } from "../src/factory/preview.ts"
+import { createRouteSink } from "../src/factory/route-sink.ts"
 import {
   environmentDir,
   environmentFile,
   type EnvironmentRecord,
   type ServiceStatus,
 } from "../src/factory/services.ts"
-import { recordOf, reservePortBlock, writeWorkstream } from "../src/factory/store.ts"
+import {
+  recordOf,
+  reservePortBlock,
+  writeWorkstream,
+  type BenchPlacement,
+} from "../src/factory/store.ts"
 import { testClock } from "./clock.ts"
 
 const clock = testClock()
@@ -61,10 +68,12 @@ const makeWorkstream = async (input: {
   readonly home: string
   readonly id: string
   readonly services?: ReadonlyArray<ServiceStatus>
+  readonly bench?: BenchPlacement
 }): Promise<EnvironmentRecord> => {
   const path = join(input.home, "trees", input.id)
   await mkdir(path, { recursive: true })
-  const record = await reservePortBlock({ record: recordFor(input.id, path), home: input.home })
+  const reserved = await reservePortBlock({ record: recordFor(input.id, path), home: input.home })
+  const record = input.bench === undefined ? reserved : { ...reserved, bench: input.bench }
   await writeWorkstream({ record, home: input.home })
   const environment: EnvironmentRecord = {
     version: 1,
@@ -81,90 +90,111 @@ const makeWorkstream = async (input: {
   return environment
 }
 
-const mint = async (): Promise<string> => "tok-1"
-
-test("a preview is an absolute tailnet URL carrying a fresh dev token from the app's generator", async () => {
+test("a preview uses the bench's domain and host port, and writes one route row", async () => {
   const home = await mkdtemp(join(tmpdir(), "factory-preview-"))
   try {
-    const environment = await makeWorkstream({ home, id: "one" })
-    const preview = await createPreview({
-      id: "one",
+    const environment = await makeWorkstream({
       home,
-      host: "macbook-pro.tailbd1623.ts.net",
-      mint,
-      now: clock.iso(43200000),
+      id: "one",
+      bench: {
+        id: "one",
+        backend: "local",
+        arch: "arm64",
+        hostPort: 32100,
+        domain: "apps.test",
+      },
     })
-    expect(preview.url).toBe(
-      `http://macbook-pro.tailbd1623.ts.net:${environment.ports.ui}/?token=tok-1`,
-    )
-    expect(preview.port).toBe(environment.ports.ui)
+    const preview = await createPreview({ id: "one", home, now: clock.iso(43200000) })
+    expect(preview.host).toBe("apps.test")
+    expect(preview.port).toBe(32100)
+    expect(preview.port).not.toBe(environment.ports.ui)
+    expect(preview.url).toBe("https://apps.test:32100")
     expect(preview.pinned).toBe(false)
     expect(preview.expiresAt).toBe(clock.iso(44100000))
     expect(await readPreview({ id: "one", home })).toEqual(preview)
-  } finally {
-    await rm(home, { recursive: true, force: true })
-  }
-})
+    expect(await readFile(previewFile({ id: "one", home }), "utf8")).not.toContain("token")
 
-test("the generator is the app's own, run in the worktree with the ui port, and every call mints anew", async () => {
-  const home = await mkdtemp(join(tmpdir(), "factory-preview-"))
-  try {
-    const environment = await makeWorkstream({ home, id: "one" })
-    const seen: Array<{ command: string; path: string; port: number }> = []
-    let n = 0
-    const spy = async (input: {
-      readonly id: string
-      readonly command: string
-      readonly path: string
-      readonly port: number
-    }): Promise<string> => {
-      seen.push({ command: input.command, path: input.path, port: input.port })
-      n += 1
-      return "tok-" + String(n)
-    }
-    await createPreview({
-      id: "one",
-      home,
-      host: "host.ts.net",
-      mint: spy,
-      tokenCommand: "app token",
-    })
-    // A refresh without the flag must reuse the generator persisted by the first create.
-    const second = await createPreview({
-      id: "one",
-      home,
-      host: "host.ts.net",
-      mint: spy,
-    })
-    expect(seen).toEqual([
-      { command: "app token", path: join(home, "trees", "one"), port: environment.ports.ui },
-      { command: "app token", path: join(home, "trees", "one"), port: environment.ports.ui },
+    const routes = createRouteSink({ home })
+    expect(await routes.list()).toEqual([
+      {
+        id: "one",
+        host: "apps.test",
+        port: 32100,
+        url: "https://apps.test:32100",
+        updatedAt: clock.iso(43200000),
+      },
     ])
-    expect(second.token).toBe("tok-2")
-    expect(second.url).toContain("token=tok-2")
+
+    // A moved bench replaces the row; the proxy never sees two ports for one workstream.
+    const moved = { ...preview, port: 32200, url: "https://apps.test:32200" }
+    await writeFile(
+      previewFile({ id: "one", home }),
+      JSON.stringify({ ...moved, workstream: "one" }),
+    )
+    await writeWorkstream({
+      home,
+      record: {
+        ...(await (async () => {
+          const { readWorkstream } = await import("../src/factory/store.ts")
+          return (await readWorkstream({ id: "one", home }))!
+        })()),
+        bench: {
+          id: "one",
+          backend: "local",
+          arch: "arm64",
+          hostPort: 32200,
+          domain: "apps.test",
+        },
+      },
+    })
+    await createPreview({ id: "one", home, now: clock.iso(43210000) })
+    expect((await routes.list()).map((row) => row.port)).toEqual([32200])
   } finally {
     await rm(home, { recursive: true, force: true })
   }
 })
 
-test("a preview refuses a workstream with no record, no ui service, no port or no tailnet", async () => {
+test("a record without placement falls back to the legacy ui block, and removePreview removes the route", async () => {
   const home = await mkdtemp(join(tmpdir(), "factory-preview-"))
   try {
-    await expect(
-      createPreview({ id: "absent", home, host: "host.ts.net", mint }),
-    ).rejects.toBeInstanceOf(PreviewRefused)
+    const environment = await makeWorkstream({ home, id: "legacy" })
+    const preview = await createPreview({
+      id: "legacy",
+      home,
+      host: "host.ts.net",
+      now: clock.iso(43200000),
+    })
+    expect(preview.host).toBe("host.ts.net")
+    expect(preview.port).toBe(environment.ports.ui)
+    expect(preview.url).toBe(`https://host.ts.net:${environment.ports.ui}`)
+    expect(await createRouteSink({ home }).list()).toHaveLength(1)
+
+    await removePreview({ id: "legacy", home })
+    expect(await createRouteSink({ home }).list()).toEqual([])
+    expect(await readPreview({ id: "legacy", home })).toBeUndefined()
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test("a preview refuses a workstream with no record, no ui service, no port or no host", async () => {
+  const home = await mkdtemp(join(tmpdir(), "factory-preview-"))
+  try {
+    await expect(createPreview({ id: "absent", home, host: "host.ts.net" })).rejects.toBeInstanceOf(
+      PreviewRefused,
+    )
 
     await makeWorkstream({
       home,
       id: "rest-only",
       services: [uiService(1, { field: "rest", name: "rest" })],
     })
-    await expect(
-      createPreview({ id: "rest-only", home, host: "host.ts.net", mint }),
-    ).rejects.toThrow(/declares no ui service/u)
+    await expect(createPreview({ id: "rest-only", home, host: "host.ts.net" })).rejects.toThrow(
+      /declares no ui service/u,
+    )
 
     await makeWorkstream({ home, id: "no-port", services: [uiService(0)] })
-    await expect(createPreview({ id: "no-port", home, host: "host.ts.net", mint })).rejects.toThrow(
+    await expect(createPreview({ id: "no-port", home, host: "host.ts.net" })).rejects.toThrow(
       /has no port/u,
     )
 
@@ -174,19 +204,14 @@ test("a preview refuses a workstream with no record, no ui service, no port or n
       environmentFile({ id: "down", home }),
       JSON.stringify({ ...down, state: "down" }),
     )
-    await expect(createPreview({ id: "down", home, host: "host.ts.net", mint })).rejects.toThrow(
+    await expect(createPreview({ id: "down", home, host: "host.ts.net" })).rejects.toThrow(
       /no running environment/u,
     )
 
-    await makeWorkstream({ home, id: "no-tailnet" })
-    await expect(createPreview({ id: "no-tailnet", home, host: "", mint })).rejects.toThrow(
+    await makeWorkstream({ home, id: "no-host" })
+    await expect(createPreview({ id: "no-host", home, host: "" })).rejects.toThrow(
       /no tailnet address/u,
     )
-
-    // An empty token is a refusal too: the generated URL would be a login wall.
-    await expect(
-      createPreview({ id: "no-tailnet", home, host: "host.ts.net", mint: async () => "" }),
-    ).rejects.toThrow(/printed no token/u)
   } finally {
     await rm(home, { recursive: true, force: true })
   }
@@ -200,7 +225,6 @@ test("an idle preview expires unless it is pinned, and touching restarts the clo
       id: "one",
       home,
       host: "host.ts.net",
-      mint,
       idleTtlSeconds: 60,
       now: clock.iso(43200000),
     })
@@ -232,7 +256,7 @@ test("an idle preview expires unless it is pinned, and touching restarts the clo
   }
 })
 
-test("the sweeper stops only expired, unpinned previews and leaves the rest up", async () => {
+test("the sweeper stops only expired, unpinned previews and removes exactly their routes", async () => {
   const home = await mkdtemp(join(tmpdir(), "factory-preview-"))
   try {
     const idle = await makeWorkstream({ home, id: "idle" })
@@ -241,7 +265,6 @@ test("the sweeper stops only expired, unpinned previews and leaves the rest up",
       id: "idle",
       home,
       host: "host.ts.net",
-      mint,
       idleTtlSeconds: 60,
       now: clock.iso(43200000),
     })
@@ -249,7 +272,6 @@ test("the sweeper stops only expired, unpinned previews and leaves the rest up",
       id: "pinned",
       home,
       host: "host.ts.net",
-      mint,
       idleTtlSeconds: 60,
       pin: true,
       now: clock.iso(43200000),
@@ -269,7 +291,7 @@ test("the sweeper stops only expired, unpinned previews and leaves the rest up",
       "idle",
       "pinned",
     ])
-    expect(previewFile({ id: "idle", home })).toContain("idle.preview.json")
+    expect((await createRouteSink({ home }).list()).map((row) => row.id)).toEqual(["pinned"])
   } finally {
     await rm(home, { recursive: true, force: true })
   }

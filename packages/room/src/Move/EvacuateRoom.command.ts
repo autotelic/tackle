@@ -17,7 +17,6 @@ export class MoveAlreadyStarted extends Domain.Rejection(
 export class EvacuateRoom extends Domain.Command(
   "EvacuateRoom",
   {
-    target: RoomId,
     input: {
       roomId: RoomId,
       to: Schema.String,

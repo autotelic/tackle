@@ -125,7 +125,7 @@ export const resolverFile = (props: MacbookProps): string =>
   props.resolver ?? "/etc/resolver/" + props.domain
 
 const program = (props: MacbookProps): string =>
-  props.program ?? fileURLToPath(new URL("../bin/stack.js", import.meta.url))
+  props.program ?? fileURLToPath(new URL("../../bin/host.js", import.meta.url))
 
 const node = (props: MacbookProps): string => props.node ?? process.execPath
 

@@ -39,7 +39,11 @@ the first boot:
 1. start the image with the runtime's shell instead of its CMD (for example
    `--entrypoint /bin/sh` plus `sleep infinity`);
 2. clone the repo at `/repo` and check out the bench's base commit;
-3. `pnpm install --frozen-lockfile --store-dir /store`;
+3. `pnpm install --frozen-lockfile --store-dir /store`. The image ships a pnpm line, but a
+   repo's own `packageManager` field makes pnpm switch to that version at creation time, so
+   the effective pnpm is the repo's. A repo with unapproved build scripts fails here
+   (`ERR_PNPM_IGNORED_BUILDS`) until it lists them under `ignoredBuiltDependencies` (or
+   approves them) — the creation step must not assume a clean install;
 4. write `/etc/bench/env.sh` from the host, mode 0600, using `env.sh.example` as the
    contract;
 5. run `/usr/local/bin/bench-seed` with `BENCH_DUMP` and `BENCH_SEED=1` for a new bench;
@@ -82,11 +86,13 @@ published port stable across the ~33s cold boot and across every supervisor rest
 
 `bench-seed` is idempotent:
 
-- starts the cluster with `pg_ctlcluster` only when `pg_isready` says it is not running;
+- starts the cluster with `pg_ctlcluster` only when `pg_isready` says it is not running, and
+  stops that cluster again before exiting so a snapshot never carries a live postmaster;
 - creates the database named by `DATABASE_URL` only when absent;
 - runs `pnpm db:migrate`;
-- restores `$BENCH_DUMP` with PG 17's `pg_restore --no-owner --no-privileges`, once per
-  dump identity;
+- restores `$BENCH_DUMP` with PG 17's `pg_restore --no-owner --no-privileges --clean
+  --if-exists`, once per dump identity (the dump is a whole state; migrations have already
+  made its schema, so the restore replaces rather than collides);
 - runs `pnpm db:seed` only when `BENCH_SEED=1`;
 - rewrites `authorize_client_redirect_uri.redirect_uri` from `:3000` to
   `:$CONSTRAINT_PORT`.

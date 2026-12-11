@@ -9,7 +9,7 @@
     "build": "pnpm -r run build",
     "typecheck": "pnpm -r run typecheck",
     "test": "pnpm test:unit && pnpm test:integration",
-    "test:unit": "pnpm --parallel --filter @autotelic/protocol --filter @autotelic/stack --filter @autotelic/plumb --filter @autotelic/cutlist --filter @autotelic/standin --filter @autotelic/board-view run test",
+    "test:unit": "pnpm --parallel --filter @autotelic/protocol --filter @autotelic/plumb --filter @autotelic/cutlist --filter @autotelic/standin --filter @autotelic/board-view run test",
     "test:integration": "pnpm -r --workspace-concurrency=1 --filter @autotelic/jig-cli --filter @autotelic/joggle --filter @autotelic/board --filter @autotelic/room --filter @autotelic/treadle run test",
     "herdr:test": "node --test herdr/factory/presence.test.mjs",
     "lint": "node scripts/lint.mjs",

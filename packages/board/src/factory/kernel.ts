@@ -4,12 +4,14 @@ import { homedir } from "node:os"
 import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { alive } from "@autotelic/room/run"
+import { createHumanChannel } from "@autotelic/treadle"
 import { Match } from "effect"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { captureCheckpoint, ensurePullRequestLabel } from "./adopt.ts"
+import { harnessKind, HarnessUnavailable, runHarness } from "./harness.ts"
 import { branchGuard } from "./branch.ts"
 import { passHandoff, seedContinuity } from "./continuity.ts"
 import { listDesk, raiseDesk, readAnswer, readDesk } from "./desk.ts"
@@ -1227,9 +1229,8 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     PATH: [workerBase.PATH, "/opt/homebrew/bin", join(homedir(), ".local", "bin")]
       .filter((part): part is string => part !== undefined && part !== "")
       .join(":"),
-    // The room's own contract, when the workstream is bound: root, id and the absolute
-    // session path. It is a directory contract now; no guest consumes it.
-    ...(room?.environment ?? {}),
+    // The room is a directory contract now (ADR 0028): its checkout is the pass's cwd, and none
+    // of the retired guest's session environment belongs in a host worker.
     // The worker is an agent this factory creates. Low thinking is the default; a Pi
     // worker must pass it to `pi --thinking` because this env is a descriptor, not a flag.
     FACTORY_THINKING: "low",
@@ -1260,7 +1261,46 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     if (value !== "") workerEnv.OPENCODE_API_KEY = value
   }
   let result: ProcessResult
-  if (worker.startsWith("intercom:")) {
+  const kind = harnessKind(worker)
+  if (kind !== undefined) {
+    // The kernel owns the loop; the harness owns one session turn. The seam is called
+    // in-process so the pass no longer pays a CLI hop and the terminal states stay the same:
+    // 0 completed, 1 failed, 2 blocked-on-human.
+    const channel = await createHumanChannel(
+      process.env["FACTORY_HUMAN_CHANNEL"] as "terminal" | "telepi" | undefined,
+    )
+    try {
+      const outcome = await runHarness(kind, {
+        cwd,
+        prompt: workerEnv.FACTORY_PROMPT ?? "",
+        maxTurns: Number(process.env["FACTORY_MAX_TURNS"] ?? 200),
+        timeoutMs: wallMs,
+        askHumanTimeoutMs: 30 * 60_000,
+        askHuman: channel.askHuman,
+        logPath: join(factoryHome(), "logs", record.id + "-pass-" + pass + ".jsonl"),
+        onEvent: () => {},
+      })
+      result = {
+        status:
+          outcome.terminal === "completed" ? 0 : outcome.terminal === "blocked-on-human" ? 2 : 1,
+        signal: null,
+      }
+    } catch (error) {
+      result = {
+        status: 1,
+        signal: null,
+        error: error instanceof HarnessUnavailable ? new Error(error.message) : (error as Error),
+      }
+    } finally {
+      channel.close()
+    }
+  } else if (worker.startsWith("harness:")) {
+    result = {
+      status: 1,
+      signal: null,
+      error: new Error("unknown harness: " + worker.slice("harness:".length)),
+    }
+  } else if (worker.startsWith("intercom:")) {
     result = await runIntercom({
       cwd,
       session: worker.slice("intercom:".length),

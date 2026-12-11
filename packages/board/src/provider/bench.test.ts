@@ -1,8 +1,12 @@
+import { mkdtemp } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { Effect } from "effect"
 import { expect, test } from "vitest"
 import { ensureBench, retainBench } from "./bench.ts"
 import { execOk, fakeMsb } from "./fake-msb.ts"
-import type { SandboxInfo } from "./msb.ts"
+import { MsbError, type SandboxInfo } from "./msb.ts"
+import { readPorts } from "./ports.ts"
 import type { BenchProps } from "./spec.ts"
 
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect)
@@ -62,6 +66,7 @@ test("a missing bench is forked from the golden, booted, and served", async () =
     status: "Running",
     hostPort: 32100,
     url: "https://shaktitrees.localhost:32100",
+    home: expect.any(String),
   })
 })
 
@@ -112,8 +117,74 @@ test("retain snapshots before it stops", async () => {
       status: "Running",
       hostPort: 32100,
       url: "https://x",
+      home: "/tmp/none",
     }),
   )
   expect(log[0]?.startsWith("snapshot:perms-1862:")).toBe(true)
   expect(log[1]).toBe("stop:perms-1862")
+})
+
+test("a front door that never answers is a failure, not a reconcile", async () => {
+  const msb = fakeMsb({
+    inspect: () => Effect.succeed(running("perms-1862")),
+    exec: () => Effect.succeed({ code: 1, stdout: "", stderr: "" }),
+  })
+  const withDoor: BenchProps = { ...spec, frontDoor: { guestPort: 8080, appPort: 3000 } }
+  await expect(run(ensureBench(msb, withDoor))).rejects.toBeInstanceOf(MsbError)
+})
+
+test("retain refuses to stop when the snapshot fails", async () => {
+  const log: string[] = []
+  const msb = fakeMsb({
+    snapshot: () => Effect.fail(new MsbError({ message: "no space" })),
+    stop: (id) =>
+      Effect.sync(() => {
+        log.push("stop:" + id)
+      }),
+  })
+  await expect(
+    run(
+      retainBench(msb, {
+        id: "perms-1862",
+        backend: "local",
+        status: "Running",
+        hostPort: 32100,
+        url: "https://x",
+        home: "/tmp/none",
+      }),
+    ),
+  ).rejects.toBeInstanceOf(MsbError)
+  expect(log).toEqual([])
+})
+
+test("a cold create without install or seed is refused", async () => {
+  const log: string[] = []
+  const msb = fakeMsb({
+    inspect: () => Effect.succeed(undefined),
+    fork: () => Effect.fail(new MsbError({ message: "no golden" })),
+    create: () =>
+      Effect.sync(() => {
+        log.push("create")
+      }),
+  })
+  await expect(run(ensureBench(msb, spec))).rejects.toBeInstanceOf(MsbError)
+  expect(log).toEqual([])
+})
+
+test("an omitted port is leased once and recorded", async () => {
+  const home = await mkdtemp(join(tmpdir(), "bench-port-"))
+  const leased: BenchProps = { ...spec, home }
+  delete (leased as { hostPort?: number }).hostPort
+  let inspections = 0
+  const msb = fakeMsb({
+    inspect: () => {
+      inspections += 1
+      return Effect.succeed(inspections === 1 ? undefined : running("perms-1862"))
+    },
+  })
+  const attributes = await run(ensureBench(msb, leased))
+  expect(attributes.hostPort).toBeGreaterThanOrEqual(32100)
+  expect(attributes.hostPort).toBeLessThanOrEqual(32200)
+  const rows = await readPorts(home)
+  expect(rows.find((row) => row.id === "perms-1862")?.port).toBe(attributes.hostPort)
 })

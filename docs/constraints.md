@@ -32,23 +32,28 @@ Most of these are expensive to discover twice.
 
 ## 2. Runtime facts (measured, not assumed)
 
-| Fact                    | Value                                                                               |
-| ----------------------- | ----------------------------------------------------------------------------------- |
-| Local bench substrate   | microsandbox (libkrun/HVF); msb is beta, pin it                                     |
-| Local fork              | ~1.1 s, live memory + disk                                                          |
-| Bench app cold boot     | ~33 s (tsx + Fastify + plugins)                                                     |
-| Disk snapshot / restore | 0.3 s / 0.6–0.9 s; snapshots are reflinked (~0 bytes actual)                        |
-| Snapshot export         | ~1.0 GB for a 4.2 GiB logical bench, ~10 s                                          |
-| Idle bench memory       | ~478 MB; CoW stays shared while idle, converges under writes                        |
-| Fork filesystem budget  | `snapshots.max_filesystem_state_mib: 64` (default 4 fails)                          |
-| Node / pnpm / Postgres  | 26.13 / 12.16.1 / 17 (dump header 1.16 needs 17)                                    |
-| Hosted providers        | Archil and E2B are `linux/amd64`; no live fork; provider-supplied URLs              |
-| Front door              | must preserve Host **including the port**                                           |
-| Preview routing         | one port per workstream; the app's domain and subdomains are the app's              |
-| DNS                     | MagicDNS has no wildcard; split DNS or a local resolver is required                 |
-| `msb --secret`          | public HTTPS only; no response redaction; host/loopback is 403                      |
-| Deadbolt                | host-pid-scoped broker; a guest cannot use it; never put a Doppler token in a guest |
-| Packaging               | strip `._*` AppleDouble files or `@fastify/autoload` loads them as routes           |
+| Fact                    | Value                                                                                |
+| ----------------------- | ------------------------------------------------------------------------------------ |
+| Local bench substrate   | microsandbox (libkrun/HVF); msb is beta, pin it                                      |
+| Local fork              | ~1.1 s, live memory + disk                                                           |
+| Bench app cold boot     | ~33 s (tsx + Fastify + plugins)                                                      |
+| Disk snapshot / restore | 0.3 s / 0.6–0.9 s; snapshots are reflinked (~0 bytes actual)                         |
+| Snapshot export         | ~1.0 GB for a 4.2 GiB logical bench, ~10 s                                           |
+| Idle bench memory       | ~478 MB; CoW stays shared while idle, converges under writes                         |
+| Fork filesystem budget  | `snapshots.max_filesystem_state_mib: 64` (default 4 fails)                           |
+| Node / pnpm / Postgres  | 26.13 / 12.16.1 / 17 (dump header 1.16 needs 17)                                     |
+| Hosted providers        | Archil and E2B are `linux/amd64`; no live fork; provider-supplied URLs               |
+| Front door              | must preserve Host **including the port**                                            |
+| Preview routing         | one port per workstream; the app's domain and subdomains are the app's               |
+| Preview domain          | `.localhost` is loopback-forced by macOS and Chrome/Firefox; cross-Mac needs `.test` |
+| Preview cert            | `tailscale cert`/`serve` issue only for `<node>.<tailnet>.ts.net`; use a local CA    |
+| DNS                     | MagicDNS has no wildcard; split DNS or a local resolver is required                  |
+| Bench env contract      | sourced with `set -a`; a bare `.` leaves values invisible to app children            |
+| Bench seeding           | stop the postmaster before snapshot; restore dumps `--clean --if-exists`             |
+| Local OpenCode host     | `@opencode/sdk` embeds in Node; `database.path` honored, parent dir not created      |
+| `msb --secret`          | public HTTPS only; no response redaction; host/loopback is 403                       |
+| Deadbolt                | host-pid-scoped broker; a guest cannot use it; never put a Doppler token in a guest  |
+| Packaging               | strip `._*` AppleDouble files or `@fastify/autoload` loads them as routes            |
 
 ## 3. Ownership
 

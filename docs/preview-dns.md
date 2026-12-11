@@ -7,7 +7,7 @@ three facts that make it work.
 
 ```
 browser (any Mac on the tailnet)
-  │  DNS: *.shaktitrees.localhost → the machine's 100.x address
+  │  DNS: *.shaktitrees.test → the machine's 100.x address
   ▼
 machine :32080  (stack proxy, TLS terminated, Host preserved including its port)
   │  route table: ~/.factory/routes.json
@@ -16,6 +16,10 @@ bench front door :8080  (supervised, survives app restarts)
   ▼
 app :3000  (its own domain and tenant subdomains)
 ```
+
+The example domain is `shaktitrees.test`. `.test` is reserved and resolves as ordinary DNS.
+Do **not** use a `.localhost` domain for previews: macOS (RFC 6761) and Chrome/Firefox
+hardcode every `*.localhost` to loopback, so a second Mac never reaches this machine.
 
 ## The facts
 
@@ -38,21 +42,25 @@ step:
 
 ```sh
 # 1. install the LaunchDaemon (asks for your password once)
-scripts/preview-dns-install.sh shaktitrees.localhost
-# preview-dns-install: shaktitrees.localhost -> 100.x.y.z:53
+scripts/preview-dns-install.sh shaktitrees.test
+# preview-dns-install: shaktitrees.test -> 100.x.y.z:53
 # 100.x.y.z
 
 # 2. admin console → DNS → Nameservers → Add nameserver → Custom
 #      nameserver: 100.x.y.z
-#      Restrict to search domain: shaktitrees.localhost
+#      Restrict to search domain: shaktitrees.test
 ```
+
+The admin entry is scriptable with an API key instead of the console
+(`PATCH /api/v2/tailnet/{tailnet}/dns/split-dns` with `{"shaktitrees.test":["100.x.y.z"]}`),
+but the key itself is created in the console, so "console once" is the floor.
 
 The installer also writes `/etc/resolver/<domain>` with the tailnet address, so this Mac uses the
 resolver without the admin entry. The same one-line file is the per-Mac fallback when the tailnet's
 admin console is plan-gated: on the second Mac,
 
 ```sh
-printf 'nameserver 100.x.y.z\n' | sudo tee /etc/resolver/shaktitrees.localhost
+printf 'nameserver 100.x.y.z\n' | sudo tee /etc/resolver/shaktitrees.test
 sudo dscacheutil -flushcache
 ```
 
@@ -67,26 +75,30 @@ prints the command. `stack host up|status|down` is the same reconciliation witho
 Verify from this Mac and then another:
 
 ```sh
-dscacheutil -q host -a name app.shaktitrees.localhost   # macOS, honours split DNS
-dig +short @100.x.y.z app.shaktitrees.localhost         # the resolver itself
+dscacheutil -q host -a name app.shaktitrees.test   # macOS, honours split DNS
+dig +short @100.x.y.z app.shaktitrees.test         # the resolver itself
 ```
 
 `tailscale dns status` shows the split-DNS route once the admin entry syncs.
 
 ## Certificate
 
-The proxy terminates TLS. For a real tailnet name, `tailscale cert <name>`; for development, a
-local CA with `*.domain` and `*.auth.domain` SANs. `mkcert` is the shortest path:
+The proxy terminates TLS. `tailscale cert` is **not** an option for the app's domain: it issues
+only for the node's own `<node>.<tailnet>.ts.net` name, and `tailscale serve` has no
+hostname/SNI switch. So the certificate comes from a local CA (or a public wildcard DNS-01
+issuer). `mkcert` is the shortest path:
 
 ```sh
 mkdir -p ~/.factory/tls
 mkcert -cert-file ~/.factory/tls/preview.crt -key-file ~/.factory/tls/preview.key \
-  apps.test '*.apps.test'
+  shaktitrees.test '*.shaktitrees.test' '*.auth.shaktitrees.test'
 stack proxy --port 32080 --key ~/.factory/tls/preview.key --cert ~/.factory/tls/preview.crt
 ```
 
-The wildcard is one level deep: `app.apps.test` and `app.auth.apps.test` both match, and
-`tenant.app.auth.apps.test` does not. A second Mac must trust the CA: copy
+Both wildcards are required. `*.shaktitrees.test` covers `app.shaktitrees.test` but **not**
+`app.auth.shaktitrees.test`, which is two labels deep; `*.auth.shaktitrees.test` covers the
+auth host. Tenant names at `tenant.app.auth.shaktitrees.test` (four labels) match neither, by
+design. A second Mac must trust the CA: copy
 `~/Library/Application Support/mkcert/rootCA.pem` there, add it to the login keychain, and mark it
 always trusted. A self-signed leaf (no CA) only ever works for a `curl -k` smoke.
 

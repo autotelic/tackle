@@ -27,7 +27,6 @@ export class StaleGeneration extends Domain.Rejection(
 export class AdoptRoom extends Domain.Command(
   "AdoptRoom",
   {
-    target: RoomId,
     input: {
       roomId: RoomId,
       toGeneration: Schema.Int,
