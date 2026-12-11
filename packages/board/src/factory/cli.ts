@@ -26,6 +26,7 @@ import { servedStatus, waitForAttention, type Served } from "./attention.ts"
 import {
   appendEvent,
   claimEvent,
+  amendEvent,
   consumeEvents,
   isSource,
   provenanceOf,
@@ -116,6 +117,7 @@ const usage = [
   "  factory event --id <id> --kind <kind> [--payload <json>] [--at <iso>] [--source linear|chat|signal --ref <ref> --title <text> --evidence <passage>]",
   "  factory queue --id <id> [--text <brief> | --text - (stdin) | --file <path>] [--split] [--source chat|signal] [--at <iso>]",
   "  factory event retire --id <id> --event <event-id>",
+  "  factory event amend --id <id> --event <event-id|prefix> (--text <t> | --text - | --file <path>)",
   "  factory fixture --id <id> --port <n> [--host <h>] [--start <command>] | --clear",
   "  factory merge-after --id <id> --after <pr> [--after <pr> …]   (empty clears: merges any time)",
   "  factory event resolve --id <id> --event <event-id> --reason <text>",
@@ -653,6 +655,51 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     return fail("candidate needs one of new, register, list, promote, drop")
   }
 
+  if (command === "event" && argv[1] === "amend") {
+    const parsed = parseArgs({
+      args: argv.slice(2),
+      options: {
+        id: { type: "string" },
+        event: { type: "string" },
+        text: { type: "string" },
+        file: { type: "string" },
+        by: { type: "string", default: process.env.USER ?? "chief" },
+      },
+      allowPositionals: false,
+    })
+    if (parsed.values.id === undefined || parsed.values.event === undefined)
+      return fail("event amend needs --id and --event")
+    let text =
+      parsed.values.text ??
+      (parsed.values.file === undefined ? "" : await readFile(parsed.values.file, "utf8"))
+    if (text.trim() === "-") text = await readStdin()
+    if (text.trim() === "")
+      return fail("event amend needs the new text in --text, --text - or --file")
+    const log = await readEvents({ id: parsed.values.id })
+    const wanted = parsed.values.event
+    const exact = log.find((event) => event.id === wanted)
+    const prefixed = exact === undefined ? log.filter((event) => event.id.startsWith(wanted)) : []
+    if (exact === undefined && prefixed.length > 1)
+      return fail(
+        "AmbiguousEvent: " + wanted + " matches " + prefixed.map((event) => event.id).join(", "),
+      )
+    const target = exact ?? prefixed[0]
+    if (target === undefined) return fail("EventNotFound: " + wanted)
+    await amendEvent({
+      id: parsed.values.id,
+      eventId: target.id,
+      text,
+      by: parsed.values.by,
+    })
+    console.log(
+      "factory: amended " +
+        target.id +
+        " (" +
+        String(text.length) +
+        " chars) — id and position kept",
+    )
+    return
+  }
   if (command === "event" && (argv[1] === "retire" || argv[1] === "resolve")) {
     const parsed = parseArgs({
       args: argv.slice(2),

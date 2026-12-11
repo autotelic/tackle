@@ -149,6 +149,31 @@ Change detection is over the joined text: an unchanged tick sends nothing and th
 doubles to `--max-interval`; `--heartbeat-for` forces a send only while that stream has a
 running pass, so a critical path beats every interval and an idle one goes quiet.
 
+## 6b. A chief keeps researching while the queue drains
+
+The pattern that removes the remind-me loop: a chief does ONE research pass, queues briefs, then
+stays useful by deepening those briefs while the factory works them.
+
+```sh
+# 1. initial pass — queue the briefs the research supports
+factory queue --id <ws> --text - < /tmp/brief-1.md
+
+# 2. watch without being asked: one message per tick, only when the text changes
+factory attention --id <ws> --session <pi-session> --interval 300000 --max-interval 1800000
+
+# 3. deeper research, then rewrite the brief IN PLACE
+factory event amend --id <ws> --event <id-or-unique-prefix> --text - < /tmp/brief-1-v2.md
+```
+
+`amend` keeps the event's **id and `at`**, so an improved brief does not re-rank the queue — retiring
+and re-queueing would, which is why it was never the right tool for this. It refuses a consumed
+event and lists candidates for an ambiguous prefix.
+
+The heartbeat is what makes the loop self-driving: `STARVED <age> fleet n/m` says a stream has work
+and is not moving, `pick`/`no pick` lines say what the dispatcher chose and why, and a change in any
+of it sends exactly one message. A chief that runs it once keeps getting the moments that matter
+without a human relaying them.
+
 ## 7. What must never happen
 
 - the journal or the room transcript appearing in Slack (“here's what the agent is thinking”);

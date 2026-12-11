@@ -426,6 +426,54 @@ export const appendEvents = (
   input: Parameters<typeof appendEventsLocked>[0],
 ): ReturnType<typeof appendEventsLocked> => withEventLock(input, () => appendEventsLocked(input))
 
+/**
+ * Rewrite a pending event's brief in place.
+ *
+ * A chief that researches while the queue drains finds better text than it queued. Retiring and
+ * re-queueing would change the id and the `at`, which moves the event in the order — so an update
+ * would silently re-rank the queue. Amending keeps id and time, and only the words move.
+ */
+export const amendEvent = (input: {
+  readonly id: string
+  readonly eventId: string
+  readonly text: string
+  readonly by: string
+  readonly home?: string | undefined
+}): Promise<void> =>
+  withEventLock(input, async () => {
+    const events = await readEvents(input)
+    const index = events.findIndex((event) => event.id === input.eventId)
+    if (index < 0)
+      throw new EventDecodeError({
+        path: eventFile(input),
+        detail: "EventNotFound: " + input.eventId,
+      })
+    const event = events[index]
+    if (event === undefined) return
+    if (event.status !== "pending")
+      throw new EventDecodeError({
+        path: eventFile(input),
+        detail: "EventNotPending: " + input.eventId + " is " + event.status,
+      })
+    const payload =
+      typeof event.payload === "object" && event.payload !== null && !Array.isArray(event.payload)
+        ? { ...(event.payload as Record<string, unknown>) }
+        : {}
+    const amended: Event = {
+      ...event,
+      payload: {
+        ...payload,
+        task: input.text,
+        amendedAt: new Date().toISOString(),
+        amendedBy: input.by,
+      },
+    }
+    const next = events.map((entry, position) => (position === index ? amended : entry))
+    const path = eventFile(input)
+    const temporary = path + ".tmp-" + process.pid
+    await writeFile(temporary, next.map((entry) => JSON.stringify(entry)).join("\n") + "\n")
+    await rename(temporary, path)
+  })
 export const consumeEvents = (
   input: Parameters<typeof consumeEventsLocked>[0],
 ): ReturnType<typeof consumeEventsLocked> => withEventLock(input, () => consumeEventsLocked(input))
