@@ -4,6 +4,7 @@ import { homedir } from "node:os"
 import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { alive } from "@autotelic/room/run"
+import { createHumanChannel, treadleHarness } from "@autotelic/treadle"
 import { Match } from "effect"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
@@ -1259,7 +1260,33 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     if (value !== "") workerEnv.OPENCODE_API_KEY = value
   }
   let result: ProcessResult
-  if (worker.startsWith("intercom:")) {
+  if (worker === "harness:treadle") {
+    // The kernel owns the loop; treadle owns one session turn. The harness seam is called
+    // in-process so the pass no longer pays a CLI hop and the terminal states stay the same:
+    // 0 completed, 1 failed, 2 blocked-on-human.
+    const channel = await createHumanChannel(
+      process.env["FACTORY_HUMAN_CHANNEL"] as "terminal" | "telepi" | undefined,
+    )
+    try {
+      const outcome = await treadleHarness().run({
+        cwd,
+        prompt: workerEnv.FACTORY_PROMPT ?? "",
+        maxTurns: Number(process.env["FACTORY_MAX_TURNS"] ?? 200),
+        timeoutMs: wallMs,
+        askHumanTimeoutMs: 30 * 60_000,
+        askHuman: channel.askHuman,
+        logPath: join(factoryHome(), "logs", record.id + "-pass-" + pass + ".jsonl"),
+        onEvent: () => {},
+      })
+      result = {
+        status:
+          outcome.terminal === "completed" ? 0 : outcome.terminal === "blocked-on-human" ? 2 : 1,
+        signal: null,
+      }
+    } finally {
+      channel.close()
+    }
+  } else if (worker.startsWith("intercom:")) {
     result = await runIntercom({
       cwd,
       session: worker.slice("intercom:".length),

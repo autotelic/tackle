@@ -110,10 +110,11 @@ export function buildFailureSet(steps: StepResult[]): FailureSetEntry[] {
     const failingTests = step.report?.failingTests ?? []
     if (step.report && failingTests.length > 0) {
       for (const test of failingTests) {
+        const detail = test.failureMessages[0]?.slice(0, MAX_DETAIL)
         entries.push({
           check: step.name,
           test: test.fullName,
-          detail: test.failureMessages[0]?.slice(0, MAX_DETAIL),
+          ...(detail === undefined ? {} : { detail }),
         })
       }
     } else {
