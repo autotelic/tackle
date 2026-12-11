@@ -4,7 +4,7 @@ import { briefMatched, namedPathsInBrief } from "../src/factory/commit.ts"
 test("a brief that names a file can be checked against the commit", () => {
   const brief =
     "chat replies in page content: the line is CommentsGlobal/utils.ts:48 and the rule lives in type-ceiling.ts"
-  expect(namedPathsInBrief(brief).sort()).toEqual(["type-ceiling.ts", "utils.ts"])
+  expect([...namedPathsInBrief(brief)].sort()).toEqual(["type-ceiling.ts", "utils.ts"])
   // The measured case: the pass shipped vocabulary work and never touched utils.ts.
   expect(
     briefMatched({ brief, changed: ["packages/domain/src/permissions/mfa/vocabulary.ts"] }),

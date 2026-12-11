@@ -60,7 +60,7 @@ import {
   type RoomGuest,
   type VmCpuEstimate,
 } from "./room-vm.ts"
-import { steerAttribution, steerFile, type SteerNote } from "./steer.ts"
+import { scopeSteer, steerAttribution, type SteerNote } from "./steer.ts"
 import { readUsage, type UsageResult } from "./usage.ts"
 import {
   factoryHome,
@@ -1754,6 +1754,25 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     path: cwd,
     home: input.home,
   })
+  // Scoped steer: only the notes written since the previous pass ended. A note is instruction
+  // for the pass it was written under; replaying three-week-old notes into a new brief made a
+  // pass refuse work its own brief required.
+  const steerScope = await scopeSteer({
+    id: record.id,
+    pass,
+    since: prior?.at ?? "1970-01-01T00:00:00.000Z",
+    home: input.home,
+  })
+  if (steerScope.stale > 0)
+    console.log(
+      "factory: " +
+        record.id +
+        " pass " +
+        String(pass) +
+        " withheld " +
+        String(steerScope.stale) +
+        " stale steer note(s) from earlier passes",
+    )
   const workerEnv: NodeJS.ProcessEnv = {
     ...workerBase,
     // The host worker starts with the daemon's environment, but a non-interactive shell can
@@ -1792,10 +1811,7 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
       "linear-writes",
       record.id + "-p" + pass + ".json",
     ),
-    FACTORY_STEER:
-      room === undefined
-        ? steerFile({ id: record.id, home: input.home })
-        : "/room/steer/" + record.id + ".md",
+    FACTORY_STEER: room === undefined ? steerScope.path : "/room/steer/" + record.id + ".md",
     FACTORY_COMPRESS_REPORT: compressReport,
     FACTORY_PROMPT: promptOf({ record, events }),
   }

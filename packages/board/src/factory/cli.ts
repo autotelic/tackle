@@ -66,7 +66,7 @@ import {
   withdrawDesk,
   type DeskItem,
 } from "./desk.ts"
-import { appendSteer, readSteer, steerDir } from "./steer.ts"
+import { appendSteer, readSteer, steerDir, steerFile, steerNotes } from "./steer.ts"
 import {
   CandidateEnvironmentRefused,
   createCandidateEnvironment,
@@ -151,6 +151,7 @@ const usage = [
   "  factory desk raise --workstream <id> --title <text> [--body <text>] [--choices <a,b>] [--route live|github|slack]",
   "  factory desk withdraw --item <id> --by <did-or-name> --reason <text>",
   "  factory steer --id <id> --text <text> [--by <did-or-name>] [--json]",
+  "  factory steer show --id <id> | steer clear --id <id> [--before <iso>]",
   "  factory steer show --id <id>",
   "  factory steer list",
   "  factory candidate new --workstream <id> [--label <text>] [--root .room]",
@@ -1216,6 +1217,45 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       if (names.length === 0) console.log("factory: no steering notes")
       for (const name of names.sort((left, right) => left.localeCompare(right)))
         console.log(name.slice(0, -3))
+      return
+    }
+    if (sub === "clear") {
+      const parsed = parseArgs({
+        args: argv.slice(2),
+        options: { id: { type: "string" }, before: { type: "string" } },
+        allowPositionals: false,
+      })
+      const id = parsed.values.id
+      if (id === undefined) return fail("steer clear needs --id")
+      const text = await readSteer({ id })
+      if (text === undefined) {
+        console.log("factory: no steering for " + id)
+        return
+      }
+      const notes = steerNotes(text)
+      // Keep what the human did not ask to drop; `--before` is the surgical form, no flag clears all.
+      const keep =
+        parsed.values.before === undefined
+          ? []
+          : notes.filter((note) => Date.parse(note.at) >= Date.parse(parsed.values.before ?? ""))
+      const header = "# Steering — " + id + "\n"
+      const body = keep
+        .map((note) => "\n## " + note.at + " — " + note.by + "\n\n" + note.text.trim() + "\n")
+        .join("")
+      await writeFile(steerFile({ id }), header + body)
+      // The scoped copies are derived; a cleared note must not survive in one of them.
+      const scopes = await readdir(steerDir()).catch(() => [] as Array<string>)
+      for (const name of scopes)
+        if (name.startsWith(id + "-p")) await rm(join(steerDir(), name), { force: true })
+      console.log(
+        "factory: " +
+          id +
+          " steering cleared (" +
+          String(notes.length - keep.length) +
+          " note(s) removed, " +
+          String(keep.length) +
+          " kept)",
+      )
       return
     }
     if (sub === "show") {
