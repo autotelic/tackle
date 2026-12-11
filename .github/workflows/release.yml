@@ -48,8 +48,13 @@ jobs:
       # in Doppler, or in a secret store. It also cannot come first: `npm trust` refuses a
       # package the registry has not seen, so a new package's first version is published with
       # a token once and every version after it comes from here. PUBLISHING.md has the order.
-      - uses: changesets/action@v1
+      - id: changesets
+        uses: changesets/action@v1
         with:
+          # Tags and GitHub releases are ours, not the action's: its release step is what sat for two
+          # hours after the publish and then pushed a tag a human had already created. Publishing
+          # stays here; the record is written by the next step, in the same job.
+          createGithubReleases: false
           # `pnpm run`, not `pnpm version`: pnpm has its own `version` command — a semver
           # bump — and it wins over the script, so a bare `pnpm version` dies asking for a
           # version argument instead of reaching `changeset version`.
@@ -57,5 +62,13 @@ jobs:
           publish: pnpm run release
           commit: "chore: version packages"
           title: "chore: version packages"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Immediately, and idempotently. A tag that already exists (local or remote) is skipped, not
+      # failed: a release that is correct must never produce a red run because a human got there
+      # first. See scripts/publish-tags.mjs for the 06:01 → 08:01 story this removes.
+      - if: steps.changesets.outputs.published == 'true'
+        run: node scripts/publish-tags.mjs
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
