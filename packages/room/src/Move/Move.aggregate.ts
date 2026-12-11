@@ -29,6 +29,7 @@ export class Move extends Domain.Aggregate("Move", {
   id: RoomId,
   state: MoveState,
   initial: { _tag: "Present" },
+  keyOf: (command) => command.roomId,
   commands: [EvacuateRoom, AdoptRoom, ArchiveRoom],
   decide: {
     EvacuateRoom: Effect.fn(function* (move, command, { now }) {

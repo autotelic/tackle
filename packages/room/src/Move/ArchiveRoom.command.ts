@@ -20,7 +20,6 @@ export class AdoptionMissing extends Domain.Rejection(
 export class ArchiveRoom extends Domain.Command(
   "ArchiveRoom",
   {
-    target: RoomId,
     input: { roomId: RoomId },
     events: [RoomArchived],
     rejects: [AdoptionMissing],

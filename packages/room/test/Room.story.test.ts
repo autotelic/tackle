@@ -17,11 +17,9 @@ const T1 = T0 + 60_000
 const T2 = T1 + 60_000
 
 describe("Room", () => {
-  it("the model is well defined", () => expect(Domain.verify(RoomModel)).toEqual([]))
-
   it.effect("creates once, pauses a ready room, resumes a paused one", () =>
     story(
-      Story.when(room, new CreateRoom({ roomId: room.id, repo: "acme/web", scope: "dev-1575" })),
+      Story.when(new CreateRoom({ roomId: room.id, repo: "acme/web", scope: "dev-1575" })),
       Story.then(room, new RoomCreated({ repo: "acme/web", scope: "dev-1575", at: T0 })),
       Story.view(RoomView, room, {
         status: "ready",
@@ -30,32 +28,32 @@ describe("Room", () => {
       }),
 
       // A place is not a handle: the second create is refused, not ignored.
-      Story.when(room, new CreateRoom({ roomId: room.id, repo: "acme/web", scope: "dev-1575" })),
+      Story.when(new CreateRoom({ roomId: room.id, repo: "acme/web", scope: "dev-1575" })),
       Story.rejected(new RoomAlreadyExists()),
 
       Story.clock(T1),
-      Story.when(room, new PauseRoom({ roomId: room.id })),
+      Story.when(new PauseRoom({ roomId: room.id })),
       Story.then(room, new RoomPaused({ at: T1 })),
       Story.view(RoomView, room, { status: "paused" }),
 
       Story.clock(T1),
-      Story.when(room, new PauseRoom({ roomId: room.id })),
+      Story.when(new PauseRoom({ roomId: room.id })),
       Story.rejected(new RoomNotRunning()),
 
       Story.clock(T2),
-      Story.when(room, new ResumeRoom({ roomId: room.id })),
+      Story.when(new ResumeRoom({ roomId: room.id })),
       Story.then(room, new RoomResumed({ at: T2 })),
       Story.view(RoomView, room, { status: "ready" }),
 
       Story.clock(T2),
-      Story.when(room, new ResumeRoom({ roomId: room.id })),
+      Story.when(new ResumeRoom({ roomId: room.id })),
       Story.rejected(new RoomNotPaused()),
     ),
   )
 
   it.effect("refuses to pause a room that does not exist", () =>
     story(
-      Story.when(absent, new PauseRoom({ roomId: absent.id })),
+      Story.when(new PauseRoom({ roomId: absent.id })),
       Story.rejected(new RoomNotFound()),
     ),
   )

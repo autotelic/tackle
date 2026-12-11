@@ -200,7 +200,6 @@ const decide = (
   at: number,
 ): StoreResult<RoomState> => {
   const outcome = Room.predict(state, command, {
-    id: RoomId.make(id),
     now: DateTime.makeUnsafe(at),
   })
   if (outcome._tag === "Accepted") return { ok: true, value: outcome.state }

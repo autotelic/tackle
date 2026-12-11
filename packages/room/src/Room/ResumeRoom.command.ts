@@ -18,7 +18,6 @@ export class RoomNotPaused extends Domain.Rejection(
 export class ResumeRoom extends Domain.Command(
   "ResumeRoom",
   {
-    target: RoomId,
     input: { roomId: RoomId },
     events: [RoomResumed],
     rejects: [RoomNotFound, RoomNotPaused],

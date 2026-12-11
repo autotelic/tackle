@@ -96,6 +96,8 @@ catalog:
 # host's own `@opencode/plugin` at runtime.
 overrides:
   effect: "4.2.1"
+  "@opentelemetry/api": "1.9.0"
+  "@opentelemetry/semantic-conventions": "1.43.0"
   "@effect/platform-node": "4.2.1"
   "@effect/platform-node-shared": "4.2.1"
   "@effect/opentelemetry": "4.2.1"

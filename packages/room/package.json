@@ -32,7 +32,7 @@
     "room": "node --conditions=development src/cli.ts"
   },
   "dependencies": {
-    "@alchemy.run/domain": "2.0.0-beta.87",
+    "@alchemy.run/domain": "2.0.0-beta.88",
     "@earendil-works/chord": "catalog:",
     "@earendil-works/pi-durable": "catalog:",
     "@effect/platform-node": "catalog:",

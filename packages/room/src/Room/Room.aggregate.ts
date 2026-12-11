@@ -38,6 +38,7 @@ export class Room extends Domain.Aggregate("Room", {
   id: RoomId,
   state: RoomState,
   initial: { _tag: "Absent" },
+  keyOf: (command) => command.roomId,
   commands: [CreateRoom, PauseRoom, ResumeRoom],
   decide: {
     CreateRoom: Effect.fn(function* (room, command, { now }) {
