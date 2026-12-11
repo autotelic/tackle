@@ -47,6 +47,18 @@ Three things that were learned by hitting them:
   registry for each local version, retries once when a version is still absent, and fails only
   when it stays absent. `pnpm run release -- --check` answers the same question without
   publishing.
+- **The tag step owns the record, and it runs in the publish job.** `changesets/action` is
+  `createGithubReleases: false`; `scripts/publish-tags.mjs` runs immediately after it and creates
+  `<pkg>@<version>` tags and releases itself. The action's own release step once sat two hours
+  after the publish, a human tagged by hand to keep the record aligned, and the action's later
+  push was rejected `already exists` — a red run over a correct release. The script skips a tag
+  that already exists (local or remote), tolerates an `already exists` push, and is safe to
+  re-run; `--dry-run` prints what it would do without doing it.
+- **A release note is the changeset body.** The script reads the `## <version>` section of the
+  package's CHANGELOG and passes it as `--notes-file`. It does not use `--generate-notes`: a
+  commit list is a different document, and a release note must match the ones already published.
+  A missing section fails the step, naming the package and version — the same rule as a receipt
+  that must not lose its commit.
 
 The first versions therefore carry no provenance attestation, which is the price of npm's
 ordering and the only version that pays it.
