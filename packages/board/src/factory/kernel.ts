@@ -18,6 +18,7 @@ import { listDesk, raiseDesk, readAnswer, readDesk } from "./desk.ts"
 import { newestDesk } from "./truth.ts"
 import { appendEvent, consumeEvents, readEvents, type Event } from "./events.ts"
 import {
+  briefMatched,
   changedPaths,
   committedConflict,
   declaresSelfTest,
@@ -363,6 +364,8 @@ export interface Receipt {
   readonly facts?: string | undefined
   /** A pass whose brief was answered without a code change: the event is done, the report is the work. */
   readonly consumed?: boolean | undefined
+  /** The pass committed work that touches nothing its brief named. Not a failure, a mismatch. */
+  readonly mismatched?: boolean | undefined
   readonly selfCheck?:
     | {
         readonly files: ReadonlyArray<string>
@@ -2798,6 +2801,20 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   const linearWrites = await readLinearWrites(
     join(input.home ?? factoryHome(), "linear-writes", record.id + "-p" + pass + ".json"),
   )
+  const briefText = events
+    .map((event) => {
+      const payload = event.payload as
+        | { readonly task?: unknown; readonly body?: unknown }
+        | undefined
+      return [payload?.task, payload?.body]
+        .filter((value): value is string => typeof value === "string")
+        .join(" ")
+    })
+    .join("\n")
+  const matched = briefMatched({
+    brief: briefText,
+    changed: shippedFromCommit.length > 0 ? shippedFromCommit : changed,
+  })
   const done: Receipt = {
     ...receipt,
     status: "done",
@@ -2866,12 +2883,23 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
         }),
     ...(unnamedPaths.length === 0 ? {} : { unnamedPaths }),
     testsShipped: testFilesOf(shippedFromCommit.length > 0 ? shippedFromCommit : changed),
+    // "The receipt says something the work did not": three passes consumed a brief and shipped
+    // unrelated work, all recorded done. Not failed — the work may be good — but named.
+    ...(matched === false ? { mismatched: true } : {}),
     ...(selfCheck === undefined ? {} : { selfCheck, red: selfCheck.exit !== 0 }),
     ...(dirtyAtStart.length === 0 ? {} : { dirtyAtStart }),
     ...(compress === undefined ? {} : { compress }),
   }
   await writeReceipt({ id: record.id, receipt: done, home: input.home })
   if (done.facts !== undefined) console.log("factory: " + record.id + " " + done.facts)
+  if (done.mismatched === true)
+    console.log(
+      "factory: " +
+        record.id +
+        " pass " +
+        String(pass) +
+        " did not touch the files its brief named — the work may be good, but it is not what was asked",
+    )
   await consumeEvents({ id: record.id, ids: receipt.events, home: input.home })
   // The record must describe the branch the receipt just pushed, not the adopt-time snapshot.
   // A successful branch push makes the current head the PR head; a failed push must not move it.

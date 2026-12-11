@@ -596,6 +596,40 @@ export const runnerFor = (input: {
   }
   return undefined
 }
+/**
+ * The paths a brief names, as basenames.
+ *
+ * Three passes tonight consumed a brief and did unrelated work: 'two access regressions' shipped a
+ * domain refactor, 'chat replies in page content' shipped vocabulary work, and both were recorded
+ * `done`. A brief usually names a file, a rule or a command; when none of the changed paths appears
+ * in the brief, the receipt can say so — not failed, because the work may be good, but mismatched.
+ */
+export const namedPathsInBrief = (text: string): ReadonlyArray<string> => {
+  const found = new Set<string>()
+  const pattern =
+    /[A-Za-z0-9_.@-]+(?:\/[A-Za-z0-9_.@-]+)+\.[A-Za-z]{1,5}\b|\b[A-Za-z0-9_-]+\.[A-Za-z]{1,5}\b/gu
+  for (const match of text.matchAll(pattern)) {
+    const token = match[0].replace(/:\d+.*$/u, "")
+    const base = token.split("/").at(-1) ?? token
+    if (/\.(?:ts|tsx|js|jsx|mjs|cjs|json|ya?ml|sql|md|html|css)$/u.test(base)) found.add(base)
+  }
+  return [...found]
+}
+
+/**
+ * Whether a pass touched anything its brief named.
+ *
+ * `undefined` means the brief named no path and the question cannot be asked — silence, not a match.
+ */
+export const briefMatched = (input: {
+  readonly brief: string
+  readonly changed: ReadonlyArray<string>
+}): boolean | undefined => {
+  const named = namedPathsInBrief(input.brief)
+  if (named.length === 0) return undefined
+  const changedBases = new Set(input.changed.map((path) => path.split("/").at(-1) ?? path))
+  return named.some((name) => changedBases.has(name))
+}
 export const testTargetsOf = (paths: ReadonlyArray<string>): ReadonlyArray<string> =>
   paths.filter(
     (path) =>
