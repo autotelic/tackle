@@ -39,6 +39,7 @@ for (const entry of readdirSync(join(root, "packages"), { withFileTypes: true })
   }
 }
 
+const dryRun = process.argv.includes("--dry-run")
 let created = 0
 let skipped = 0
 for (const pkg of packages) {
@@ -46,6 +47,11 @@ for (const pkg of packages) {
   const remote = tryRun("git", ["ls-remote", "--tags", "origin", tag])
   if (remote.ok && remote.out.trim() !== "") {
     skipped += 1
+    continue
+  }
+  if (dryRun) {
+    console.log("publish-tags: would tag " + tag)
+    created += 1
     continue
   }
   if (tryRun("git", ["rev-parse", "--verify", "refs/tags/" + tag]).ok === false) {
