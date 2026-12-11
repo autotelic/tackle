@@ -25,7 +25,7 @@ if [ -z "$ADDRESS" ]; then
   exit 1
 fi
 
-pnpm --dir "$ROOT" --filter @autotelic/stack build >/dev/null
+pnpm --dir "$ROOT" --filter @autotelic/board build >/dev/null
 
 PLIST=/Library/LaunchDaemons/dev.factory.preview-dns.plist
 TMP=$(mktemp)

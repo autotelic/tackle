@@ -5,7 +5,7 @@ import {
   openConversation,
   type ConversationSession,
   type Msb,
-} from "@autotelic/stack"
+} from "../provider.ts"
 import { benchGlobals } from "./bench-tools.ts"
 import { readWorkstream } from "./store.ts"
 

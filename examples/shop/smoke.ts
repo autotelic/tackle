@@ -17,7 +17,7 @@ import {
   recordOf,
   removeRoute,
   upsertRoute,
-} from "@autotelic/stack"
+} from "@autotelic/board/provider"
 
 const msb = makeMsb({ runner: msbRunner() })
 const id = "stack-smoke"

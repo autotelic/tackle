@@ -250,9 +250,9 @@ importers:
 
   examples/shop:
     dependencies:
-      '@autotelic/stack':
+      '@autotelic/board':
         specifier: workspace:*
-        version: link:../../packages/stack
+        version: link:../../packages/board
       alchemy:
         specifier: 2.0.0-beta.87
         version: 2.0.0-beta.87(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0(@opentelemetry/api@1.9.0)))(effect@4.2.1)(vite@8.3.4(@types/node@24.13.5)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(ws@8.22.0)
@@ -274,9 +274,6 @@ importers:
       '@autotelic/room':
         specifier: workspace:*
         version: link:../room
-      '@autotelic/stack':
-        specifier: workspace:*
-        version: link:../stack
       '@hpke/core':
         specifier: 1.10.1
         version: 1.10.1
@@ -286,9 +283,15 @@ importers:
       alchemy:
         specifier: 2.0.0-beta.87
         version: 2.0.0-beta.87(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0(@opentelemetry/api@1.9.0)))(effect@4.2.1)(vite@8.3.4(@types/node@24.13.5)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(ws@8.22.0)
+      e2b:
+        specifier: 2.67.1
+        version: 2.67.1
       effect:
         specifier: 4.2.1
         version: 4.2.1
+      psychoscript:
+        specifier: 0.17.0
+        version: 0.17.0(effect@4.2.1)
     devDependencies:
       '@effect/platform-node':
         specifier: 4.2.1
@@ -554,37 +557,6 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.0.1(@opentelemetry/api@1.9.0)(@types/node@24.13.5)(vite@8.3.4(@types/node@24.13.5)))
-      '@types/node':
-        specifier: 'catalog:'
-        version: 24.13.5
-      '@typescript/native':
-        specifier: 'catalog:'
-        version: typescript@7.0.2
-      vitest:
-        specifier: 'catalog:'
-        version: 5.0.1(@opentelemetry/api@1.9.0)(@types/node@24.13.5)(vite@8.3.4(@types/node@24.13.5))
-
-  packages/stack:
-    dependencies:
-      '@autotelic/protocol':
-        specifier: workspace:*
-        version: link:../protocol
-      alchemy:
-        specifier: 2.0.0-beta.87
-        version: 2.0.0-beta.87(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0(@opentelemetry/api@1.9.0)))(effect@4.2.1)(vite@8.3.4(@types/node@24.13.5)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(ws@8.22.0)
-      e2b:
-        specifier: 2.67.1
-        version: 2.67.1
-      effect:
-        specifier: 4.2.1
-        version: 4.2.1
-      psychoscript:
-        specifier: 0.17.0
-        version: 0.17.0(effect@4.2.1)
-    devDependencies:
-      '@effect/tsgo':
-        specifier: 'catalog:'
-        version: 0.56.0
       '@types/node':
         specifier: 'catalog:'
         version: 24.13.5

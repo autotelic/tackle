@@ -3,7 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, test } from "vitest"
 import { Effect } from "effect"
-import { makeMsb, type ExecResult, type Runner } from "../src/msb.ts"
+import { makeMsb, type ExecResult, type Runner } from "./msb.ts"
 
 const ok = (stdout = ""): ExecResult => ({ code: 0, stdout, stderr: "" })
 

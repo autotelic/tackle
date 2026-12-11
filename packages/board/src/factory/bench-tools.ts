@@ -1,4 +1,4 @@
-import { hostFn, type Msb } from "@autotelic/stack"
+import { hostFn, type Msb } from "../provider.ts"
 import { Effect } from "effect"
 
 /**
@@ -14,7 +14,12 @@ const run = <A>(effect: Effect.Effect<A, unknown>): Promise<A> => Effect.runProm
 
 const base64 = (text: string): string => Buffer.from(text, "utf8").toString("base64")
 
-export const benchGlobals = (msb: Msb, bench: string) => ({
+type HostFunction = ReturnType<typeof hostFn>
+
+export const benchGlobals = (
+  msb: Msb,
+  bench: string,
+): { readonly bench: { readonly exec: HostFunction; readonly read: HostFunction; readonly write: HostFunction } } => ({
   bench: {
     /** Run one shell line in the bench and return its code and output. */
     exec: hostFn(

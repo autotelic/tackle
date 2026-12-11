@@ -6,7 +6,7 @@
  * (repo, image, seed, ports) are composed here, and `alchemy deploy` converges the world.
  *
  * Run it from this directory with the workspace built:
- *   pnpm --filter @autotelic/stack build
+ *   pnpm --filter @autotelic/board build
  *   node --conditions=development alchemy.run.ts
  */
 
@@ -24,7 +24,7 @@ import {
   msbRunner,
   providers,
   tailnetAddress,
-} from "@autotelic/stack"
+} from "@autotelic/board/provider"
 
 const msb = makeMsb({ runner: msbRunner() })
 // A hosted backend is a client, not a branch: present when the key is.

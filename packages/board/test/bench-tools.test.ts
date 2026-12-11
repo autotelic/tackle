@@ -1,7 +1,7 @@
 import { mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { openConversation, type Msb } from "@autotelic/stack"
+import { openConversation, type Msb } from "../src/provider.ts"
 import { Effect } from "effect"
 import { expect, test } from "vitest"
 import { benchGlobals } from "../src/factory/bench-tools.ts"
