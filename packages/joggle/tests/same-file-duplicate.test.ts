@@ -20,6 +20,7 @@ it.effect("two identical declarations in one file are one candidate", () =>
     const found = result.diagnostics[0]!
     expect(found.message).toContain("firstNames")
     expect(found.message).toContain("otherNames")
+    expect(found.message).toContain("Do not merge them by name")
   }).pipe(
     Effect.provide(modelStub({ redundant: noul(0.9) })),
     Effect.provide(NodeServices.layer),

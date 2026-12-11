@@ -19,9 +19,10 @@ const spec: ClusterRule = {
   questionnaire: collapseQuestionnaire,
   nameOf: (cluster) => {
     const names = [...new Set(cluster.members.map((member) => member.name))]
+    const count = cluster.members.length
     return names.length === 1
-      ? `\`${names[0] ?? "?"}\` is declared ${cluster.members.length} times`
-      : `${cluster.members.length} declarations share one shape`
+      ? `\`${names[0] ?? "?"}\` is declared ${count} times`
+      : `${count} declarations share one shape; if they are one concept, keep one and brand the members; if they are different concepts, brand them apart. Do not merge them by name.`
   },
 }
 
@@ -48,7 +49,8 @@ const find = (workspace: Workspace, scope: Scope): ReadonlyArray<Cluster> =>
 export const duplicateImplementation: PlannedRule = {
   id: spec.ruleId,
   severity: spec.severity,
-  description: "One declaration written more than once across files.",
+  description:
+    "Declarations that share one shape. If they are one concept, keep one and brand the members; if they are different concepts, brand them apart; never merge them by name.",
   judged: true,
   move: "contract",
   onUnavailable: spec.onUnavailable,

@@ -1,5 +1,11 @@
 # @autotelic/joggle
 
+## 0.18.2
+
+### Patch Changes
+
+- The duplicate-implementation finding now says what to do when two declarations share a shape: if they are one concept, keep one and brand the members; if they are different concepts, brand them apart. Exact shape equality is not concept equality, and the finding no longer reads as an instruction to merge by name.
+
 ## 0.18.1
 
 ### Patch Changes
