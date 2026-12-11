@@ -1227,9 +1227,8 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     PATH: [workerBase.PATH, "/opt/homebrew/bin", join(homedir(), ".local", "bin")]
       .filter((part): part is string => part !== undefined && part !== "")
       .join(":"),
-    // The room's own contract, when the workstream is bound: root, id and the absolute
-    // session path. It is a directory contract now; no guest consumes it.
-    ...(room?.environment ?? {}),
+    // The room is a directory contract now (ADR 0028): its checkout is the pass's cwd, and none
+    // of the retired guest's session environment belongs in a host worker.
     // The worker is an agent this factory creates. Low thinking is the default; a Pi
     // worker must pass it to `pi --thinking` because this env is a descriptor, not a flag.
     FACTORY_THINKING: "low",
