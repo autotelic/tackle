@@ -70,7 +70,9 @@ Nothing owns two rows.
 - A **workstream** is durable intent; a **pass** is an event with a receipt.
 - A **conversation** is a resumable session; it outlives its bench and can move between Macs.
 - A **golden** is the one warm artifact everything forks from.
-- Placement is a policy (`local` first, burst to hosted), recorded per bench.
+- **Target, not implemented:** placement is a policy (`local` first, burst to hosted), recorded
+  per bench. No bench record carries a placement field today: the control repo names a `backend`
+  and `BenchAttributes` reports it, which is a choice, not a recorded placement decision.
 
 ## 5. The check
 

@@ -1,8 +1,17 @@
+import { execFile } from "node:child_process"
 import { mkdir, readFile, rename, chmod, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
-import { Predicate as P } from "effect"
+import { promisify } from "node:util"
+import { Effect, Predicate as P } from "effect"
 import * as Schema from "effect/Schema"
 import * as Result from "effect/Result"
+import {
+  leaseOf,
+  resolveCapability,
+  type CapabilityExec,
+  type CapabilityRef,
+  type ExecResult,
+} from "@autotelic/stack"
 import { factoryHome } from "./store.ts"
 
 /** The kinds of accounts a repository can declare. Kind is a hint for the setup card, not authority. */
@@ -16,15 +25,25 @@ export const CredentialKind = Schema.Literals([
 ])
 export type CredentialKind = typeof CredentialKind.Type
 
+/** A broker reference; the shape protocol's `CapabilityRef` owns, kept here for decoding. */
+export const StoredCapability = Schema.Struct({
+  account: Schema.String,
+  tier: Schema.Literals(["look", "use", "read", "add", "write", "never"]),
+  via: Schema.Literals(["deadbolt", "doppler", "env"]),
+  ref: Schema.optional(Schema.String),
+})
+export type StoredCapability = typeof StoredCapability.Type
+
 /**
- * One stored account. `env` is the mapping the executor hands to a worker or VM: the key is
- * the variable the tool reads, the value is the secret. Secrets never appear in a summary.
+ * One stored account. `refs` is the mapping the executor hands to a worker or VM: the key is
+ * the variable the tool reads, the value is a broker reference. A resolved value exists only in
+ * the pass environment, never in this file or a record.
  */
 export const StoredCredential = Schema.Struct({
   id: Schema.String,
   kind: CredentialKind,
   description: Schema.optional(Schema.String),
-  env: Schema.Record(Schema.String, Schema.String),
+  refs: Schema.Record(Schema.String, StoredCapability),
   at: Schema.String,
 })
 export type StoredCredential = typeof StoredCredential.Type
@@ -62,14 +81,20 @@ export const RepositoryCredentials = Schema.Struct({
 })
 export type RepositoryCredentials = typeof RepositoryCredentials.Type
 
-/** A short-lived view of the variables one workstream may receive. */
+/**
+ * A short-lived view of the variables one workstream may receive.
+ *
+ * A lease names the grant and the broker reference, never the value: an on-disk lease that held
+ * secrets would be the raw-value store this cut removes. The provider resolves each ref when it
+ * uses it.
+ */
 export const ExecutorLease = Schema.Struct({
   version: Schema.Literal(1),
   workstream: Schema.String,
   issuedAt: Schema.String,
   expiresAt: Schema.String,
   credentials: Schema.Array(Schema.Struct({ id: Schema.String, kind: CredentialKind })),
-  env: Schema.Record(Schema.String, Schema.String),
+  refs: Schema.Record(Schema.String, StoredCapability),
 })
 export type ExecutorLease = typeof ExecutorLease.Type
 
@@ -165,7 +190,7 @@ const summaryOf = (credential: StoredCredential): CredentialSummary => {
   const summary = {
     id: credential.id,
     kind: credential.kind,
-    env: Object.keys(credential.env).sort((a, b) => a.localeCompare(b)),
+    env: Object.keys(credential.refs).sort((a, b) => a.localeCompare(b)),
     at: credential.at,
   }
   return credential.description === undefined
@@ -173,16 +198,63 @@ const summaryOf = (credential: StoredCredential): CredentialSummary => {
     : { ...summary, description: credential.description }
 }
 
-/** Store or replace one account. This is the only function that writes a secret value. */
+const capabilityExecAsync = promisify(execFile)
+
+/** The host runner the capability resolver shells through for deadbolt and doppler. */
+export const capabilityExec: CapabilityExec = async (argv): Promise<ExecResult> => {
+  const [command, ...args] = argv
+  if (command === undefined) return { code: 1, stdout: "", stderr: "empty capability command" }
+  try {
+    const result = await capabilityExecAsync(command, args, { maxBuffer: 1_000_000 })
+    return { code: 0, stdout: result.stdout, stderr: result.stderr }
+  } catch (cause) {
+    const error = cause as {
+      readonly code?: number | string
+      readonly stdout?: string
+      readonly stderr?: string
+      readonly message?: string
+    }
+    return {
+      code: typeof error.code === "number" ? error.code : 1,
+      stdout: error.stdout ?? "",
+      stderr: error.stderr ?? error.message ?? String(cause),
+    }
+  }
+}
+
+/**
+ * Turn a legacy `--env NAME=HOST` value into a reference without keeping the value.
+ *
+ * The CLI's contract is still an environment mapping, but the only durable fact is which host
+ * variable supplies it. Prefer the target name; when the value came from another host variable
+ * (the `NAME=HOST` form), name that variable instead.
+ */
+const envRef = (account: string, name: string, value: string): CapabilityRef => {
+  if (process.env[name] === value) return { account, tier: "use", via: "env", ref: name }
+  const source = Object.entries(process.env).find(([, candidate]) => candidate === value)?.[0]
+  return { account, tier: "use", via: "env", ref: source ?? name }
+}
+
+/** Store or replace one account. Only broker references are written; values never are. */
 export const setCredential = async (input: {
   readonly home?: string | undefined
   readonly id: string
   readonly kind: CredentialKind
   readonly description?: string | undefined
-  readonly env: Record<string, string>
+  /** Legacy environment mapping: keys name variables, values are used only to locate a source. */
+  readonly env?: Record<string, string> | undefined
+  /** Explicit broker references, for deadbolt and doppler. */
+  readonly refs?: Record<string, CapabilityRef> | undefined
   readonly at: string
 }): Promise<CredentialSummary> => {
-  if (Object.keys(input.env).length === 0)
+  const fromEnv = Object.fromEntries(
+    Object.entries(input.env ?? {}).map(([name, value]) => [
+      name,
+      envRef(input.id, name, value),
+    ]),
+  )
+  const refs: Record<string, CapabilityRef> = { ...fromEnv, ...(input.refs ?? {}) }
+  if (Object.keys(refs).length === 0)
     throw new ExecutorError(
       "ExecutorError",
       "credential " + input.id + " has no environment variables",
@@ -191,7 +263,7 @@ export const setCredential = async (input: {
   const base = {
     id: input.id,
     kind: input.kind,
-    env: { ...input.env },
+    refs,
     at: input.at,
   }
   const credential: StoredCredential =
@@ -267,18 +339,23 @@ export interface ResolvedCredentials {
   readonly env: Record<string, string>
 }
 
+interface GrantedRefs {
+  readonly credentials: ReadonlyArray<{ readonly id: string; readonly kind: CredentialKind }>
+  readonly refs: Record<string, CapabilityRef>
+}
+
 /**
- * Resolve only the accounts granted to this workstream. Two credentials that name the same
- * environment variable with different values are a configuration error: silently picking one
- * would make the worker's authority depend on object order.
+ * The references a workstream may receive, before any value is resolved. Two credentials that
+ * name the same variable with different references are a configuration error: silently picking
+ * one would make the worker's authority depend on object order.
  */
-export const resolveCredentialEnv = async (input: {
+const grantedRefs = async (input: {
   readonly home?: string | undefined
   readonly workstream: string
-}): Promise<ResolvedCredentials> => {
+}): Promise<GrantedRefs> => {
   const file = await readCredentials(input.home)
   const ids = await grantsFor(input)
-  const env: Record<string, string> = {}
+  const refs: Record<string, CapabilityRef> = {}
   const owners: Record<string, string> = {}
   const credentials: Array<{ id: string; kind: CredentialKind }> = []
   for (const id of ids) {
@@ -286,35 +363,85 @@ export const resolveCredentialEnv = async (input: {
     if (credential === undefined)
       throw new ExecutorError("CredentialMissing", "grant names an unconfigured credential: " + id)
     credentials.push({ id, kind: credential.kind })
-    for (const [name, value] of Object.entries(credential.env)) {
+    for (const [name, ref] of Object.entries(credential.refs)) {
       const owner = owners[name]
-      if (owner !== undefined && env[name] !== value)
+      if (owner !== undefined && JSON.stringify(refs[name]) !== JSON.stringify(ref))
         throw new ExecutorError(
           "CredentialConflict",
           "credentials " + owner + " and " + id + " both set " + name,
         )
       owners[name] = id
-      env[name] = value
+      refs[name] = ref
     }
   }
-  return { credentials, env }
+  return { credentials, refs }
 }
 
-/** Mint a lease for one workstream. The lease is the only object a VM needs to learn its env. */
+/**
+ * Resolve only the accounts granted to this workstream. The values are returned in memory for
+ * the pass environment; they are not written back to the credential store or the record.
+ */
+export const resolveCredentialEnv = async (input: {
+  readonly home?: string | undefined
+  readonly workstream: string
+  readonly exec?: CapabilityExec | undefined
+}): Promise<ResolvedCredentials> => {
+  const granted = await grantedRefs(input)
+  const exec = input.exec ?? capabilityExec
+  const env: Record<string, string> = {}
+  for (const [name, ref] of Object.entries(granted.refs)) {
+    try {
+      env[name] = await Effect.runPromise(resolveCapability(ref, exec))
+    } catch (cause) {
+      throw new ExecutorError(
+        "CredentialMissing",
+        "credential " +
+          ref.account +
+          " could not resolve " +
+          name +
+          ": " +
+          (cause instanceof Error ? cause.message : String(cause)),
+      )
+    }
+  }
+  return { credentials: granted.credentials, env }
+}
+
+/**
+ * Mint a lease for one workstream. The lease names grants and broker references; the provider
+ * resolves each value at use. `leaseOf` is called here to prove every ref resolves before the
+ * lease is handed out, and its value is deliberately discarded.
+ */
 export const leaseFor = async (input: {
   readonly home?: string | undefined
   readonly workstream: string
   readonly ttlMs: number
   readonly at: number
+  readonly exec?: CapabilityExec | undefined
 }): Promise<ExecutorLease> => {
-  const resolved = await resolveCredentialEnv(input)
+  const granted = await grantedRefs(input)
+  const exec = input.exec ?? capabilityExec
+  const ttlSeconds = Math.max(1, Math.ceil(input.ttlMs / 1000))
+  for (const ref of Object.values(granted.refs)) {
+    try {
+      await Effect.runPromise(leaseOf({ entry: ref, exec, ttlSeconds, now: input.at }))
+    } catch (cause) {
+      throw new ExecutorError(
+        "CredentialMissing",
+        "credential " +
+          ref.account +
+          " could not resolve: " +
+          (cause instanceof Error ? cause.message : String(cause)),
+      )
+    }
+  }
   return {
     version: 1,
     workstream: input.workstream,
     issuedAt: new Date(input.at).toISOString(),
     expiresAt: new Date(input.at + input.ttlMs).toISOString(),
-    credentials: resolved.credentials,
-    env: resolved.env,
+    credentials: granted.credentials,
+    refs: granted.refs,
   }
 }
 
@@ -366,7 +493,7 @@ export const checkRepositoryCredentials = async (input: {
   return manifest.credentials.map((requirement) => {
     const credential = file.credentials[requirement.id]
     const missingEnv = requirement.env.filter(
-      (name) => credential === undefined || credential.env[name] === undefined,
+      (name) => credential === undefined || credential.refs[name] === undefined,
     )
     return {
       id: requirement.id,

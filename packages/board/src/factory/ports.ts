@@ -109,3 +109,15 @@ export const claimPortBlock = (candidate: PortBlock, reserved: Iterable<PortBloc
   }
   return candidate
 }
+
+/**
+ * The port a reader reaches for a workstream's front door.
+ *
+ * Placement wins: a bench publishes its own host port, and the proxy route follows it. The
+ * reserved `ports.ui` block is the legacy host-services path and remains the fallback for
+ * records written before placement existed. Undefined means neither fact is recorded.
+ */
+export const hostPortOf = (record: {
+  readonly bench?: { readonly hostPort?: number | undefined } | undefined
+  readonly ports?: PortBlock | undefined
+}): number | undefined => record.bench?.hostPort ?? record.ports?.ui

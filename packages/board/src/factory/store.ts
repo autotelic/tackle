@@ -88,6 +88,38 @@ export const PortBlock = Schema.Struct({
 export type PortBlock = typeof PortBlock.Type
 
 /**
+ * Where a workstream's bench actually runs.
+ *
+ * Placement is observed from the stack, not derived from the workstream's position: a bench
+ * can move to another backend or host port without changing the branch. `domain` is the app's
+ * own host name; the port is the front door the machine proxy publishes.
+ */
+export const BenchPlacement = Schema.Struct({
+  id: Schema.String,
+  backend: Schema.Literals(["local", "archil", "e2b"]),
+  arch: Schema.Literals(["arm64", "amd64"]),
+  hostPort: Schema.Finite,
+  domain: Schema.optional(Schema.String),
+})
+export type BenchPlacement = typeof BenchPlacement.Type
+
+/**
+ * Decode placement defensively: a record written by an older board, or a field half-written by
+ * a crash, is a workstream with no bench yet, never an unreadable workstream.
+ */
+export const benchOf = (value: unknown): BenchPlacement | undefined => {
+  if (!Schema.is(BenchPlacement)(value)) return undefined
+  if (value.id === "") return undefined
+  if (!Number.isInteger(value.hostPort) || value.hostPort < 1 || value.hostPort > 65_535)
+    return undefined
+  return value.domain === "" ? { ...value, domain: undefined } : value
+}
+
+/** A generation is a commit-ish or snapshot name; a malformed value is simply absent. */
+export const generationOf = (value: unknown): string | undefined =>
+  typeof value === "string" && value !== "" ? value : undefined
+
+/**
  * How the fleet dispatcher ranks this workstream against the others.
  *
  * `high` is for the parent workstream that carries the base branch: its passes unblock the
@@ -113,6 +145,13 @@ export const Workstream = Schema.Struct({
   room: Schema.optional(RoomBinding),
   /** The reserved {ui, rest, db, proxy} block; absent is a workstream with no stack yet. */
   ports: Schema.optional(PortBlock),
+  /**
+   * The bench placement. Unknown rather than a Struct here because placement is read
+   * defensively below: one bad field must not make the whole workstream unreadable.
+   */
+  bench: Schema.optional(Schema.Unknown),
+  /** The generation a conversation or bench is pinned to; malformed is absent. */
+  generation: Schema.optional(Schema.Unknown),
   /** The session a finished pass reports to; absent is a workstream nobody is told about. */
   notify: Schema.optional(Notify),
   label: Schema.String,
@@ -190,7 +229,13 @@ export const Workstream = Schema.Struct({
   createdAt: Schema.String,
   updatedAt: Schema.String,
 })
-export type Workstream = typeof Workstream.Type
+type WorkstreamRecord = typeof Workstream.Type
+
+/** The record as callers see it: placement and generation are normalized, never raw. */
+export type Workstream = Omit<WorkstreamRecord, "bench" | "generation"> & {
+  readonly bench?: BenchPlacement | undefined
+  readonly generation?: string | undefined
+}
 
 export class WorkstreamDecodeError extends Data.TaggedError("WorkstreamDecodeError")<{
   readonly path: string
@@ -204,6 +249,8 @@ export interface Facts {
   readonly worker?: string | undefined
   readonly room?: RoomBinding | undefined
   readonly ports?: PortBlock | undefined
+  readonly bench?: BenchPlacement | undefined
+  readonly generation?: string | undefined
   readonly notify?: Notify | undefined
   readonly label: string
   readonly repo: string
@@ -247,11 +294,22 @@ export const workstreamFile = (input: {
   readonly home?: string | undefined
 }): string => join(workstreamDir(input.home), input.id + ".json")
 
+const normalize = (record: WorkstreamRecord): Workstream => {
+  const bench = benchOf(record.bench)
+  const generation = generationOf(record.generation)
+  const { bench: _bench, generation: _generation, ...rest } = record
+  return {
+    ...rest,
+    ...(bench === undefined ? {} : { bench }),
+    ...(generation === undefined ? {} : { generation }),
+  }
+}
+
 const decode = (input: { readonly text: string; readonly path: string }): Workstream => {
   const decoded = Schema.decodeResult(Schema.fromJsonString(Workstream))(input.text)
   if (Result.isFailure(decoded))
     throw new WorkstreamDecodeError({ path: input.path, detail: String(decoded.failure) })
-  return decoded.success
+  return normalize(decoded.success)
 }
 
 /** Read one workstream; absence is undefined, malformed is a typed error. */
@@ -303,7 +361,7 @@ export const listWorkstreams = async (input?: { readonly home?: string | undefin
     const text = await readFile(join(dir, name), "utf8").catch(() => undefined)
     if (text === undefined) continue
     const decoded = Schema.decodeResult(Schema.fromJsonString(Workstream))(text)
-    if (Result.isSuccess(decoded)) records.push(decoded.success)
+    if (Result.isSuccess(decoded)) records.push(normalize(decoded.success))
   }
   return records
 }
@@ -334,6 +392,8 @@ export const writeWorkstream = async (input: {
         // A block is allocated once. A pass that started before the allocation must not
         // publish a record without one, and one that started after must not move it.
         ports: current.ports ?? input.record.ports,
+        bench: current.bench ?? input.record.bench,
+        generation: current.generation ?? input.record.generation,
         notify: current.notify,
         desk: current.desk,
         phase: current.phase,
@@ -458,6 +518,8 @@ export const recordOf = (input: { readonly id: string; readonly facts: Facts }):
   worker: input.facts.worker,
   room: input.facts.room,
   ports: input.facts.ports,
+  bench: input.facts.bench,
+  generation: input.facts.generation,
   notify: input.facts.notify,
   label: input.facts.label,
   repo: input.facts.repo,

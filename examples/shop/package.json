@@ -2,7 +2,7 @@
   "name": "@autotelic/shop",
   "version": "0.0.0",
   "private": true,
-  "description": "The reference control repo: a machine, a golden and one workstream, declared in Alchemy.",
+  "description": "The reference control repo: one machine and two projects (goldens, workstreams, chiefs), declared in Alchemy.",
   "type": "module",
   "dependencies": {
     "@autotelic/stack": "workspace:*",

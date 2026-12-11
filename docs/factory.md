@@ -1,14 +1,14 @@
 # The factory
 
-One stack, five planes, and a rule: **Alchemy declares what should exist; the ledger records what
-happened; neither holds the other's state.**
+One stack, four providers (`Bench`, `Golden`, `Conversation`, `Macbook`), and a rule: **Alchemy
+declares what should exist; the ledger records what happened; neither holds the other's state.**
 
 Solid edges exist today. Dashed edges are the cut this branch names but has not wired yet.
 
 ```mermaid
 flowchart TB
   subgraph control["control repo · intent"]
-    CR["examples/shop/alchemy.run.ts"]
+    CR["examples/shop/<br/>alchemy.run.ts · infra.ts<br/>machines/ · projects/"]
     AL["Alchemy local state"]
   end
 
@@ -41,7 +41,8 @@ flowchart TB
 
   subgraph board["board · control and history"]
     K["kernel · host process"]
-    L[("ledger · receipts")]
+    L[("ledger · rate limits")]
+    RCP[("receipts · events files")]
     D["desk"]
     WT["workstream checkout<br/>room worktree or record.path"]
     W["worker · host process"]
@@ -65,8 +66,9 @@ flowchart TB
   C -->|names a session| R
   CAP -->|lease value, egress or env| VM
 
-  K -->|receipts| L
-  D -->|decisions| L
+  K -->|receipts and events| RCP
+  K -->|rate-limit observations| L
+  D -->|items and answers| RCP
   K -->|spawns| W
   K --> WT
   W --> WT
@@ -83,124 +85,56 @@ flowchart TB
 | Piece                                                    | Status                                                                                                                                                                             |
 | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@autotelic/protocol` factory formats behind `./factory` | built: types, schemas, fixtures, root-surface tests                                                                                                                                |
-| `@autotelic/stack`                                       | built: `Macbook`, `Golden`, `Bench`, `Conversation`; `msb` adapter; backend registry; E2B client; preview proxy, route table and wildcard DNS; capability resolver; sandboxes; CLI |
+| `@autotelic/stack`                                       | built: four provider layers (`Bench`, `Golden`, `Conversation`, `Macbook`); `msb` adapter; backend registry; E2B client; preview proxy, route table and wildcard DNS; capability resolver; sandboxes; CLI |
 | `benches/`                                               | built: Dockerfile, supervisord, front door, seed, environment contract                                                                                                             |
-| `examples/shop`                                          | built: the reference control repo, plus the runnable on-Mac smoke                                                                                                                  |
-| board surgery                                            | the Docker seam, room VM and per-pass journal are retired (ADR 0028); a pass runs on the host in its room's worktree, appending to one conversation journal per workstream         |
-| kernel → stack                                           | **not wired**: the kernel still owns its preview/services path; `conversation.ts` is the only `@autotelic/stack` import in the board                                               |
+| `examples/shop`                                          | built: the reference control repo split into machine, infra and projects, plus the runnable on-Mac smoke                                                                           |
+| board surgery                                            | the Docker seam is retired (ADR 0028), but the room VM is not: `@autotelic/room/VmSupervisor` is still imported by board's CLI, `candidate-environments.ts` and `alchemy/Room.ts`. A pass runs on the host in its room's worktree and appends to one Pi durable journal per workstream (no per-pass journal) |
+| kernel → stack                                           | **partially wired**: the kernel still owns its preview/services path and passes `FACTORY_DURABLE_JOURNAL`; `conversation.ts` imports `@autotelic/stack` and `openConversation` is a CLI surface, but `runPass` does not open a conversation session |
 | treadle → harness                                        | next: the session runner becomes a Layer; the loop stays in the kernel                                                                                                             |
 | E2B / Archil clients                                     | E2B is built and parked; Archil is a missing engine, so it refuses with `UnsupportedBackend`                                                                                       |
 
 ## The control repo, today
 
-This is the shape `examples/shop/alchemy.run.ts` actually compiles and runs. The machine facts are
-resolved once; the stack declares the golden, one workstream bench and its two conversations; the
-providers say where a bench may run.
+This is the shape `examples/shop/` compiles and runs. The machine facts are resolved once in
+`machines/macbook.ts`; `infra.ts` composes the `msb` client and the four provider layers; each
+project module declares its golden, one workstream bench and its chief. `alchemy.run.ts` is only
+composition.
 
 ```ts
+// examples/shop/alchemy.run.ts
 import * as Alchemy from "alchemy"
 import * as Effect from "effect/Effect"
-import {
-  Bench,
-  Conversation,
-  e2bClient,
-  Golden,
-  Macbook,
-  machine,
-  makeMsb,
-  msbRunner,
-  providers,
-  tailnetAddress,
-} from "@autotelic/stack"
-
-const msb = makeMsb({ runner: msbRunner() })
-// A hosted backend is a client, not a branch: present when the key is.
-const e2b = process.env.E2B_API_KEY === undefined ? undefined : e2bClient()
-
-const host = machine({
-  host: "macbook-pro-2",
-  domain: "shaktitrees.localhost",
-  proxyPort: 32080,
-})
-
-const address = process.env.FACTORY_ADDRESS ?? tailnetAddress()
-if (address === undefined)
-  throw new Error("shop: no Tailscale IPv4; set FACTORY_ADDRESS or install Tailscale")
-
-const repo = {
-  url: "github.com/Shakti-Reforestation/forestbuilder",
-  sha: "55aa5293a",
-} as const
+import { Macbook } from "@autotelic/stack"
+import { macbook, providerLayers } from "./infra.ts"
+import { shakti } from "./projects/shakti.ts"
+import { tackle } from "./projects/tackle.ts"
 
 export default Alchemy.Stack(
   "tackle",
-  {
-    providers: providers({ msb, e2b }),
-    state: Alchemy.localState(),
-  },
+  { providers: providerLayers, state: Alchemy.localState() },
   Effect.gen(function* () {
-    const mac = yield* Macbook("macbook", {
-      id: host.host,
-      host: host.host,
-      domain: host.domain,
-      proxyPort: host.proxyPort,
-      address,
-      cert: "~/.factory/tls/preview.crt",
-      key: "~/.factory/tls/preview.key",
-      home: host.home,
-    })
-
-    const golden = yield* Golden("shakti", {
-      id: "shakti-golden",
-      backend: "local",
-      arch: "arm64",
-      image: "bench:shakti-node26",
-      repo,
-      install: ["pnpm install --frozen-lockfile --store-dir /store"],
-      seed: ["bench-seed"],
-      boot: ["supervisord -c /etc/supervisor/supervisord.conf"],
-      frontDoor: { guestPort: 8080, appPort: 3000 },
-      resources: { cpus: 2, memoryMib: 1536 },
-      snapshots: { maxFilesystemStateMib: 64 },
-      domain: mac.domain,
-    })
-
-    const perms = yield* Bench("perms-1862", {
-      id: "perms-1862",
-      golden: golden.id,
-      image: "bench:shakti-node26",
-      repo,
-      backend: "local",
-      arch: "arm64",
-      hostPort: 32100,
-      domain: mac.domain,
-      resources: { cpus: 2, memoryMib: 1536 },
-      snapshots: { maxFilesystemStateMib: 64 },
-    })
-
-    const chief = yield* Conversation("perms-1862/chief", {
-      id: "perms-1862/chief",
-      workstream: "perms-1862",
-      role: "chief",
-      harness: "pi",
-    })
-
-    const worker = yield* Conversation("perms-1862/worker", {
-      id: "perms-1862/worker",
-      workstream: "perms-1862",
-      role: "worker",
-      harness: "pi",
-    })
+    const mac = yield* Macbook("macbook", macbook)
+    const shop = yield* shakti({ domain: mac.domain })
+    const home = yield* tackle()
 
     return {
-      preview: perms.url,
+      preview: shop.workstream.url,
       host: { proxy: mac.proxy, dns: mac.dns, resolver: mac.resolver },
-      chief: chief.id,
-      worker: worker.id,
+      workstreams: {
+        shakti: { golden: shop.golden.id, bench: shop.workstream.id, chief: shop.chief.id },
+        tackle: { golden: home.golden.id, bench: home.workstream.id, chief: home.chief.id },
+      },
     }
   }),
 )
 ```
+
+- **shakti** (`projects/shakti.ts`) — `shakti-golden` for forestbuilder, the `perms-1862`
+  workstream bench on `:32100`, and `perms-1862/chief`.
+- **tackle** (`projects/tackle.ts`) — `tackle-golden` for this repo (node + pnpm, no Postgres),
+  the headless `factory-wiring` workstream on `:32200`, and `factory-wiring/chief`. Its gate
+  commands ride the golden's `seed` because the stack has no `gates` input yet.
+
 
 What each resource does on `reconcile`:
 
@@ -210,11 +144,18 @@ What each resource does on `reconcile`:
 - **Golden** — inspect; on absence create from `image`, then run `install`, `seed`, `boot`; on a
   stopped sandbox start it and re-run `boot`; wait for the front door; return `{ id, status,
   hostPort }`. `delete` snapshots and stops; it never removes the disk.
-- **Bench** — inspect; on absence fork the golden (falling back to create-from-snapshot with
-  `--allow-missing-resources`), on a stopped sandbox start and boot; wait for the front door;
-  return `{ id, backend, status, hostPort, url }` and upsert its route.
+- **Bench** — inspect; on absence fork the golden (falling back to create from the golden's `ready`
+  checkpoint), on a stopped sandbox start and boot; wait for the front door; return `{ id, backend,
+  status, hostPort, url }` and upsert its route.
 - **Conversation** — read the record outside every governed tree, refuse a mismatched
   workstream/role, or write `{ workstream, role, harness, createdAt }`. It is retained on destroy.
+
+**Current scope of `ensureBench`:** it forks or starts the sandbox and runs its boot command. It
+does not run a golden's `install`/`seed` commands, does not arm `benches/env.sh` (only
+`env.sh.example` is committed), and does not pass `CONSTRAINT_PORT` to a seed step. The target is
+for the stack path to install the bench environment and rewrite seed ports; the host-services path
+in the board is the only thing that sets `CONSTRAINT_PORT` today.
+
 
 ## The backend seam, today
 
@@ -233,9 +174,13 @@ reads; on delete it retains the bench and removes the route.
 
 ## The board, today
 
-The kernel is a host process. It resolves the record's room as a worktree binding (or uses
-`record.path`), writes run receipts and events to the ledger, and spawns the worker on the host.
-There is no VM boot, no guest bridge and no per-pass journal.
+The kernel is a host process. `runPass` resolves the record's room as a worktree binding (or uses
+`record.path`), writes run receipts and events under the factory home, records rate-limit
+observations in the ledger, and spawns the worker on the host. It passes
+`FACTORY_DURABLE_JOURNAL` and does not start a VM or open a conversation session. The room VM is
+not gone from the board, though: its CLI, candidate environments and `alchemy/Room.ts` still import
+`@autotelic/room/VmSupervisor`.
+
 
 ```ts
 // packages/board/src/factory/kernel.ts — the shape of the executed path
@@ -326,7 +271,9 @@ fields the next cut adds. Until it does, the diagram keeps that edge dashed.
 
 The machine's proxy terminates TLS for the app's domain, looks up the Host **including its port**
 in the route table, and forwards to the bench's front door on the host port. The app rebuilds OAuth
-URLs from the Host; the seeded redirect URIs are rewritten to `CONSTRAINT_PORT` at bench creation.
+URLs from the Host. **Target:** the seed rewrites its redirect URIs to the workstream's port when
+the stack creates the bench. **Current:** only the board's host-services `up` sets
+`CONSTRAINT_PORT`; `ensureBench` does not, so its fork keeps the seeded port.
 Workstreams differ by **port**, not subdomain, because the app owns its subdomains for tenants.
 
 The route table is reality, not the declaration: `BenchProviderWith` writes a row after a bench
@@ -344,15 +291,17 @@ ADR 0027.
 ## Capability
 
 `resolveCapability` turns a reference into a value; `sinkFor` picks where it goes: `egress` for local
-and Archil (HTTP header substitution), `env` for E2B. The ledger records `{account, tier, via}` and
-the lease expiry, never the value. The desk remains the only human gate; Deadbolt and Doppler may
-ask. E2B is built; Archil is a missing engine, not a stub that guesses an API.
+and Archil (HTTP header substitution), `env` for E2B. The lease record carries `{account, tier, via}`
+and the expiry; the value is never recorded. The rate-limit ledger holds observations only, never a
+capability value. The desk remains the only human gate; Deadbolt and Doppler may ask. E2B is built;
+Archil is a missing engine, not a stub that guesses an API.
 
 ## What is deliberately not a resource
 
 A pass, a gate run, a lease, a preview row, an event. They are high-cardinality history and belong
-to the ledger. A per-pass bench is forked by the kernel and removed; only the workstream's bench is
-in the stack.
+to the ledger or to per-workstream receipt files. **Current:** the kernel does not fork a bench per
+pass; a pass runs on the host in the workstream's checkout with the host environment. **Target:** a
+per-pass bench is forked and removed, and only the workstream's bench is in the stack.
 
 ## Constraints
 

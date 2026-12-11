@@ -1,42 +1,39 @@
 /**
  * The preview surface for a workstream's UI service.
  *
- * ENVIRONMENT 3/4. `factory up` already starts the workstream's services on its
- * reserved ports (`services.ts`); this module turns the `ui` service into a URL
- * a human can open from another machine on the tailnet, with a fresh dev token
- * and an idle TTL that stops the stack again unless someone pins it.
+ * ENVIRONMENT 3/4. `factory up` starts the workstream's services on its reserved ports
+ * (`services.ts`); this module turns the `ui` service into a URL a human can open from another
+ * machine on the tailnet, and records the proxy route that answers it.
  *
  * Three decisions are worth recording:
  *
- * - The URL is absolute and uses the tailnet's own MagicDNS name for the local
- *   machine, not `localhost`. A preview is for a reader on another device; a
- *   loopback URL is a preview of nothing they can reach.
- * - The token comes from the application's own generator, run in the
- *   workstream's worktree, because only the app knows what its dev auth accepts.
- *   This module never invents a credential — a made-up token is a preview that
- *   renders a login wall, which is worse than a refusal with a reason.
- * - The TTL is recorded, not slept on. `createPreview` writes an expiry, a
- *   sweeper stops idle stacks, and `pin` removes the expiry for a preview a
- *   human is still using. A detached sleep would die with the process that
- *   started it and leave a port bound with nothing watching it.
+ * - The URL is absolute and uses the bench's domain when the record carries placement, else the
+ *   tailnet's own MagicDNS name. A preview is for a reader on another device; a loopback URL is
+ *   a preview of nothing they can reach.
+ * - There is no token here. A dev token minted by this module would be a second credential
+ *   authority beside the stack's capability resolver; the app's own auth and the route are the
+ *   facts the preview owns. The CLI still accepts `--token-command` so old commands parse, but
+ *   the option is ignored.
+ * - The TTL is recorded, not slept on. `createPreview` writes an expiry, a sweeper stops idle
+ *   stacks, and `pin` removes the expiry for a preview a human is still using.
  *
- * Refusals are the point. A missing workstream record, no `ui` service, no port,
- * no healthy probe, or no tailnet address each produce a `PreviewRefused` with
- * the missing fact named — never a URL that does not resolve.
+ * Refusals are the point. A missing workstream record, no `ui` service, no port, no healthy
+ * probe, or no host each produce a `PreviewRefused` with the missing fact named — never a URL
+ * that does not resolve.
  */
 
-import { execFile } from "node:child_process"
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises"
+import { mkdir, readFile, readdir, unlink, writeFile } from "node:fs/promises"
 import { join } from "node:path"
-import { promisify } from "node:util"
 import { discoverTailnet } from "../tailnet.ts"
+import { hostPortOf } from "./ports.ts"
+import { createRouteSink } from "./route-sink.ts"
 import {
   downHostServices,
   environmentDir,
   readEnvironment,
   type EnvironmentRecord,
 } from "./services.ts"
-import { factoryHome, readWorkstream } from "./store.ts"
+import { readWorkstream } from "./store.ts"
 
 /** A refused preview, naming the fact that was missing. */
 export class PreviewRefused extends Error {
@@ -52,14 +49,12 @@ export class PreviewRefused extends Error {
 export interface Preview {
   readonly version: 1
   readonly workstream: string
-  /** Absolute, tailnet-reachable URL including the token. */
+  /** Absolute URL for the bench's domain and host port. */
   readonly url: string
-  /** The MagicDNS name the URL is bound to. */
+  /** The domain (or tailnet name) the URL is bound to. */
   readonly host: string
-  /** The `ui` port the URL resolves to. */
+  /** The bench's host port, or the legacy `ui` port when no placement is recorded. */
   readonly port: number
-  /** The fresh dev token the URL carries. */
-  readonly token: string
   readonly createdAt: string
   /** Last time a reader touched the preview; refreshed by `touchPreview`. */
   readonly lastActivityAt: string
@@ -68,34 +63,20 @@ export interface Preview {
   readonly pinned: boolean
   /** `null` when pinned. */
   readonly expiresAt: string | null
-  /** The generator that minted the token, persisted for the next refresh. */
-  readonly tokenCommand?: string
 }
 
 /** Default idle TTL: a preview nobody opens for fifteen minutes stops its stack. */
 export const DEFAULT_IDLE_TTL_SECONDS = 15 * 60
 
-/** The token generator an app exposes, when the workstream record does not name one. */
-export const DEFAULT_TOKEN_COMMAND = "pnpm -s dev:token"
-
 export interface PreviewOptions {
   readonly id: string
   readonly home?: string | undefined
-  /** The app's own dev-token generator, run in the worktree. */
+  /** Parsed by the CLI for compatibility; previews no longer mint credentials. */
   readonly tokenCommand?: string | undefined
   readonly idleTtlSeconds?: number | undefined
   readonly pin?: boolean | undefined
-  /** Injected in tests: the tailnet name to bind to. */
+  /** Injected in tests: the host to bind to when the record carries no bench domain. */
   readonly host?: string | undefined
-  /** Injected in tests: replace the child-process token generator. */
-  readonly mint?:
-    | ((input: {
-        readonly id: string
-        readonly command: string
-        readonly path: string
-        readonly port: number
-      }) => Promise<string>)
-    | undefined
   readonly now?: string | undefined
 }
 
@@ -113,7 +94,6 @@ const isPreview = (value: unknown): value is Preview => {
     typeof record["url"] === "string" &&
     typeof record["host"] === "string" &&
     typeof record["port"] === "number" &&
-    typeof record["token"] === "string" &&
     typeof record["createdAt"] === "string" &&
     typeof record["lastActivityAt"] === "string" &&
     typeof record["idleTtlSeconds"] === "number" &&
@@ -182,42 +162,18 @@ const uiServiceOf = (record: EnvironmentRecord | undefined, id: string) => {
   return service
 }
 
-const mintWith = async (input: {
-  readonly id: string
-  readonly command: string
-  readonly path: string
-  readonly port: number
-}): Promise<string> => {
-  const result = await promisify(execFile)("/bin/sh", ["-c", input.command], {
-    cwd: input.path,
-    timeout: 30_000,
-    maxBuffer: 1_000_000,
-    env: {
-      ...process.env,
-      PORT: String(input.port),
-      PORT_UI: String(input.port),
-      FACTORY_WORKSTREAM: input.id,
-    },
-  }).catch((error: unknown) => {
-    throw new PreviewRefused(`token generator failed: ${String(error)}`)
-  })
-  // Some generators print a banner line before the token; the token is the last line.
-  const token = result.stdout.trim().split("\n").at(-1)?.trim() ?? ""
-  if (token === "") throw new PreviewRefused(`token generator printed no token: ${input.command}`)
-  return token
-}
-
 const expiryOf = (input: {
   readonly lastActivityAt: string
   readonly idleTtlSeconds: number
 }): string => new Date(Date.parse(input.lastActivityAt) + input.idleTtlSeconds * 1000).toISOString()
 
+const routeUrl = (host: string, port: number): string => `https://${host}:${String(port)}`
+
 /**
- * Create (or refresh) the workstream's preview.
+ * Create (or refresh) the workstream's preview and its one live route.
  *
- * A refresh always mints a new token: a preview left behind by an earlier pass
- * carries a credential the app has since rotated, and reusing a stale one is how
- * a working URL turns into a 401 nobody can explain.
+ * A refresh rewrites the same route row; the route is the proxy's reality, so a second call
+ * after a bench moved ports leaves exactly one row at the new port.
  */
 export const createPreview = async (options: PreviewOptions): Promise<Preview> => {
   const workstream = await readWorkstream({ id: options.id, home: options.home })
@@ -226,26 +182,16 @@ export const createPreview = async (options: PreviewOptions): Promise<Preview> =
   const environment = await readEnvironment({ id: options.id, home: options.home })
   const service = uiServiceOf(environment, options.id)
 
-  const host = options.host ?? (await discoverTailnet()).self?.dnsName?.replace(/\.$/u, "")
+  const host =
+    workstream.bench?.domain ??
+    options.host ??
+    (await discoverTailnet()).self?.dnsName?.replace(/\.$/u, "")
   if (host === undefined || host === "")
     throw new PreviewRefused("no tailnet address for this machine; is tailscale up?")
 
-  const previous = await readPreview({ id: options.id, home: options.home })
-  const command =
-    options.tokenCommand ??
-    previous?.tokenCommand ??
-    process.env["FACTORY_TOKEN_COMMAND"] ??
-    DEFAULT_TOKEN_COMMAND
-  const mint = options.mint ?? mintWith
-  const token = await mint({
-    id: options.id,
-    command,
-    path: workstream.path,
-    port: service.port,
-  })
-  // Guard again at the seam: an injected generator can return an empty string, and
-  // `?token=` is a preview of a login wall, not a refusal with a reason.
-  if (token.trim() === "") throw new PreviewRefused(`token generator printed no token: ${command}`)
+  const port = hostPortOf(workstream) ?? service.port
+  if (!Number.isInteger(port) || port < 1 || port > 65535)
+    throw new PreviewRefused(`workstream ${options.id} has no usable host port`)
 
   const now = options.now ?? new Date().toISOString()
   const idleTtlSeconds = options.idleTtlSeconds ?? DEFAULT_IDLE_TTL_SECONDS
@@ -253,24 +199,30 @@ export const createPreview = async (options: PreviewOptions): Promise<Preview> =
     throw new PreviewRefused(`idle TTL must be a positive number of seconds, got ${idleTtlSeconds}`)
 
   const pinned = options.pin ?? false
-  const url = `http://${host}:${service.port}/?token=${encodeURIComponent(token)}`
-  return writePreview({
+  const url = routeUrl(host, port)
+  const preview = await writePreview({
     home: options.home,
     preview: {
       version: 1,
       workstream: options.id,
       url,
       host,
-      port: service.port,
-      token,
+      port,
       createdAt: now,
       lastActivityAt: now,
       idleTtlSeconds,
       pinned,
       expiresAt: pinned ? null : expiryOf({ lastActivityAt: now, idleTtlSeconds }),
-      ...(options.tokenCommand === undefined ? {} : { tokenCommand: command }),
     },
   })
+  await createRouteSink({ home: options.home }).upsert({
+    id: options.id,
+    host,
+    port,
+    url,
+    updatedAt: now,
+  })
+  return preview
 }
 
 /** Record that a reader opened the preview, which restarts the idle clock. */
@@ -342,7 +294,8 @@ export const isIdleExpired = (input: {
  *
  * The idleness is observed from the record, and stopping goes through
  * `downHostServices`, so the environment record moves to `down` in the same
- * breath — a sweep never leaves a record claiming `up` after its pids are gone.
+ * breath. Its route is removed with it: the proxy must not keep forwarding to a
+ * stack that no longer answers.
  */
 export const sweepIdlePreviews = async (input?: {
   readonly home?: string | undefined
@@ -354,11 +307,33 @@ export const sweepIdlePreviews = async (input?: {
 }): Promise<ReadonlyArray<string>> => {
   const now = input?.now ?? new Date().toISOString()
   const down = input?.down ?? downHostServices
+  const routes = createRouteSink({ home: input?.home })
   const stopped: Array<string> = []
   for (const preview of await listPreviews({ home: input?.home })) {
     if (!isIdleExpired({ preview, now })) continue
     await down({ id: preview.workstream, home: input?.home })
+    await routes.remove(preview.workstream)
     stopped.push(preview.workstream)
   }
   return stopped
+}
+
+/** Remove a preview's route when its workstream is torn down explicitly. */
+export const removePreviewRoute = async (input: {
+  readonly id: string
+  readonly home?: string | undefined
+}): Promise<void> => {
+  await createRouteSink({ home: input.home }).remove(input.id)
+}
+
+/** Remove both the route and the preview row, for a workstream that is going away. */
+export const removePreview = async (input: {
+  readonly id: string
+  readonly home?: string | undefined
+}): Promise<void> => {
+  await removePreviewRoute(input)
+  await unlink(previewFile(input)).catch((cause: unknown) => {
+    if (cause instanceof Error && "code" in cause && cause.code === "ENOENT") return
+    throw cause
+  })
 }

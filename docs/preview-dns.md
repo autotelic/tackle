@@ -92,8 +92,11 @@ always trusted. A self-signed leaf (no CA) only ever works for a `curl -k` smoke
 
 ## Seed coupling
 
-The app's OAuth client redirect URIs are data. They are seeded with `CONSTRAINT_PORT` and rewritten
-at bench creation to the workstream's port (`benches/seed.sh`). Changing a bench's port without
+The app's OAuth client redirect URIs are data. They are seeded with `CONSTRAINT_PORT` and the
+**target** is for the stack's bench creation to rewrite them to the workstream's port
+(`benches/seed.sh`). **Current:** nothing on the stack path sets `CONSTRAINT_PORT`;
+`ensureBench` runs no seed step and passes no environment. Only the board's host-services `up`
+sets it, so a bench forked by the stack keeps the seeded port. Changing a bench's port without
 rewriting them is an invalid redirect, not a routing failure.
 
 ## What the proxy does not do

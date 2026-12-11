@@ -1,6 +1,6 @@
 /* oxlint-disable plumb/prefer-property-tests -- credential fixtures are one store, one manifest, one lease; the assertion is the refusal. */
 import { expect, test } from "vitest"
-import { mkdtemp, mkdir, rm, stat, writeFile } from "node:fs/promises"
+import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -65,6 +65,9 @@ test("a credential summary names its variables and never its secrets", async () 
     const listed = await listCredentials(home)
     expect(listed).toEqual([{ id: "github", kind: "github", env: ["GH_TOKEN"], at }])
     expect(JSON.stringify(listed)).not.toContain("ghp_secret")
+    const stored = await readFile(join(home, "executor", "credentials.json"), "utf8")
+    expect(stored).not.toContain("ghp_secret")
+    expect(stored).toContain('"via": "env"')
     const mode = (await stat(join(home, "executor", "credentials.json"))).mode & 0o777
     expect(mode).toBe(0o600)
   } finally {
@@ -89,20 +92,42 @@ test("a repo manifest is the grant list, and a missing account refuses the pass"
       home,
       id: "github",
       kind: "github",
-      env: { GH_TOKEN: "ghp_secret" },
+      refs: {
+        GH_TOKEN: {
+          account: "github",
+          tier: "use",
+          via: "deadbolt",
+          ref: "deadbolt://work/GitHub/token",
+        },
+      },
       at,
     })
     await setCredential({
       home,
       id: "opencode",
       kind: "opencode",
-      env: { OPENCODE_API_KEY: "oc_secret" },
+      refs: {
+        OPENCODE_API_KEY: {
+          account: "opencode",
+          tier: "use",
+          via: "doppler",
+          ref: "OPENCODE_API_KEY",
+        },
+      },
       at,
     })
     const prepared = await prepareWorkstreamCredentials({ home, repo, workstream: "work" })
     expect(prepared.managed).toBe(true)
     expect(prepared.mode).toBe("enforce")
-    const resolved = await resolveCredentialEnv({ home, workstream: "work" })
+    const resolved = await resolveCredentialEnv({
+      home,
+      workstream: "work",
+      exec: async (argv) => ({
+        code: 0,
+        stdout: argv[0] === "deadbolt" ? "ghp_secret\n" : "oc_secret\n",
+        stderr: "",
+      }),
+    })
     expect(resolved.env).toEqual({ GH_TOKEN: "ghp_secret", OPENCODE_API_KEY: "oc_secret" })
     expect(resolved.credentials.map((credential) => credential.id)).toEqual(["github", "opencode"])
   } finally {
@@ -122,7 +147,7 @@ test("a manual grant cannot smuggle an unconfigured credential", async () => {
   }
 })
 
-test("a lease carries only granted env, and is written 0600", async () => {
+test("a lease carries only references, and neither the lease nor its file holds a value", async () => {
   const { home, repo } = await scratch()
   try {
     await manifest(repo)
@@ -140,12 +165,19 @@ test("a lease carries only granted env, and is written 0600", async () => {
       env: { OPENCODE_API_KEY: "oc_secret" },
       at,
     })
+    process.env["GH_TOKEN"] = "ghp_secret"
+    process.env["OPENCODE_API_KEY"] = "oc_secret"
     await prepareWorkstreamCredentials({ home, repo, workstream: "work" })
     const lease = await leaseFor({ home, workstream: "work", ttlMs: 60_000, at: Date.now() })
-    expect(lease.env).toEqual({ GH_TOKEN: "ghp_secret", OPENCODE_API_KEY: "oc_secret" })
+    expect(Object.keys(lease.refs).sort()).toEqual(["GH_TOKEN", "OPENCODE_API_KEY"])
+    expect(JSON.stringify(lease)).not.toContain("ghp_secret")
     const path = await writeLease({ home, lease, out: join(home, "lease.json") })
     expect((await stat(path)).mode & 0o777).toBe(0o600)
+    expect(await readFile(path, "utf8")).not.toContain("ghp_secret")
+    expect(await readFile(path, "utf8")).not.toContain("oc_secret")
   } finally {
+    delete process.env["GH_TOKEN"]
+    delete process.env["OPENCODE_API_KEY"]
     await rm(home, { recursive: true, force: true })
     await rm(repo, { recursive: true, force: true })
   }

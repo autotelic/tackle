@@ -125,33 +125,29 @@ collide.
 
 ## The sandbox provider and the port broker
 
-The host-services path above pairs an AgentOS room with services and a database
-on the host. The next slice moves the product into a sibling runtime: the
-factory keeps the agent, and a **sandbox** owns the app, Postgres, Redis,
-volumes and a private network. It is the local form of an Amp Orb — start, exec,
-status, stop, url — and the interface is E2B-shaped so a hosted provider can
-replace Docker without the factory learning its name.
+**Current.** The five-method Docker seam described by ADR 0021 is gone. `packages/board/src/factory/provider.ts`
+and `packages/board/src/factory/sandbox.ts` no longer exist, so `FACTORY_SANDBOX_PROVIDER`,
+`createSandboxProvider` and the Docker adapter are history, not code. What the board still runs is
+the earlier host-services path:
 
-- `packages/board/src/factory/provider.ts` — the seam: the five-method
-  `SandboxProvider` and the provider-neutral types, plus
-  `FACTORY_SANDBOX_PROVIDER` (`docker` | `apple` | `orb`). An unknown value is a
-  refusal, not a Docker fallback. `createSandboxProvider` is the one entry point
-  the factory calls. [ADR 0021](./adr/0021-the-sandbox-provider-is-a-seam-not-docker.md)
-  evaluates Apple containerization, Colima/Docker and a microVM/orb against the
-  same five methods and records which fields differ.
-- `packages/board/src/factory/sandbox.ts` — the Docker adapter behind that
-  interface. Names are deterministic (`tackle-<id>-app`, `-postgres`, `-redis`,
-  `-net`), the database is `factory_<id>`, and the database/Redis URLs point at
-  the sandbox's own containers by name. `stop` removes containers and the
-  network but keeps volumes, so an archived sandbox keeps its data.
-- `packages/board/src/factory/port-broker.ts` — one allocator for every exposed
-  product port. It asks the OS for a free port on the tailnet address, refuses
-  host port 3000, and persists `{factory, sandbox, hostPort, guestPort, url,
-  leasedAt}` under `<home>/sandboxes/ports.json`. Leases are serialized so two
-  factories starting together cannot probe the same port; `release` is scoped to
-  one factory, so stopping A never touches B.
+- `packages/board/src/factory/services.ts` starts a workstream's declared commands inside its
+  reserved port block and records pids, database and schema in the environment record.
+- `packages/board/src/factory/port-broker.ts` still exists and is exported from
+  `factory/index.ts`, but nothing calls it; host ports on the current path come from the port
+  block.
+- `packages/board/src/factory/preview.ts` still mints a dev token by running the app's own
+  generator (`FACTORY_TOKEN_COMMAND`, default `pnpm -s dev:token`) and writes
+  `http://<host>:<ui-port>/?token=<token>` into the preview record. This is the board's preview
+  path today; the cut that replaces it with the stack's `Bench` preview is not landed in this
+  tree.
 
-The broker is the only place a host port is chosen. A later slice composes the
-full Shakti stack through it and points the board preview at the lease; the
-provider and broker landed first because a compose file that picks its own ports
-would reintroduce exactly the collision the ledger exists to prevent.
+**Target.** The stack's `Bench` provider owns the sandbox: `ensureBench` forks a golden on `msb`
+(local) or dispatches to a hosted client (E2B), and the control repo names the workstream's
+`hostPort`. The preview is the bench's host port through the stack proxy — no dev token, no
+os-level port search, no per-factory broker. ADR 0021's provider-neutral interface is not a
+stepping stone in the current tree; it was deleted with the Docker seam (ADR 0028).
+
+The broker's rule — one place chooses a host port — survives as intent, not as a current
+mechanism: the stack takes the port from the declaration instead of allocating it, and the port
+block still does the allocation on the board's host-services path.
+
