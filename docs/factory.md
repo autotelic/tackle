@@ -13,6 +13,7 @@ flowchart TB
   end
 
   subgraph intent["@autotelic/stack · declared resources"]
+    M["Macbook"]
     G["Golden"]
     B["Bench"]
     C["Conversation"]
@@ -48,7 +49,9 @@ flowchart TB
   end
 
   CR --> AL
-  AL --> G & B & C
+  AL --> M & G & B & C
+  M -->|proxy LaunchAgent| PX
+  M -.->|"DNS daemon: root step"| DNS
   IMG --> G
   G -->|fork| B
   B -->|backend local| MSB
@@ -77,16 +80,16 @@ flowchart TB
 
 ## What exists now
 
-| Piece                                                    | Status                                                                                                                                                                     |
-| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@autotelic/protocol` factory formats behind `./factory` | built: types, schemas, fixtures, root-surface tests                                                                                                                        |
-| `@autotelic/stack`                                       | built: `Golden`, `Bench`, `Conversation`; `msb` adapter; backend registry; E2B client; preview proxy, route table and wildcard DNS; capability resolver; sandboxes; CLI    |
-| `benches/`                                               | built: Dockerfile, supervisord, front door, seed, environment contract                                                                                                     |
-| `examples/shop`                                          | built: the reference control repo, plus the runnable on-Mac smoke                                                                                                          |
-| board surgery                                            | the Docker seam, room VM and per-pass journal are retired (ADR 0028); a pass runs on the host in its room's worktree, appending to one conversation journal per workstream |
-| kernel → stack                                           | **not wired**: the kernel still owns its preview/services path; `conversation.ts` is the only `@autotelic/stack` import in the board                                       |
-| treadle → harness                                        | next: the session runner becomes a Layer; the loop stays in the kernel                                                                                                     |
-| E2B / Archil clients                                     | E2B is built and parked; Archil is a missing engine, so it refuses with `UnsupportedBackend`                                                                               |
+| Piece                                                    | Status                                                                                                                                                                             |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@autotelic/protocol` factory formats behind `./factory` | built: types, schemas, fixtures, root-surface tests                                                                                                                                |
+| `@autotelic/stack`                                       | built: `Macbook`, `Golden`, `Bench`, `Conversation`; `msb` adapter; backend registry; E2B client; preview proxy, route table and wildcard DNS; capability resolver; sandboxes; CLI |
+| `benches/`                                               | built: Dockerfile, supervisord, front door, seed, environment contract                                                                                                             |
+| `examples/shop`                                          | built: the reference control repo, plus the runnable on-Mac smoke                                                                                                                  |
+| board surgery                                            | the Docker seam, room VM and per-pass journal are retired (ADR 0028); a pass runs on the host in its room's worktree, appending to one conversation journal per workstream         |
+| kernel → stack                                           | **not wired**: the kernel still owns its preview/services path; `conversation.ts` is the only `@autotelic/stack` import in the board                                               |
+| treadle → harness                                        | next: the session runner becomes a Layer; the loop stays in the kernel                                                                                                             |
+| E2B / Archil clients                                     | E2B is built and parked; Archil is a missing engine, so it refuses with `UnsupportedBackend`                                                                                       |
 
 ## The control repo, today
 
@@ -102,10 +105,12 @@ import {
   Conversation,
   e2bClient,
   Golden,
+  Macbook,
   machine,
   makeMsb,
   msbRunner,
   providers,
+  tailnetAddress,
 } from "@autotelic/stack"
 
 const msb = makeMsb({ runner: msbRunner() })
@@ -117,6 +122,10 @@ const host = machine({
   domain: "shaktitrees.localhost",
   proxyPort: 32080,
 })
+
+const address = process.env.FACTORY_ADDRESS ?? tailnetAddress()
+if (address === undefined)
+  throw new Error("shop: no Tailscale IPv4; set FACTORY_ADDRESS or install Tailscale")
 
 const repo = {
   url: "github.com/Shakti-Reforestation/forestbuilder",
@@ -130,6 +139,17 @@ export default Alchemy.Stack(
     state: Alchemy.localState(),
   },
   Effect.gen(function* () {
+    const mac = yield* Macbook("macbook", {
+      id: host.host,
+      host: host.host,
+      domain: host.domain,
+      proxyPort: host.proxyPort,
+      address,
+      cert: "~/.factory/tls/preview.crt",
+      key: "~/.factory/tls/preview.key",
+      home: host.home,
+    })
+
     const golden = yield* Golden("shakti", {
       id: "shakti-golden",
       backend: "local",
@@ -142,7 +162,7 @@ export default Alchemy.Stack(
       frontDoor: { guestPort: 8080, appPort: 3000 },
       resources: { cpus: 2, memoryMib: 1536 },
       snapshots: { maxFilesystemStateMib: 64 },
-      domain: host.domain,
+      domain: mac.domain,
     })
 
     const perms = yield* Bench("perms-1862", {
@@ -153,7 +173,7 @@ export default Alchemy.Stack(
       backend: "local",
       arch: "arm64",
       hostPort: 32100,
-      domain: host.domain,
+      domain: mac.domain,
       resources: { cpus: 2, memoryMib: 1536 },
       snapshots: { maxFilesystemStateMib: 64 },
     })
@@ -172,13 +192,21 @@ export default Alchemy.Stack(
       harness: "pi",
     })
 
-    return { preview: perms.url, chief: chief.id, worker: worker.id }
+    return {
+      preview: perms.url,
+      host: { proxy: mac.proxy, dns: mac.dns, resolver: mac.resolver },
+      chief: chief.id,
+      worker: worker.id,
+    }
   }),
 )
 ```
 
 What each resource does on `reconcile`:
 
+- **Macbook** — check the certificate pair (missing is a refusal naming the `mkcert` command), write
+  the proxy LaunchAgent, bootstrap it, and generate the DNS daemon plist. The DNS half reports
+  `needs-root` with the exact install command; port 53 is not silently approximated.
 - **Golden** — inspect; on absence create from `image`, then run `install`, `seed`, `boot`; on a
   stopped sandbox start it and re-run `boot`; wait for the front door; return `{ id, status,
   hostPort }`. `delete` snapshots and stops; it never removes the disk.
@@ -302,7 +330,8 @@ URLs from the Host; the seeded redirect URIs are rewritten to `CONSTRAINT_PORT` 
 Workstreams differ by **port**, not subdomain, because the app owns its subdomains for tenants.
 
 The route table is reality, not the declaration: `BenchProviderWith` writes a row after a bench
-reconciles and removes it on delete. The wildcard resolver is the other half; Tailscale's split-DNS
+reconciles and removes it on delete. The `Macbook` resource starts the proxy as a user LaunchAgent
+and generates the DNS daemon; the resolver's root step is reported, not faked. Tailscale's split-DNS
 entry is fleet-wide, while `/etc/resolver/<domain>` is the per-Mac fallback.
 
 ## The mind

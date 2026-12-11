@@ -22,6 +22,15 @@ is not proof the app will run: if the app has native modules, they must be insta
 the target platform, which is why the image installs dependencies at creation time rather
 than baking `node_modules`.
 
+The stack names an image; msb boots from its own store. Build and load the Mac image in one step:
+
+```sh
+scripts/bench-image-build.sh arm64 bench:shakti-node26
+```
+
+Docker is the builder, not the runtime: the `Golden` resource creates the sandbox from the image
+once msb has it. Use `amd64` only for a remote host that requires it.
+
 ## Creation is not boot
 
 The image's only command is supervisord. Creation is a separate prepare phase, run before

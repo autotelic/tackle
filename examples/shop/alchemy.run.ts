@@ -17,10 +17,12 @@ import {
   Conversation,
   e2bClient,
   Golden,
+  Macbook,
   machine,
   makeMsb,
   msbRunner,
   providers,
+  tailnetAddress,
 } from "@autotelic/stack"
 
 const msb = makeMsb({ runner: msbRunner() })
@@ -31,6 +33,12 @@ const host = machine({
   domain: "shaktitrees.localhost",
   proxyPort: 32080,
 })
+
+const address = process.env.FACTORY_ADDRESS ?? tailnetAddress()
+if (address === undefined)
+  throw new Error(
+    "shop: no Tailscale IPv4; install Tailscale or set FACTORY_ADDRESS to the machine's 100.x address",
+  )
 
 const repo = {
   url: "github.com/Shakti-Reforestation/forestbuilder",
@@ -44,6 +52,18 @@ export default Alchemy.Stack(
     state: Alchemy.localState(),
   },
   Effect.gen(function* () {
+    // The Mac host first: the proxy it starts reads the routes the benches write below.
+    const mac = yield* Macbook("macbook", {
+      id: host.host,
+      host: host.host,
+      domain: host.domain,
+      proxyPort: host.proxyPort,
+      address,
+      cert: "~/.factory/tls/preview.crt",
+      key: "~/.factory/tls/preview.key",
+      home: host.home,
+    })
+
     const golden = yield* Golden("shakti", {
       id: "shakti-golden",
       backend: "local",
@@ -56,7 +76,7 @@ export default Alchemy.Stack(
       frontDoor: { guestPort: 8080, appPort: 3000 },
       resources: { cpus: 2, memoryMib: 1536 },
       snapshots: { maxFilesystemStateMib: 64 },
-      domain: host.domain,
+      domain: mac.domain,
     })
 
     const perms = yield* Bench("perms-1862", {
@@ -67,7 +87,7 @@ export default Alchemy.Stack(
       backend: "local",
       arch: "arm64",
       hostPort: 32100,
-      domain: host.domain,
+      domain: mac.domain,
       resources: { cpus: 2, memoryMib: 1536 },
       snapshots: { maxFilesystemStateMib: 64 },
     })

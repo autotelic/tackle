@@ -60,10 +60,16 @@ Three operator commands, no Alchemy:
 
 ```sh
 stack routes                               # the live route table (~/.factory/routes.json)
+stack host up --domain apps.test --address 100.x.y.z --cert K --key C  # proxy agent + DNS plist
+stack host status                          # proxy running, dns needs-root or running
 stack proxy --port 32080 --key K --cert C  # TLS, Host preserved including its port
 stack dns serve --domain apps.test --address 100.x.y.z   # the wildcard resolver
 stack dns plist --domain apps.test --address 100.x.y.z   # a LaunchDaemon for port 53
 ```
+
+`Macbook` is the same host as an Alchemy resource: it refuses a missing certificate, starts the
+proxy as a user LaunchAgent, and reports the resolver's root step instead of pretending a user
+process can bind port 53.
 
 The resolver answers `<domain>` and every name under it with the tailnet address, and NXDOMAIN
 for everything else. `scripts/preview-dns-install.sh` installs it as a root daemon; the Tailscale

@@ -18,7 +18,8 @@ operator's control repo is a separate private repo; this one keeps the shape exe
 
 ## What it declares
 
-- **machine** — the tailnet host, the app's domain, the proxy port and the factory home.
+- **machine / Macbook** — the tailnet host, the app's domain, the proxy port and the factory home;
+  the `Macbook` resource starts the preview proxy and generates the DNS daemon.
 - **golden** — the image, the pinned repo, install/seed/boot, the front door, and the 64 MiB
   snapshot budget.
 - **bench** — one fork of the golden on `:32100`, with the same resources and budget.

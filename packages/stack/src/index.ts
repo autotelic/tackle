@@ -16,10 +16,12 @@ export * from "./errors.ts"
 export * from "./proxy.ts"
 export * from "./routes.ts"
 export * from "./dns.ts"
+export * from "./macbook.ts"
 
 import { Layer } from "effect"
 import { BenchProviderWith } from "./backends.ts"
 import { ConversationProvider } from "./conversation.ts"
+import { MacbookProvider } from "./macbook.ts"
 import { GoldenProvider } from "./golden.ts"
 import { engines } from "./backends.ts"
 import type { Msb } from "./msb.ts"
@@ -34,4 +36,5 @@ export const providers = (input: {
     BenchProviderWith(engines(input)),
     GoldenProvider(input.msb),
     ConversationProvider(),
+    MacbookProvider(),
   )
