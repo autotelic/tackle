@@ -292,6 +292,9 @@ export const makeMsb = (input: {
         spec.id,
         "-p",
         spec.hostPort + ":" + spec.guestPort,
+        // msb requires explicit authorization to fork a source that carries the local
+        // host-backed proxy/DNS resources. A golden is ours and local; inherit them.
+        "--dangerously-inherit-resources",
       ]).pipe(Effect.asVoid),
 
     start: (id) => command(["start", id]).pipe(Effect.asVoid),
