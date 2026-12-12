@@ -4,11 +4,5 @@
     "noEmit": true,
     "exactOptionalPropertyTypes": false
   },
-  "include": [
-    "alchemy.run.ts",
-    "infra.ts",
-    "machines",
-    "projects",
-    "smoke.ts"
-  ]
+  "include": ["alchemy.run.ts", "infra.ts", "machines", "projects", "smoke.ts"]
 }

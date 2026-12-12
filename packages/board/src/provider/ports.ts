@@ -36,7 +36,7 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 
 const errorCode = (cause: unknown): string | undefined =>
   cause !== null && typeof cause === "object" && "code" in cause
-    ? (cause as { readonly code?: unknown }).code as string | undefined
+    ? ((cause as { readonly code?: unknown }).code as string | undefined)
     : undefined
 
 /**
@@ -113,7 +113,9 @@ const acquireLock = async (path: string): Promise<() => Promise<void>> => {
       else await sleep(LOCK_DELAY_MS)
     }
   }
-  throw new PortConflict({ message: "could not lock " + path + " after " + LOCK_ATTEMPTS + " tries" })
+  throw new PortConflict({
+    message: "could not lock " + path + " after " + LOCK_ATTEMPTS + " tries",
+  })
 }
 
 const withLock = async <A>(home: string, body: () => Promise<A>): Promise<A> => {
@@ -136,8 +138,13 @@ export const allocate = async (input: {
   }
   throw new PortConflict({
     message:
-      "no free port in " + input.range.start + "-" + input.range.end + " (" +
-      input.taken.length + " leased)",
+      "no free port in " +
+      input.range.start +
+      "-" +
+      input.range.end +
+      " (" +
+      input.taken.length +
+      " leased)",
   })
 }
 

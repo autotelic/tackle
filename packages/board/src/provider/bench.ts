@@ -51,9 +51,7 @@ const defaultPortRange: PortRange = { start: 32100, end: 32200 }
 const homeOf = (spec: BenchProps): string => spec.home ?? factoryHome()
 
 /** The port a bench already owns: fixed by the project, or the one its lease records. */
-export const readHostPort = (
-  spec: BenchProps,
-): Effect.Effect<number | undefined, never> =>
+export const readHostPort = (spec: BenchProps): Effect.Effect<number | undefined, never> =>
   spec.hostPort !== undefined
     ? Effect.succeed(spec.hostPort)
     : Effect.promise(async () => {
@@ -80,10 +78,7 @@ const acquireHostPort = (spec: BenchProps): Effect.Effect<number, PortConflict> 
       })
 
 /** Write the bench's environment before anything reads it. */
-const installEnv = (
-  msb: Msb,
-  spec: BenchProps,
-): Effect.Effect<void, MsbError> =>
+const installEnv = (msb: Msb, spec: BenchProps): Effect.Effect<void, MsbError> =>
   spec.env === undefined
     ? Effect.void
     : Effect.tryPromise({
@@ -110,11 +105,7 @@ const runAll = (
  * listener, so the probe is https; the shell exits non-zero when it never answers, and that
  * exit code is the failure — discarding it turns a dead bench into a successful reconcile.
  */
-export const waitForDoor = (
-  msb: Msb,
-  id: string,
-  port: number,
-): Effect.Effect<void, MsbError> =>
+export const waitForDoor = (msb: Msb, id: string, port: number): Effect.Effect<void, MsbError> =>
   Effect.gen(function* () {
     const result = yield* msb.exec(
       id,
@@ -141,38 +132,36 @@ export const ensureBench = (
     const existing = yield* msb.inspect(spec.id)
     if (existing === undefined) {
       const guestPort = spec.frontDoor?.guestPort ?? 8080
-      yield* msb
-        .fork({ source: spec.golden, id: spec.id, hostPort, guestPort })
-        .pipe(
-          Effect.catch((forkError) =>
-            Effect.gen(function* () {
-              // A cold create from the image has no repo inside it. Without an install and a
-              // seed there is nothing to boot, and a silent empty bench is worse than a refusal.
-              if ((spec.install?.length ?? 0) === 0 && (spec.seed?.length ?? 0) === 0)
-                return yield* Effect.fail(
-                  new MsbError({
-                    message:
-                      `bench ${spec.id}: fork of ${spec.golden} failed (` +
-                      forkError.message +
-                      ") and the bench declares no install/seed to build itself",
-                  }),
-                )
-              yield* msb.create({
-                id: spec.id,
-                image: spec.image ?? spec.golden,
-                hostPort,
-                guestPort,
-                cpus: spec.resources.cpus,
-                memoryMib: spec.resources.memoryMib,
-                from: { name: spec.golden, checkpoint: "ready" },
-              })
-              yield* installEnv(msb, spec)
-              yield* runAll(msb, spec.id, spec.install)
-              yield* runAll(msb, spec.id, spec.seed)
-              yield* runAll(msb, spec.id, spec.boot ?? defaultBoot)
-            }),
-          ),
-        )
+      yield* msb.fork({ source: spec.golden, id: spec.id, hostPort, guestPort }).pipe(
+        Effect.catch((forkError) =>
+          Effect.gen(function* () {
+            // A cold create from the image has no repo inside it. Without an install and a
+            // seed there is nothing to boot, and a silent empty bench is worse than a refusal.
+            if ((spec.install?.length ?? 0) === 0 && (spec.seed?.length ?? 0) === 0)
+              return yield* Effect.fail(
+                new MsbError({
+                  message:
+                    `bench ${spec.id}: fork of ${spec.golden} failed (` +
+                    forkError.message +
+                    ") and the bench declares no install/seed to build itself",
+                }),
+              )
+            yield* msb.create({
+              id: spec.id,
+              image: spec.image ?? spec.golden,
+              hostPort,
+              guestPort,
+              cpus: spec.resources.cpus,
+              memoryMib: spec.resources.memoryMib,
+              from: { name: spec.golden, checkpoint: "ready" },
+            })
+            yield* installEnv(msb, spec)
+            yield* runAll(msb, spec.id, spec.install)
+            yield* runAll(msb, spec.id, spec.seed)
+            yield* runAll(msb, spec.id, spec.boot ?? defaultBoot)
+          }),
+        ),
+      )
       // A fork inherits the golden's services and environment. The file is rewritten anyway so
       // a later restart reads this bench's values, and the seed rewrites per-bench data (the
       // OAuth redirect URIs are the measured case) without restarting the app.
@@ -193,16 +182,11 @@ export const ensureBench = (
  * stopping after it would leave uncommitted work with no copy. The lease is released because the
  * preview no longer answers; a later reconcile leases the same id again.
  */
-export const retainBench = (
-  msb: Msb,
-  attributes: BenchAttributes,
-): Effect.Effect<void, MsbError> =>
+export const retainBench = (msb: Msb, attributes: BenchAttributes): Effect.Effect<void, MsbError> =>
   Effect.gen(function* () {
     yield* msb.snapshot(attributes.id, "retain-" + new Date().toISOString().replaceAll(":", "-"))
     yield* msb.stop(attributes.id)
-    yield* Effect.promise(() =>
-      releasePort({ home: attributes.home, id: attributes.id }),
-    )
+    yield* Effect.promise(() => releasePort({ home: attributes.home, id: attributes.id }))
   })
 
 export const BenchProvider = (msb: Msb) =>

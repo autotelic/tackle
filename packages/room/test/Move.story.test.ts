@@ -23,11 +23,9 @@ const other = "sha256:other"
 
 it.effect("a move adopts at the next generation, then archives; nothing deletes", () =>
   story(
-    Story.when(new EvacuateRoom({ roomId: move.id, to: "mini", fromGeneration: 1, sha: source }),
-    ),
+    Story.when(new EvacuateRoom({ roomId: move.id, to: "mini", fromGeneration: 1, sha: source })),
     Story.then(move, new RoomEvacuated({ to: "mini", fromGeneration: 1, sha: source, at: T0 })),
-    Story.when(new EvacuateRoom({ roomId: move.id, to: "mini", fromGeneration: 1, sha: source }),
-    ),
+    Story.when(new EvacuateRoom({ roomId: move.id, to: "mini", fromGeneration: 1, sha: source })),
     Story.rejected(new MoveAlreadyStarted()),
     Story.when(new AdoptRoom({ roomId: move.id, toGeneration: 2, sha: source })),
     Story.then(move, new RoomAdopted({ toGeneration: 2, sha: source, at: T0 })),
@@ -40,8 +38,7 @@ it.effect(
   "refuses a stale generation, records a mismatch with both hashes, and refuses to archive",
   () =>
     story(
-      Story.when(new EvacuateRoom({ roomId: move.id, to: "mini", fromGeneration: 1, sha: source }),
-      ),
+      Story.when(new EvacuateRoom({ roomId: move.id, to: "mini", fromGeneration: 1, sha: source })),
       Story.then(move, new RoomEvacuated({ to: "mini", fromGeneration: 1, sha: source, at: T0 })),
 
       // A receipt at the source's generation is a copy, not a handoff.

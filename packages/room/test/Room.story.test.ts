@@ -52,9 +52,6 @@ describe("Room", () => {
   )
 
   it.effect("refuses to pause a room that does not exist", () =>
-    story(
-      Story.when(new PauseRoom({ roomId: absent.id })),
-      Story.rejected(new RoomNotFound()),
-    ),
+    story(Story.when(new PauseRoom({ roomId: absent.id })), Story.rejected(new RoomNotFound())),
   )
 })

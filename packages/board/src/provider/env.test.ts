@@ -38,9 +38,7 @@ test("spaces, dollars and backticks stay literal inside the quotes", () => {
 })
 
 test("newlines are preserved inside one quoted value", () => {
-  expect(renderEnvFile({ MULTI: "line one\nline two" })).toBe(
-    "export MULTI='line one\nline two'\n",
-  )
+  expect(renderEnvFile({ MULTI: "line one\nline two" })).toBe("export MULTI='line one\nline two'\n")
 })
 
 test("a key outside the shell identifier shape is refused", () => {

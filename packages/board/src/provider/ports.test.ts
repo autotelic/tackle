@@ -70,9 +70,7 @@ test("a malformed ports file reads as an empty table, never a throw", () =>
 test("concurrent leases never return the same port", () =>
   withHome(async (home) => {
     const ids = Array.from({ length: 5 }, (_, index) => "bench-" + index)
-    const leases = await Promise.all(
-      ids.map((id) => leasePort({ home, id, range, probe: always })),
-    )
+    const leases = await Promise.all(ids.map((id) => leasePort({ home, id, range, probe: always })))
     expect(new Set(leases.map((lease) => lease.port)).size).toBe(ids.length)
     expect(await readPorts(home)).toHaveLength(ids.length)
   }))

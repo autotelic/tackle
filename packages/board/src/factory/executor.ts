@@ -248,10 +248,7 @@ export const setCredential = async (input: {
   readonly at: string
 }): Promise<CredentialSummary> => {
   const fromEnv = Object.fromEntries(
-    Object.entries(input.env ?? {}).map(([name, value]) => [
-      name,
-      envRef(input.id, name, value),
-    ]),
+    Object.entries(input.env ?? {}).map(([name, value]) => [name, envRef(input.id, name, value)]),
   )
   const refs: Record<string, CapabilityRef> = { ...fromEnv, ...(input.refs ?? {}) }
   if (Object.keys(refs).length === 0)

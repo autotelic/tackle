@@ -150,4 +150,3 @@ stepping stone in the current tree; it was deleted with the Docker seam (ADR 002
 The broker's rule — one place chooses a host port — survives as intent, not as a current
 mechanism: the stack takes the port from the declaration instead of allocating it, and the port
 block still does the allocation on the board's host-services path.
-

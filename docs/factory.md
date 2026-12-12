@@ -82,16 +82,16 @@ flowchart TB
 
 ## What exists now
 
-| Piece                                                    | Status                                                                                                                                                                             |
-| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@autotelic/protocol` factory formats behind `./factory` | built: types, schemas, fixtures, root-surface tests                                                                                                                                |
-| `@autotelic/stack`                                       | built: four provider layers (`Bench`, `Golden`, `Conversation`, `Macbook`); `msb` adapter; backend registry; E2B client; preview proxy, route table and wildcard DNS; capability resolver; sandboxes; CLI |
-| `benches/`                                               | built: Dockerfile, supervisord, front door, seed, environment contract                                                                                                             |
-| `examples/shop`                                          | built: the reference control repo split into machine, infra and projects, plus the runnable on-Mac smoke                                                                           |
+| Piece                                                    | Status                                                                                                                                                                                                                                                                                                       |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `@autotelic/protocol` factory formats behind `./factory` | built: types, schemas, fixtures, root-surface tests                                                                                                                                                                                                                                                          |
+| `@autotelic/stack`                                       | built: four provider layers (`Bench`, `Golden`, `Conversation`, `Macbook`); `msb` adapter; backend registry; E2B client; preview proxy, route table and wildcard DNS; capability resolver; sandboxes; CLI                                                                                                    |
+| `benches/`                                               | built: Dockerfile, supervisord, front door, seed, environment contract                                                                                                                                                                                                                                       |
+| `examples/shop`                                          | built: the reference control repo split into machine, infra and projects, plus the runnable on-Mac smoke                                                                                                                                                                                                     |
 | board surgery                                            | the Docker seam is retired (ADR 0028), but the room VM is not: `@autotelic/room/VmSupervisor` is still imported by board's CLI, `candidate-environments.ts` and `alchemy/Room.ts`. A pass runs on the host in its room's worktree and appends to one Pi durable journal per workstream (no per-pass journal) |
-| kernel → stack                                           | **partially wired**: the kernel still owns its preview/services path and passes `FACTORY_DURABLE_JOURNAL`; `conversation.ts` imports `@autotelic/stack` and `openConversation` is a CLI surface, but `runPass` does not open a conversation session |
-| treadle → harness                                        | next: the session runner becomes a Layer; the loop stays in the kernel                                                                                                             |
-| E2B / Archil clients                                     | E2B is built and parked; Archil is a missing engine, so it refuses with `UnsupportedBackend`                                                                                       |
+| kernel → stack                                           | **partially wired**: the kernel still owns its preview/services path and passes `FACTORY_DURABLE_JOURNAL`; `conversation.ts` imports `@autotelic/stack` and `openConversation` is a CLI surface, but `runPass` does not open a conversation session                                                          |
+| treadle → harness                                        | next: the session runner becomes a Layer; the loop stays in the kernel                                                                                                                                                                                                                                       |
+| E2B / Archil clients                                     | E2B is built and parked; Archil is a missing engine, so it refuses with `UnsupportedBackend`                                                                                                                                                                                                                 |
 
 ## The control repo, today
 
@@ -135,7 +135,6 @@ export default Alchemy.Stack(
   the headless `factory-wiring` workstream on `:32200`, and `factory-wiring/chief`. Its gate
   commands ride the golden's `seed` because the stack has no `gates` input yet.
 
-
 What each resource does on `reconcile`:
 
 - **Macbook** — check the certificate pair (missing is a refusal naming the `mkcert` command), write
@@ -155,7 +154,6 @@ does not run a golden's `install`/`seed` commands, does not arm `benches/env.sh`
 `env.sh.example` is committed), and does not pass `CONSTRAINT_PORT` to a seed step. The target is
 for the stack path to install the bench environment and rewrite seed ports; the host-services path
 in the board is the only thing that sets `CONSTRAINT_PORT` today.
-
 
 ## The backend seam, today
 
@@ -180,7 +178,6 @@ observations in the ledger, and spawns the worker on the host. It passes
 `FACTORY_DURABLE_JOURNAL` and does not start a VM or open a conversation session. The room VM is
 not gone from the board, though: its CLI, candidate environments and `alchemy/Room.ts` still import
 `@autotelic/room/VmSupervisor`.
-
 
 ```ts
 // packages/board/src/factory/kernel.ts — the shape of the executed path

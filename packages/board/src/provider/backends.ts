@@ -33,10 +33,7 @@ export interface BenchEngine {
   >
   readonly ensure: (
     spec: BenchProps,
-  ) => Effect.Effect<
-    BenchAttributes,
-    MsbError | UnsupportedBackend | HostedError | PortConflict
-  >
+  ) => Effect.Effect<BenchAttributes, MsbError | UnsupportedBackend | HostedError | PortConflict>
   readonly retain: (
     attributes: BenchAttributes,
   ) => Effect.Effect<void, MsbError | UnsupportedBackend | HostedError | PortConflict>
