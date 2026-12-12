@@ -6,12 +6,14 @@ import { join } from "node:path"
 import { alive } from "@autotelic/room/run"
 import { createHumanChannel } from "@autotelic/treadle"
 import { Match } from "effect"
+import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { captureCheckpoint, ensurePullRequestLabel } from "./adopt.ts"
 import { harnessKind, HarnessUnavailable, runHarness } from "./harness.ts"
+import { makeMsb, msbRunner } from "../provider/msb.ts"
 import { branchGuard } from "./branch.ts"
 import { passHandoff, seedContinuity } from "./continuity.ts"
 import { listDesk, raiseDesk, readAnswer, readDesk } from "./desk.ts"
@@ -1270,6 +1272,20 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
       process.env["FACTORY_HUMAN_CHANNEL"] as "terminal" | "telepi" | undefined,
     )
     try {
+      // A pass runs against a bench that the control repo deployed. Refuse by name when it is
+      // absent: falling through to an OpenCode exec error would look like a failed pass.
+      const benchName = record.bench?.id ?? record.id
+      if (kind === "opencode") {
+        const msb = makeMsb({ runner: msbRunner() })
+        const bench = await Effect.runPromise(
+          msb.inspect(benchName).pipe(Effect.orElseSucceed(() => undefined)),
+        )
+        if (bench === undefined)
+          throw new HarnessUnavailable({
+            kind,
+            message: `no bench ${benchName}; deploy the workstream before running a pass`,
+          })
+      }
       const outcome = await runHarness(
         kind,
         {
@@ -1282,7 +1298,7 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
           logPath: join(factoryHome(), "logs", record.id + "-pass-" + pass + ".jsonl"),
           onEvent: () => {},
         },
-        { bench: record.id },
+        { bench: benchName },
       )
       result = {
         status:
