@@ -147,6 +147,42 @@ test("the phase gate accepts the gate card's resume answer", () => {
   }
 })
 
+test("a phase card raised with custom choices advances on its own acceptance word", () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-gate-card-"))
+  try {
+    const home = join(root, "home")
+    mkdirSync(join(home, "workstreams"), { recursive: true })
+    const file = join(home, "workstreams", record.id + ".json")
+    writeFileSync(file, JSON.stringify({ ...record, phase: "reconcile" }, null, 2) + "\n")
+    const item = "desk-" + record.id + "-go"
+    const run = (...args: ReadonlyArray<string>): string =>
+      execFileSync(process.execPath, ["--conditions=development", cli, ...args], {
+        encoding: "utf8",
+        env: { ...process.env, FACTORY_HOME: home },
+      })
+
+    run(
+      "desk",
+      "raise",
+      "--workstream",
+      record.id,
+      "--id",
+      item,
+      "--title",
+      "Advance?",
+      "--choices",
+      "go,hold",
+    )
+    run("desk", "answer", "--item", item, "--choice", "go")
+    // The phase command reads the stored answer by item id: no hand-written answer file.
+    const output = run("phase", "--id", record.id, "--set", "build", "--answer", item)
+    expect(output).toContain("phase build")
+    expect(JSON.parse(readFileSync(file, "utf8")).phase).toBe("build")
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test("queue takes a chat bullet list in one action and re-runs clean", () => {
   const root = mkdtempSync(join(tmpdir(), "factory-queue-"))
   try {

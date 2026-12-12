@@ -196,6 +196,19 @@ const fail = (message: string): never => {
   process.exit(1)
 }
 
+/**
+ * Whether a phase-gate answer is consent.
+ *
+ * A gate card may be raised by a human with its own words (`factory desk raise --choices
+ * go,hold`). The answer is stored as `go`, and `factory phase --answer <item>` is the second half
+ * of that one gesture; the card's vocabulary need not be the phase command's. Test the answer's
+ * meaning instead of demanding the canonical words again, while `defer` and `hold` stay refusals.
+ */
+const acceptsPhase = (choice: string): boolean =>
+  ["accept", "accept-and-continue", "apply-evidenced", "resume", "go", "yes", "approve"].includes(
+    choice.trim().toLowerCase(),
+  )
+
 const slug = (value: string): string =>
   value
     .toLowerCase()
@@ -1601,15 +1614,11 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       }
       // `resume` is the gate card's own word for "keep the protected change and continue".
       // A deferred answer must not advance the phase; `defer` is a refusal, not consent.
-      if (choice === "defer") return fail("desk answer deferred; workstream stays " + record.phase)
-      if (
-        choice !== "accept" &&
-        choice !== "accept-and-continue" &&
-        choice !== "apply-evidenced" &&
-        choice !== "resume"
-      )
+      const word = choice.trim().toLowerCase()
+      if (word === "defer") return fail("desk answer deferred; workstream stays " + record.phase)
+      if (!acceptsPhase(word))
         return fail(
-          "desk answer must choose accept, accept-and-continue, apply-evidenced or resume",
+          "desk answer must accept (accept, accept-and-continue, apply-evidenced, resume, go, yes or approve)",
         )
     }
 
