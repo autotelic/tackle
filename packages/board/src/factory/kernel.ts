@@ -116,7 +116,16 @@ const findingCount = (value: unknown): number | undefined => {
     )
     if (numeric.length > 0) return numeric.reduce((sum, entry) => sum + entry, 0)
   }
-  return undefined
+  // A per-engine findings object (`{ jig, joggle, cutlist }`): sum the counts each engine
+  // actually reports. `duplicatedDeclarations` is not a finding and is left out.
+  const perEngine = Object.values(record).flatMap((entry) => {
+    const engine = recordAt(entry)
+    if (engine === undefined) return []
+    return [engine.diagnostics, engine.errors, engine.problems, engine.findings]
+      .map(numberValue)
+      .filter((count): count is number => count !== undefined)
+  })
+  return perEngine.length === 0 ? undefined : perEngine.reduce((sum, count) => sum + count, 0)
 }
 
 const consolidatedCount = (value: unknown): number | undefined => {
@@ -234,9 +243,11 @@ const compressionOf = async (input: {
   }
   const effectBefore =
     effectValue(reported.effectBefore) ??
+    effectValue(recordAt(reported.effectReceipt)?.["before"]) ??
     effectCounts({ path: input.path, head: input.startHead, files: changedFiles })
   const effectAfter =
     effectValue(reported.effectAfter) ??
+    effectValue(recordAt(reported.effectReceipt)?.["after"]) ??
     effectCounts({ path: input.path, head: input.currentHead, files: changedFiles })
   return {
     ...(findingCount(reported.findingsBefore) === undefined
@@ -248,7 +259,9 @@ const compressionOf = async (input: {
     ...(consolidatedCount(reported.consolidated) === undefined
       ? {}
       : { consolidated: consolidatedCount(reported.consolidated) }),
-    deleted: numberValue(reported.deleted) ?? deleted,
+    deleted:
+      numberValue(reported.deleted) ??
+      (Array.isArray(reported.deleted) ? reported.deleted.length : deleted),
     locNet: numberValue(reported.locNet) ?? additions - deletions,
     generatedLocNet: numberValue(reported.generatedLocNet) ?? generatedLocNet,
     generatedFiles: numberValue(reported.generatedFiles) ?? generatedFiles,
@@ -739,7 +752,7 @@ export const promptOf = (input: {
       Match.when(
         "compress",
         () =>
-          "This is a compression pass, not a feature pass. Inventory every file the branch changed and every new doc or script. Remove scaffolding that existed only to prove the feature; keep only files referenced by build, CI, tests, or runtime. Then use the conformance engines as lenses: duplicated behavior becomes a durable shared component, business logic moves to the domain/Effect service, UI follows the composition/loader/action shape, and earned guardrails are tightened. Commit and push the compression, then stop.",
+          "This is a compression pass, not a feature pass. Inventory every file the branch changed and every new doc or script. Remove scaffolding that existed only to prove the feature; keep only files referenced by build, CI, tests, or runtime. Then use the conformance engines as lenses: duplicated behavior becomes a durable shared component, business logic moves to the domain/Effect service, UI follows the composition/loader/action shape, and earned guardrails are tightened. Leave the change in the tree; the factory commits and ships it, then stop.",
       ),
       Match.when(
         "land",
@@ -772,7 +785,7 @@ export const promptOf = (input: {
           "3) Atomicity audit: for each component you built, name the primitives it should be made of; fix the ones that are not made of them.",
           "3b) Effect v4 target: typed failures use Data.TaggedError and Effect.catchTag; time uses Clock; logging uses Logger; boundary validation uses Schema.decodeUnknown; services use Context.Tag + Layer; retries/limits use Schedule. Move one coherent target per cut, starting with the new domain files; do not attempt every touched module at once. Remaining targets become the next compression event. The receipt counts bespokeErrorUnion, throwCount, dateNow, and consoleLog before and after.",
           "4) Rule feedback: where plumb/joggle did not push toward the atomic or consolidated shape, that is a rule gap. Report it to the tackle session with the file and rule id; do not silently work around it.",
-          "5) Net-better proof: write a machine-readable JSON object to `$FACTORY_COMPRESS_REPORT` with `findingsBefore`, `findingsAfter`, `consolidated`, `deleted`, `locNet`, `generatedLocNet`, `generatedFiles`, and `ruleGaps`. The commit body must carry the same before/after numbers. Generated catalog/snapshot churn is reported separately, not counted as compression.",
+          "5) Net-better proof: write a machine-readable JSON object to `$FACTORY_COMPRESS_REPORT` with `findingsBefore`, `findingsAfter`, `consolidated`, `deleted`, `locNet`, `generatedLocNet`, `generatedFiles`, and `ruleGaps`, plus `effectBefore` and `effectAfter`, each with `bespokeErrorUnion`, `throwCount`, `dateNow` and `consoleLog`. Those effect counts are what `factory ready` checks, so a proof without them is refused. A cut whose `locNet` is not negative must also carry `churnReason`. The commit body must carry the same before/after numbers. Generated catalog/snapshot churn is reported separately, not counted as compression.",
           "Run only static conformance lenses (jig, joggle, cutlist) in this pass. Do not execute tests or wait for CI; landing runs them once. One coherent compression cut, then stop; the factory ships the dirty tree. If another cut is needed, it becomes the next event.",
         ]
       : [
@@ -1675,29 +1688,26 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   // A blocked report at or after the newest card is a hold even when this pass left nothing:
   // the event is the same open issue, and its answer is the card, not another retry.
   const parked = await reportHolds({ id: record.id, home: input.home })
+  // A proof-only compress pass touches no repo files, but its sidecar is the work the ready
+  // gate needs. It is not a no-op; the done path attaches the proof.
+  const proofWritten =
+    record.phase === "compress" &&
+    (await stat(compressReport).then(
+      () => true,
+      () => false,
+    ))
   const noWork =
     result.status === 0 &&
     currentHead === startHead &&
     changed.length === 0 &&
+    !proofWritten &&
     !(await producedDecision({ id: record.id, since: receipt.at, home: input.home }))
   if (noWork) {
-    // A proof-only compress pass touches no repo files, but its sidecar is the proof the
-    // ready gate needs. Do not drop the compress block just because the tree was unchanged.
-    const compressProof =
-      record.phase === "compress"
-        ? await compressionOf({
-            path: record.path,
-            startHead,
-            currentHead,
-            report: compressReport,
-          })
-        : undefined
     const failed: Receipt = {
       ...receipt,
       status: "failed",
       exit: 0,
       noWork: true,
-      ...(compressProof === undefined ? {} : { compress: compressProof }),
     }
     await writeReceipt({ id: record.id, receipt: failed, home: input.home })
     if (parked) {
