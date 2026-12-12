@@ -128,3 +128,17 @@ that the file was not parsed by supervisor rather than pretending it was.
 | `env.sh.example`   | the environment contract, all values leased at creation             |
 | `seed.sh`          | idempotent database creation, migrate, dump, seed, redirect rewrite |
 | `Dockerfile`       | Node 26 + PG 17 + Redis + supervisor + pnpm, one command            |
+
+## Smoke
+
+The image ships `bench-smoke`. It answers one question: can this image run a repo's gates at
+all? Run it after the repo's install, not during the build:
+
+```sh
+msb exec <bench> -- bench-smoke /repo
+```
+
+A missing optional tool (`jig`, `joggle`, `cutlist`) is a skip; a base tool that exists but
+crashes is a failure. The script also records the known guest caveat: a repo's `jsPlugins`
+can abort `oxlint` inside the microVM, so the full lint gate runs host-side until that is
+fixed.

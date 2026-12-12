@@ -67,8 +67,9 @@ RUN npm install --global pnpm@12.16.1 \
 COPY benches/frontdoor.js /usr/local/bin/frontdoor
 COPY benches/supervisord.conf /etc/supervisor/conf.d/bench.conf
 COPY benches/seed.sh /usr/local/bin/bench-seed
+COPY benches/smoke.sh /usr/local/bin/bench-smoke
 
-RUN chmod 0755 /usr/local/bin/frontdoor /usr/local/bin/bench-seed \
+RUN chmod 0755 /usr/local/bin/frontdoor /usr/local/bin/bench-seed /usr/local/bin/bench-smoke \
   && install -d /etc/bench /var/log/bench /var/lib/bench /repo /store \
   && install -d -o postgres -g postgres /var/run/postgresql
 

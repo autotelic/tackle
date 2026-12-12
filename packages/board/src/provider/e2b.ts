@@ -49,17 +49,23 @@ export const e2bClient = (options: E2bOptions = {}): HostedClient => {
 
   return {
     create: (input) =>
-      Effect.tryPromise({
-        try: async () => {
-          const sandbox = await S.create(input.template, {
-            ...(apiKey === undefined ? {} : { apiKey }),
-            ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
-            metadata: { key: input.key },
+      input.arch === "amd64"
+        ? Effect.tryPromise({
+            try: async () => {
+              const sandbox = await S.create(input.template, {
+                ...(apiKey === undefined ? {} : { apiKey }),
+                ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+                metadata: { key: input.key },
+              })
+              return wrap(sandbox)
+            },
+            catch: (cause) => new HostedError({ message: "e2b create: " + String(cause) }),
           })
-          return wrap(sandbox)
-        },
-        catch: (cause) => new HostedError({ message: "e2b create: " + String(cause) }),
-      }),
+        : Effect.fail(
+            new HostedError({
+              message: "e2b templates are linux/amd64; " + input.arch + " is not supported",
+            }),
+          ),
 
     find: (key) =>
       Effect.tryPromise({
