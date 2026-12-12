@@ -93,6 +93,7 @@ import {
   createPreview,
   listPreviews,
   PreviewRefused,
+  removePreviewRoute,
   setPreviewPinned,
   sweepIdlePreviews,
   touchPreview,
@@ -166,7 +167,7 @@ const usage = [
   "  factory candidate drop --id <id>",
   "  factory up --id <id> --service ui|rest|db|proxy=<command> [--service ...] [--health <path>] [--json]",
   "  factory down --id <id> [--json]",
-  "  factory preview --id <id> [--ttl <seconds>] [--token-command <cmd>] [--pin | --unpin] [--touch] [--json]",
+  "  factory preview --id <id> [--ttl <seconds>] [--pin | --unpin] [--touch] [--json]",
   "  factory preview list [--json]",
   "  factory preview sweep [--json]",
   "",
@@ -323,6 +324,8 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     if (command === "down") {
       const stopped = await downHostServices({ id })
       if (stopped === undefined) return fail("no host services recorded for " + id)
+      // The record keeps its URL for history, but the proxy must stop resolving a stopped stack.
+      await removePreviewRoute({ id })
       console.log(
         parsed.values.json
           ? JSON.stringify(stopped, null, 2)
@@ -411,7 +414,6 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
           : await createPreview({
               id,
               idleTtlSeconds: ttl,
-              tokenCommand: parsed.values["token-command"],
               pin: parsed.values.pin,
             })
       console.log(

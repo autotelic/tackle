@@ -3,10 +3,11 @@
 ENVIRONMENT 3/4. `factory up` starts a workstream's services on its reserved
 ports (`docs/environment-plan.md`, Slice 2). `factory preview` turns the `ui`
 service into a URL a human can open **from another machine on the tailnet**, one
-click, with a fresh dev token.
+click. It mints no credential: the app's own auth and the route are the facts
+the preview owns.
 
 ```
-factory preview --id <id> [--ttl <seconds>] [--token-command <cmd>] [--pin | --unpin] [--touch] [--json]
+factory preview --id <id> [--ttl <seconds>] [--pin | --unpin] [--touch] [--json]
 factory preview list [--json]
 factory preview sweep [--json]
 ```
@@ -17,10 +18,9 @@ factory preview sweep [--json]
 {
   "version": 1,
   "workstream": "shakti-perms",
-  "url": "http://macbook-pro.tailbd1623.ts.net:21000/?token=tok-…",
+  "url": "https://macbook-pro.tailbd1623.ts.net:21000",
   "host": "macbook-pro.tailbd1623.ts.net",
   "port": 21000,
-  "token": "tok-…",
   "createdAt": "2026-05-01T12:00:00.000Z",
   "lastActivityAt": "2026-05-01T12:00:00.000Z",
   "idleTtlSeconds": 900,
@@ -33,7 +33,7 @@ The record lives beside the environment record:
 `$FACTORY_HOME/environments/<id>.preview.json`. A malformed record reads as
 absent, so a stale file can never advertise a URL nobody verified.
 
-## The three decisions
+## The decisions
 
 **The URL is absolute and tailnet-named.** `host` comes from the same
 `tailscale status --json` self entry `/presence` already carries
@@ -43,17 +43,20 @@ preview of nothing a reader on another device can reach. The board's
 origin-relative route `/preview/<id>/` (`packages/board/src/preview.ts`) is the
 in-board surface; this is the one-click one.
 
-**The token comes from the app, not from us.** `--token-command` (or
-`FACTORY_TOKEN_COMMAND` in the environment, default `pnpm -s dev:token`) runs in
-the workstream's worktree with `PORT`/`PORT_UI` set and `FACTORY_WORKSTREAM` named.
-Its last stdout line is the token. Every `factory preview` call mints anew: an
-older pass's token is one the app may have rotated, and a stale credential is a
-preview that renders a login wall. An empty token is a refusal, never a URL.
+**There is no token here.** A dev token minted by this module would be a second
+credential authority beside the stack's capability resolver. `--token-command` is
+still accepted so old commands parse, but it is ignored: the app's own auth and
+the route are what the preview owns.
+
+**The route is re-probed.** `createPreview` writes its row through
+`upsertRoute`, which connects to the loopback UI port. A port that does not answer
+is a refusal, and the stale route and record are removed rather than left
+advertising a URL nobody can open.
 
 **The TTL is recorded, not slept on.** `expiresAt` is `lastActivityAt + ttl`;
 `--pin` clears it and `--unpin` restarts it from now. `factory preview --touch`
-records that a reader opened the URL (`factory preview sweep`, or a daemon tick,
-stops every unpinned preview past its expiry).
+records that a reader opened the URL; `factory preview sweep` stops every
+unpinned preview past its expiry.
 
 ## Refusals
 
@@ -67,10 +70,10 @@ A preview names the missing fact and exits non-zero:
 | healthy probe     | `ui service for <id> is unhealthy`                                                        |
 | port              | `ui service for <id> has no port`                                                         |
 | tailnet name      | `no tailnet address for this machine; is tailscale up?`                                   |
-| token             | `token generator printed no token: <cmd>` / `token generator failed: …`                   |
+| dead route        | `ui service for <id> does not answer on port <n>`                                         |
 
 ## Tests
 
-`packages/board/test/factory-preview.test.ts` pins the URL shape, the generator
-call (command, cwd, port) and its freshness, every refusal above, expiry and
-touching, pinning, and that the sweeper stops only expired, unpinned previews.
+`packages/board/test/factory-preview.test.ts` pins the URL shape, every refusal
+above (including a dead route and its removal), expiry and touching, pinning, and
+that the sweeper stops only expired, unpinned previews.

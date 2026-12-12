@@ -17,6 +17,9 @@ import { testClock } from "./clock.ts"
 
 const clock = testClock()
 
+/** The fixture's services are records, not listeners; the route probe is the one fact it stubs. */
+const answers = async (): Promise<boolean> => true
+
 /**
  * The two-tab proof: two workstream records, allocated by the real ledger, get
  * disjoint port blocks and preview URLs that each name their own tab's port.
@@ -107,12 +110,14 @@ test("two tabs hold different port blocks, preview URLs and databases", async ()
       id: "ws-alpha",
       home,
       host: "macbook-pro.tailbd1623.ts.net",
+      probe: answers,
       now: clock.iso(43200000),
     })
     const betaPreview = await createPreview({
       id: "ws-beta",
       home,
       host: "macbook-pro.tailbd1623.ts.net",
+      probe: answers,
       now: clock.iso(43200000),
     })
 
@@ -150,6 +155,7 @@ test("touching one tab ages only that tab, and an idle tab keeps its block and U
       id: "ws-alpha",
       home,
       host: "host.ts.net",
+      probe: answers,
       now: at,
       idleTtlSeconds: 60,
     })
@@ -157,6 +163,7 @@ test("touching one tab ages only that tab, and an idle tab keeps its block and U
       id: "ws-beta",
       home,
       host: "host.ts.net",
+      probe: answers,
       now: at,
       idleTtlSeconds: 60,
     })

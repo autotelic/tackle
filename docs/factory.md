@@ -273,8 +273,9 @@ the stack creates the bench. **Current:** only the board's host-services `up` se
 `CONSTRAINT_PORT`; `ensureBench` does not, so its fork keeps the seeded port.
 Workstreams differ by **port**, not subdomain, because the app owns its subdomains for tenants.
 
-The route table is reality, not the declaration: `BenchProviderWith` writes a row after a bench
-reconciles and removes it on delete. The `Macbook` resource starts the proxy as a user LaunchAgent
+The route table is reality, not the declaration: `BenchProviderWith` reconciles a row through
+`upsertRoute`, which probes the bench's loopback port and writes the row only while it answers
+(and drops the old row when it does not), and removes the row on delete. The `Macbook` resource starts the proxy as a user LaunchAgent
 and generates the DNS daemon; the resolver's root step is reported, not faked. Tailscale's split-DNS
 entry is fleet-wide, while `/etc/resolver/<domain>` is the per-Mac fallback.
 

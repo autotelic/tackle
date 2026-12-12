@@ -16,6 +16,8 @@
  *   the option is ignored.
  * - The TTL is recorded, not slept on. `createPreview` writes an expiry, a sweeper stops idle
  *   stacks, and `pin` removes the expiry for a preview a human is still using.
+ * - The route is re-probed, not trusted. `upsertRoute` writes a row only while the UI port
+ *   answers, so a record that says `healthy` but whose process died cannot leave a live route.
  *
  * Refusals are the point. A missing workstream record, no `ui` service, no port, no healthy
  * probe, or no host each produce a `PreviewRefused` with the missing fact named — never a URL
@@ -26,7 +28,7 @@ import { mkdir, readFile, readdir, unlink, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { discoverTailnet } from "../tailnet.ts"
 import { hostPortOf } from "./ports.ts"
-import { readRoutes, removeRoute, upsertRoute } from "../provider/routes.ts"
+import { removeRoute, upsertRoute, type RouteRecord } from "../provider/routes.ts"
 import {
   downHostServices,
   environmentDir,
@@ -71,13 +73,13 @@ export const DEFAULT_IDLE_TTL_SECONDS = 15 * 60
 export interface PreviewOptions {
   readonly id: string
   readonly home?: string | undefined
-  /** Parsed by the CLI for compatibility; previews no longer mint credentials. */
-  readonly tokenCommand?: string | undefined
   readonly idleTtlSeconds?: number | undefined
   readonly pin?: boolean | undefined
   /** Injected in tests: the host to bind to when the record carries no bench domain. */
   readonly host?: string | undefined
   readonly now?: string | undefined
+  /** Injected in tests: whether the route answers; the default probes the UI port. */
+  readonly probe?: ((record: RouteRecord) => Promise<boolean>) | undefined
 }
 
 export const previewFile = (input: {
@@ -173,7 +175,8 @@ const routeUrl = (host: string, port: number): string => `https://${host}:${Stri
  * Create (or refresh) the workstream's preview and its one live route.
  *
  * A refresh rewrites the same route row; the route is the proxy's reality, so a second call
- * after a bench moved ports leaves exactly one row at the new port.
+ * after a bench moved ports leaves exactly one row at the new port. A refresh whose UI port no
+ * longer answers removes the row and the record instead of advertising a dead URL.
  */
 export const createPreview = async (options: PreviewOptions): Promise<Preview> => {
   const workstream = await readWorkstream({ id: options.id, home: options.home })
@@ -200,7 +203,25 @@ export const createPreview = async (options: PreviewOptions): Promise<Preview> =
 
   const pinned = options.pin ?? false
   const url = routeUrl(host, port)
-  const preview = await writePreview({
+  const written = await upsertRoute(
+    {
+      id: options.id,
+      host,
+      port,
+      url,
+      backend: workstream.bench?.backend ?? "local",
+      updatedAt: now,
+    },
+    options.home,
+    options.probe === undefined ? {} : { probe: options.probe },
+  )
+  // A route is written only when its port answers. A preview that would advertise a dead URL is
+  // refused, and the old record goes with the row so `list` cannot show it either.
+  if (!written) {
+    await removePreview({ id: options.id, home: options.home })
+    throw new PreviewRefused(`ui service for ${options.id} does not answer on port ${String(port)}`)
+  }
+  return writePreview({
     home: options.home,
     preview: {
       version: 1,
@@ -215,18 +236,6 @@ export const createPreview = async (options: PreviewOptions): Promise<Preview> =
       expiresAt: pinned ? null : expiryOf({ lastActivityAt: now, idleTtlSeconds }),
     },
   })
-  await upsertRoute(
-    {
-      id: options.id,
-      host,
-      port,
-      url,
-      backend: workstream.bench?.backend ?? "local",
-      updatedAt: now,
-    },
-    options.home,
-  )
-  return preview
 }
 
 /** Record that a reader opened the preview, which restarts the idle clock. */

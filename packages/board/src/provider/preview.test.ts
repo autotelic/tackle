@@ -1,5 +1,5 @@
 import { expect, test } from "vitest"
-import { parseHostPort, routeOf, routeTable, urlOfPreview } from "./preview.ts"
+import { parseHostPort, routeOf } from "./preview.ts"
 
 test("a host-port preview is a route, and the URL keeps the port", () => {
   const preview = { kind: "hostPort" as const, host: "app.shaktitrees.localhost", port: 32100 }
@@ -8,7 +8,6 @@ test("a host-port preview is a route, and the URL keeps the port", () => {
     port: 32100,
     url: "https://app.shaktitrees.localhost:32100",
   })
-  expect(urlOfPreview(preview)).toBe("https://app.shaktitrees.localhost:32100")
 })
 
 test("a provider URL is opaque and stays exactly as the provider gave it", () => {
@@ -18,19 +17,6 @@ test("a provider URL is opaque and stays exactly as the provider gave it", () =>
     port: 443,
     url: "https://8080-abc.aws-us-east-1.archil.app",
   })
-  expect(urlOfPreview(preview)).toBe("https://8080-abc.aws-us-east-1.archil.app")
-})
-
-test("the route table is reality: one row per workstream that has a preview", () => {
-  expect(
-    routeTable([
-      { id: "a", preview: { kind: "hostPort", host: "h", port: 32100 } },
-      { id: "b", preview: { kind: "providerUrl", url: "https://x.test" } },
-    ]),
-  ).toEqual([
-    { id: "a", host: "h", port: 32100, url: "https://h:32100" },
-    { id: "b", host: "x.test", port: 443, url: "https://x.test" },
-  ])
 })
 
 test("Host parsing keeps the port and refuses nonsense", () => {

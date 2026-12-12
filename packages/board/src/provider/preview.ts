@@ -24,18 +24,6 @@ export const routeOf = (preview: Preview): Route | undefined => {
   return { host: preview.host, port: preview.port, url: urlOf(preview) }
 }
 
-export const urlOfPreview = (preview: Preview): string =>
-  preview.kind === "providerUrl" ? preview.url : urlOf(preview)
-
-/** The ledger's preview rows, as the proxy's route table. Reality, not the declaration. */
-export const routeTable = (
-  rows: ReadonlyArray<{ readonly id: string; readonly preview: Preview }>,
-): ReadonlyArray<Route & { readonly id: string }> =>
-  rows.flatMap((row) => {
-    const route = routeOf(row.preview)
-    return route === undefined ? [] : [{ ...route, id: row.id }]
-  })
-
 /** `host:port`, for a proxy that must preserve the Host header exactly. */
 export const parseHostPort = (
   value: string,

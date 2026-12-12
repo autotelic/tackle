@@ -1,5 +1,6 @@
 import { mkdir, open, readFile, rename, stat, unlink, writeFile } from "node:fs/promises"
 import { randomUUID } from "node:crypto"
+import { connect } from "node:net"
 import { dirname, join } from "node:path"
 import { Data, Effect } from "effect"
 import { factoryHome } from "./config.ts"
@@ -93,10 +94,55 @@ const withRoutesLock = async <A>(home: string, body: () => Promise<A>): Promise<
   throw new RoutesError({ message: "routes: timed out waiting for the lock" })
 }
 
-export const upsertRoute = async (record: RouteRecord, home = factoryHome()): Promise<void> =>
+/**
+ * Whether a local route's front door answers. The proxy forwards to loopback, so that is the
+ * address the route claims; a hosted route is opaque and belongs to its provider.
+ */
+export const routeAnswers = (record: RouteRecord): Promise<boolean> => {
+  if (record.backend !== "local") return Promise.resolve(true)
+  if (!Number.isInteger(record.port) || record.port < 1 || record.port > 65_535)
+    return Promise.resolve(false)
+  return new Promise((resolve) => {
+    const socket = connect({ port: record.port, host: "127.0.0.1", timeout: 800 })
+    let settled = false
+    const finish = (answer: boolean): void => {
+      if (settled) return
+      settled = true
+      socket.destroy()
+      resolve(answer)
+    }
+    socket.once("connect", () => finish(true))
+    socket.once("timeout", () => finish(false))
+    socket.once("error", () => finish(false))
+  })
+}
+
+export interface UpsertRouteOptions {
+  /** Injected in tests; the default probes the route's loopback port. */
+  readonly probe?: ((record: RouteRecord) => Promise<boolean>) | undefined
+}
+
+/**
+ * Write a route only while it answers.
+ *
+ * The ledger is the proxy's reality, so reconcile re-probes before it writes: a bench with no
+ * front door (a headless workstream) or a stopped service must not leave a row the proxy will
+ * forward into nothing. A dead row for the same id is removed in the same locked write, which is
+ * why this is the only place routes are written.
+ *
+ * @returns whether the route was written; a caller that advertised a URL may need to refuse.
+ */
+export const upsertRoute = async (
+  record: RouteRecord,
+  home = factoryHome(),
+  options: UpsertRouteOptions = {},
+): Promise<boolean> =>
   withRoutesLock(home, async () => {
     const rows = await readRoutes(home)
-    await writeRoutes([...rows.filter((row) => row.id !== record.id), record], home)
+    const answers = await (options.probe ?? routeAnswers)(record)
+    const kept = rows.filter((row) => row.id !== record.id)
+    await writeRoutes(answers ? [...kept, record] : kept, home)
+    return answers
   })
 
 export const removeRoute = async (id: string, home = factoryHome()): Promise<void> =>

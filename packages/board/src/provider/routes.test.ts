@@ -2,7 +2,17 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, test } from "vitest"
-import { readRoutes, recordOf, removeRoute, routesFor, upsertRoute } from "./routes.ts"
+import {
+  readRoutes,
+  recordOf,
+  removeRoute,
+  routeAnswers,
+  routesFor,
+  upsertRoute,
+} from "./routes.ts"
+
+/** The fixture writes rows for ports nothing listens on; the probe is the one fact it stubs. */
+const answers = async (): Promise<boolean> => true
 
 const withHome = async (body: (home: string) => Promise<void>) => {
   const root = mkdtempSync(join(tmpdir(), "stack-routes-"))
@@ -23,8 +33,8 @@ test("a reconciled bench writes one route, and re-reconciling replaces it", () =
     })
     expect(route).toBeDefined()
     if (route === undefined) return
-    await upsertRoute(route, home)
-    await upsertRoute({ ...route, updatedAt: "2026-12-10T01:00:00.000Z" }, home)
+    await upsertRoute(route, home, { probe: answers })
+    await upsertRoute({ ...route, updatedAt: "2026-12-10T01:00:00.000Z" }, home, { probe: answers })
     const rows = await readRoutes(home)
     expect(rows).toHaveLength(1)
     expect(rows[0]?.updatedAt).toBe("2026-12-10T01:00:00.000Z")
@@ -32,6 +42,37 @@ test("a reconciled bench writes one route, and re-reconciling replaces it", () =
       { host: "app.test", port: 32100, url: "https://app.test:32100" },
     ])
   }))
+
+test("a route is written only while its port answers, and a dead row is removed", () =>
+  withHome(async (home) => {
+    const route = recordOf({
+      id: "a",
+      backend: "local",
+      preview: { kind: "hostPort", host: "app.test", port: 32100 },
+    })
+    if (route === undefined) return
+    let up = true
+    const probe = async (): Promise<boolean> => up
+    expect(await upsertRoute(route, home, { probe })).toBe(true)
+    expect((await readRoutes(home)).map((row) => row.id)).toEqual(["a"])
+
+    up = false
+    expect(await upsertRoute(route, home, { probe })).toBe(false)
+    expect(await readRoutes(home)).toEqual([])
+  }))
+
+test("a hosted route is opaque: the default probe does not touch loopback", async () => {
+  expect(
+    await routeAnswers({
+      id: "hosted",
+      backend: "archil",
+      host: "8080-x.archil.app",
+      port: 443,
+      url: "https://8080-x.archil.app",
+      updatedAt: "2026-12-10T00:00:00.000Z",
+    }),
+  ).toBe(true)
+})
 
 test("removing a bench's route makes it stop resolving", () =>
   withHome(async (home) => {
@@ -46,8 +87,8 @@ test("removing a bench's route makes it stop resolving", () =>
       preview: { kind: "providerUrl", url: "https://b.test" },
     })
     if (a === undefined || b === undefined) return
-    await upsertRoute(a, home)
-    await upsertRoute(b, home)
+    await upsertRoute(a, home, { probe: answers })
+    await upsertRoute(b, home, { probe: answers })
     await removeRoute("a", home)
     expect((await readRoutes(home)).map((row) => row.id)).toEqual(["b"])
   }))
@@ -82,9 +123,9 @@ test("concurrent upserts keep every row", () =>
     const row = (id: string, port: number) =>
       recordOf({ id, backend: "local", preview: { kind: "hostPort", host: "bench.test", port } })!
     await Promise.all([
-      upsertRoute(row("alpha", 31_001), home),
-      upsertRoute(row("beta", 31_002), home),
-      upsertRoute(row("gamma", 31_003), home),
+      upsertRoute(row("alpha", 31_001), home, { probe: answers }),
+      upsertRoute(row("beta", 31_002), home, { probe: answers }),
+      upsertRoute(row("gamma", 31_003), home, { probe: answers }),
     ])
     const ids = (await readRoutes(home)).map((route) => route.id).sort()
     expect(ids).toEqual(["alpha", "beta", "gamma"])

@@ -64,21 +64,24 @@ Consequences:
 ## The tailnet URL flow
 
 A preview URL is an absolute URL on the tailnet's MagicDNS name that points at
-the workstream's `ui` port and carries a fresh dev token
-(`packages/board/src/factory/preview.ts`). The flow is one direction:
+the workstream's `ui` port (`packages/board/src/factory/preview.ts`). It carries
+no dev token: the app's own auth and the route are the facts the preview owns. The
+flow is one direction:
 
 1. `factory up` claims the port block and writes the environment record with
    `state: "up"` and the `ui` service's port.
 2. `createPreview` reads the workstream and its environment record, takes the
-   `ui` service's port, and resolves the host from `discoverTailnet()` (the
-   MagicDNS name, trailing dot trimmed) or from an injected `host` in tests.
-3. It mints a token from the app's own generator (`FACTORY_TOKEN_COMMAND`,
-   default `pnpm -s dev:token`) run in the worktree with `PORT` set, then writes
-   `http://<host>:<ui-port>/?token=<token>` into the preview record
-   (`<home>/environments/<id>.preview.json`). A refresh always mints a new
-   token: reusing a stale one is how a working URL turns into a 401.
-4. `factory down` marks the environment `state: "down"` and the URL stops resolving; a human with the tab open gets a dead page, not a "branch broke" page. The preview record
-   keeps the URL for history but it no longer resolves.
+   `ui` service's port (or the bench's `hostPort` when placement is recorded), and
+   resolves the host from the bench's domain, `discoverTailnet()` (the MagicDNS
+   name, trailing dot trimmed), or an injected `host` in tests.
+3. It probes the route through `upsertRoute` and writes
+   `https://<host>:<ui-port>` into the preview record
+   (`<home>/environments/<id>.preview.json`) only while that port answers. A
+   refused probe removes the stale route and record instead of advertising a URL
+   nobody can open.
+4. `factory down` marks the environment `state: "down"` and removes its live route;
+   a human with the tab open gets a dead page, not a "branch broke" page. The
+   preview record keeps the URL for history but it no longer resolves.
 
 The URL is written to the record, never only to a terminal log. A second tab
 reads the record, not the first tab's output.
@@ -112,10 +115,10 @@ would write, and derives each preview from its own record. It asserts that no
 port, no preview URL, no database and no schema is shared, and that touching one
 tab ages only that tab.
 
-| Workstream | ui    | rest  | db    | proxy | Preview URL                                           |
-| ---------- | ----- | ----- | ----- | ----- | ----------------------------------------------------- |
-| `ws-alpha` | 21000 | 21001 | 21002 | 21003 | `http://macbook-pro.tailbd1623.ts.net:21000/?token=…` |
-| `ws-beta`  | 21004 | 21005 | 21006 | 21007 | `http://macbook-pro.tailbd1623.ts.net:21004/?token=…` |
+| Workstream | ui    | rest  | db    | proxy | Preview URL                                   |
+| ---------- | ----- | ----- | ----- | ----- | --------------------------------------------- |
+| `ws-alpha` | 21000 | 21001 | 21002 | 21003 | `https://macbook-pro.tailbd1623.ts.net:21000` |
+| `ws-beta`  | 21004 | 21005 | 21006 | 21007 | `https://macbook-pro.tailbd1623.ts.net:21004` |
 
 The numbers are illustrative of the first two slots; the test asserts on the
 blocks the ledger actually hands out rather than hard-coding them. The fixture
@@ -135,11 +138,10 @@ the earlier host-services path:
 - `packages/board/src/factory/port-broker.ts` still exists and is exported from
   `factory/index.ts`, but nothing calls it; host ports on the current path come from the port
   block.
-- `packages/board/src/factory/preview.ts` still mints a dev token by running the app's own
-  generator (`FACTORY_TOKEN_COMMAND`, default `pnpm -s dev:token`) and writes
-  `http://<host>:<ui-port>/?token=<token>` into the preview record. This is the board's preview
-  path today; the cut that replaces it with the stack's `Bench` preview is not landed in this
-  tree.
+- `packages/board/src/factory/preview.ts` writes `https://<host>:<ui-port>` into the preview
+  record and upserts the same row into the provider's `routes.json`; it no longer mints a dev
+  token (`--token-command` is accepted and ignored). This is the board's host-services preview
+  path today; the stack's `Bench` reconcile writes the same ledger.
 
 **Target.** The stack's `Bench` provider owns the sandbox: `ensureBench` forks a golden on `msb`
 (local) or dispatches to a hosted client (E2B), and the control repo names the workstream's

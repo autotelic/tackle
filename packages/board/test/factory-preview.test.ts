@@ -32,6 +32,9 @@ import { testClock } from "./clock.ts"
 
 const clock = testClock()
 
+/** The fixture's stack is data, not a listener; the route probe is the one fact it stubs. */
+const answers = async (): Promise<boolean> => true
+
 const recordFor = (id: string, path: string) =>
   recordOf({
     id,
@@ -104,7 +107,12 @@ test("a preview uses the bench's domain and host port, and writes one route row"
         domain: "apps.test",
       },
     })
-    const preview = await createPreview({ id: "one", home, now: clock.iso(43200000) })
+    const preview = await createPreview({
+      id: "one",
+      home,
+      probe: answers,
+      now: clock.iso(43200000),
+    })
     expect(preview.host).toBe("apps.test")
     expect(preview.port).toBe(32100)
     expect(preview.port).not.toBe(environment.ports.ui)
@@ -148,8 +156,37 @@ test("a preview uses the bench's domain and host port, and writes one route row"
         },
       },
     })
-    await createPreview({ id: "one", home, now: clock.iso(43210000) })
+    await createPreview({ id: "one", home, probe: answers, now: clock.iso(43210000) })
     expect((await readRoutes(home)).map((row) => row.port)).toEqual([32200])
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test("a preview re-probes its route, and a dead port removes the stale row and record", async () => {
+  const home = await mkdtemp(join(tmpdir(), "factory-preview-"))
+  try {
+    await makeWorkstream({ home, id: "one" })
+    await createPreview({
+      id: "one",
+      home,
+      host: "host.ts.net",
+      probe: answers,
+      now: clock.iso(43200000),
+    })
+    expect(await readRoutes(home)).toHaveLength(1)
+
+    await expect(
+      createPreview({
+        id: "one",
+        home,
+        host: "host.ts.net",
+        probe: async () => false,
+        now: clock.iso(43210000),
+      }),
+    ).rejects.toThrow(/does not answer/u)
+    expect(await readRoutes(home)).toEqual([])
+    expect(await readPreview({ id: "one", home })).toBeUndefined()
   } finally {
     await rm(home, { recursive: true, force: true })
   }
@@ -163,6 +200,7 @@ test("a record without placement falls back to the legacy ui block, and removePr
       id: "legacy",
       home,
       host: "host.ts.net",
+      probe: answers,
       now: clock.iso(43200000),
     })
     expect(preview.host).toBe("host.ts.net")
@@ -227,6 +265,7 @@ test("an idle preview expires unless it is pinned, and touching restarts the clo
       home,
       host: "host.ts.net",
       idleTtlSeconds: 60,
+      probe: answers,
       now: clock.iso(43200000),
     })
     expect(isIdleExpired({ preview: created, now: clock.iso(43259000) })).toBe(false)
@@ -267,6 +306,7 @@ test("the sweeper stops only expired, unpinned previews and removes exactly thei
       home,
       host: "host.ts.net",
       idleTtlSeconds: 60,
+      probe: answers,
       now: clock.iso(43200000),
     })
     await createPreview({
@@ -275,6 +315,7 @@ test("the sweeper stops only expired, unpinned previews and removes exactly thei
       host: "host.ts.net",
       idleTtlSeconds: 60,
       pin: true,
+      probe: answers,
       now: clock.iso(43200000),
     })
     const stopped: Array<string> = []
