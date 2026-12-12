@@ -153,6 +153,9 @@ export const ensureBench = (
               guestPort,
               cpus: spec.resources.cpus,
               memoryMib: spec.resources.memoryMib,
+              ...(spec.resources.rootDiskMib === undefined
+                ? {}
+                : { rootDiskMib: spec.resources.rootDiskMib }),
               from: { name: spec.golden, checkpoint: "ready" },
             })
             yield* installEnv(msb, spec)

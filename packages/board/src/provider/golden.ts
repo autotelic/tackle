@@ -73,6 +73,9 @@ export const ensureGolden = (
         guestPort,
         cpus: spec.resources.cpus,
         memoryMib: spec.resources.memoryMib,
+        ...(spec.resources.rootDiskMib === undefined
+          ? {}
+          : { rootDiskMib: spec.resources.rootDiskMib }),
       })
       yield* installEnv(msb, spec)
       yield* runAll(msb, spec.id, spec.install)
