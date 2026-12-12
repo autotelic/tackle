@@ -28,9 +28,16 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # Model tests drive TypeScript through Bun (`tear test`); the properties in `pnpm test`
+      # do not, and stay on Node. The aggregate is deterministic — no model key, no judged
+      # engine — so it runs here beside the rest of the gate.
+      - uses: oven-sh/setup-bun@v2
+
       # format:check → typecheck → test → lexicon compat → catalog → every package's own
       # check → build.
       - run: pnpm check
+
+      - run: pnpm test:tear
 
       # The root rulebook, over exactly the tree jig's `plumb` engine reads. It was absent
       # while the scope and the config were still settling (MIGRATION.md item 6); the two

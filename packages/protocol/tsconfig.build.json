@@ -10,5 +10,5 @@
     "declarationMap": true,
     "sourceMap": true
   },
-  "exclude": ["src/**/*.test.ts", "src/fixture-support.ts"]
+  "exclude": ["src/**/*.test.ts", "src/**/*.pbt.ts", "src/**/*.tear.ts", "src/fixture-support.ts"]
 }

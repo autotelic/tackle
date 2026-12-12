@@ -1,3 +1,4 @@
+/* oxlint-disable plumb-effect/no-service-constructor-imports, plumb/require-safety-comment-for-type-assertion, plumb/no-reinterpret-cast, plumb/no-unsafe-dictionary-type -- a property test reads committed JSON fixtures and hands them to AJV; `makeAjv` is a test helper, not an Effect service, and the parsed values are exactly the untyped bytes the validator is there to judge. */
 /*
  * The factory formats are bytes on a seam, so an outside validator judges every one of them.
  *
@@ -15,11 +16,15 @@
  * every field. Types are erased, so only a generated value can be checked; a field that the
  * schema requires and the type omits would still pass here. `factory-schema.test.ts` pins the
  * committed fixtures, and this file pins the rules a new writer is most likely to break.
+ *
+ * It runs on `node:test`, not Bun: a property is deterministic, so the one runtime every
+ * checkout already has is enough. Only the model tests need tear's simulator, which runs
+ * TypeScript through Bun.
  */
+import assert from "node:assert/strict"
 import type { AnySchema, ValidateFunction } from "ajv"
-import { expect } from "bun:test"
 import { gen, property } from "@anomaly/tear/pbt"
-import { propTest } from "@anomaly/tear/pbt/bun"
+import { propTest } from "@anomaly/tear/pbt/node"
 import { loadJson, makeAjv } from "./fixture-support.ts"
 
 const ajv = makeAjv()
@@ -49,12 +54,12 @@ propTest(
   property(previewOf, (candidate, cx) => {
     cx.collect(candidate.kind)
     const bytes = JSON.parse(JSON.stringify(candidate)) as Record<string, unknown>
-    expect(preview(bytes), "a generated preview is accepted").toBe(true)
+    assert.equal(preview(bytes), true, "a generated preview is accepted")
     const swapped = {
       ...bytes,
       kind: candidate.kind === "hostPort" ? "providerUrl" : "hostPort",
     }
-    expect(preview(swapped), "a kind that disagrees with its fields is refused").toBe(false)
+    assert.equal(preview(swapped), false, "a kind that disagrees with its fields is refused")
   }),
 )
 
@@ -65,14 +70,16 @@ propTest(
   "a delivery requirement appears once",
   property(gen.constantFrom("checks", "review", "human-merge"), (requirement, cx) => {
     cx.collect(requirement)
-    expect(
+    assert.equal(
       delivery({ ...deliveryFixture, requires: [requirement] }),
+      true,
       "a single requirement is accepted",
-    ).toBe(true)
-    expect(
+    )
+    assert.equal(
       delivery({ ...deliveryFixture, requires: [requirement, requirement] }),
+      false,
       "a duplicated requirement is refused",
-    ).toBe(false)
+    )
   }),
 )
 
@@ -81,11 +88,17 @@ const benchFixture = loadJson("fixtures/factory/bench-spec.valid.json") as Recor
 propTest(
   "a bench front door is a usable port",
   property(gen.int(1, 65_535), (port, cx) => {
-    cx.collect(port === 65_535 ? "ceiling" : port === 1 ? "floor" : "middle")
-    expect(bench({ ...benchFixture, frontDoor: { guestPort: port, appPort: port } })).toBe(true)
-    expect(
+    const bucket = (candidate: number): string => {
+      if (candidate === 65_535) return "ceiling"
+      if (candidate === 1) return "floor"
+      return "middle"
+    }
+    cx.collect(bucket(port))
+    assert.equal(bench({ ...benchFixture, frontDoor: { guestPort: port, appPort: port } }), true)
+    assert.equal(
       bench({ ...benchFixture, frontDoor: { guestPort: 0, appPort: port } }),
+      false,
       "port 0 is refused",
-    ).toBe(false)
+    )
   }),
 )

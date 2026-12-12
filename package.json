@@ -11,6 +11,7 @@
     "test": "pnpm test:unit && pnpm test:integration",
     "test:unit": "pnpm --parallel --filter @autotelic/protocol --filter @autotelic/plumb --filter @autotelic/cutlist --filter @autotelic/standin --filter @autotelic/board-view run test",
     "test:integration": "pnpm -r --workspace-concurrency=1 --filter @autotelic/jig-cli --filter @autotelic/joggle --filter @autotelic/board --filter @autotelic/room --filter @autotelic/treadle run test",
+    "test:tear": "pnpm --filter @autotelic/protocol test:tear && pnpm --filter @autotelic/board test:tear",
     "herdr:test": "node --test herdr/factory/presence.test.mjs",
     "lint": "node scripts/lint.mjs",
     "lint:json": "node scripts/lint.mjs --format json",
