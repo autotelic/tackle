@@ -113,7 +113,8 @@ drives a real host through `@anomaly/tear/mbt`, and `tear test` runs TypeScript 
 each package's `test:tear` script, and the root `pnpm test:tear` aggregate. `pnpm test` stays
 Bun-free; CI installs Bun for the aggregate. Neither shape replaces the fixture pair: a property
 states a rule for every input, a model states one across action sequences, and a fixture states
-one exact verdict.
+one exact verdict. The models are `packages/protocol/src/mailbox.tear.ts` (the delivery state
+machine) and `packages/board/test/factory-routes.tear.ts` (the concurrent route table).
 
 ## Agent surfaces ship with the package
 
