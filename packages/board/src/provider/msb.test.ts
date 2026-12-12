@@ -89,7 +89,16 @@ test("fork names the source and the child's own port", async () => {
   const { calls, runner } = recorder()
   const msb = makeMsb({ runner })
   await run(msb.fork({ source: "golden", id: "bench-c", hostPort: 32108, guestPort: 8080 }))
-  expect(calls[0]).toEqual(["fork", "golden", "-n", "bench-c", "-p", "32108:8080"])
+  expect(calls[0]).toEqual([
+    "fork",
+    "golden",
+    "-n",
+    "bench-c",
+    "-p",
+    "32108:8080",
+    // A golden inherits the local host-backed resources; msb needs the explicit grant.
+    "--dangerously-inherit-resources",
+  ])
 })
 
 test("exec passes env and workdir before the sandbox name", async () => {
