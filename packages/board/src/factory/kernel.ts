@@ -116,7 +116,16 @@ const findingCount = (value: unknown): number | undefined => {
     )
     if (numeric.length > 0) return numeric.reduce((sum, entry) => sum + entry, 0)
   }
-  return undefined
+  // A per-engine findings object (`{ jig, joggle, cutlist }`): sum the counts each engine
+  // actually reports. `duplicatedDeclarations` is not a finding and is left out.
+  const perEngine = Object.values(record).flatMap((entry) => {
+    const engine = recordAt(entry)
+    if (engine === undefined) return []
+    return [engine.diagnostics, engine.errors, engine.problems, engine.findings]
+      .map(numberValue)
+      .filter((count): count is number => count !== undefined)
+  })
+  return perEngine.length === 0 ? undefined : perEngine.reduce((sum, count) => sum + count, 0)
 }
 
 const consolidatedCount = (value: unknown): number | undefined => {
@@ -234,9 +243,11 @@ const compressionOf = async (input: {
   }
   const effectBefore =
     effectValue(reported.effectBefore) ??
+    effectValue(recordAt(reported.effectReceipt)?.["before"]) ??
     effectCounts({ path: input.path, head: input.startHead, files: changedFiles })
   const effectAfter =
     effectValue(reported.effectAfter) ??
+    effectValue(recordAt(reported.effectReceipt)?.["after"]) ??
     effectCounts({ path: input.path, head: input.currentHead, files: changedFiles })
   return {
     ...(findingCount(reported.findingsBefore) === undefined
@@ -248,7 +259,9 @@ const compressionOf = async (input: {
     ...(consolidatedCount(reported.consolidated) === undefined
       ? {}
       : { consolidated: consolidatedCount(reported.consolidated) }),
-    deleted: numberValue(reported.deleted) ?? deleted,
+    deleted:
+      numberValue(reported.deleted) ??
+      (Array.isArray(reported.deleted) ? reported.deleted.length : deleted),
     locNet: numberValue(reported.locNet) ?? additions - deletions,
     generatedLocNet: numberValue(reported.generatedLocNet) ?? generatedLocNet,
     generatedFiles: numberValue(reported.generatedFiles) ?? generatedFiles,
@@ -1675,29 +1688,26 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   // A blocked report at or after the newest card is a hold even when this pass left nothing:
   // the event is the same open issue, and its answer is the card, not another retry.
   const parked = await reportHolds({ id: record.id, home: input.home })
+  // A proof-only compress pass touches no repo files, but its sidecar is the work the ready
+  // gate needs. It is not a no-op; the done path attaches the proof.
+  const proofWritten =
+    record.phase === "compress" &&
+    (await stat(compressReport).then(
+      () => true,
+      () => false,
+    ))
   const noWork =
     result.status === 0 &&
     currentHead === startHead &&
     changed.length === 0 &&
+    !proofWritten &&
     !(await producedDecision({ id: record.id, since: receipt.at, home: input.home }))
   if (noWork) {
-    // A proof-only compress pass touches no repo files, but its sidecar is the proof the
-    // ready gate needs. Do not drop the compress block just because the tree was unchanged.
-    const compressProof =
-      record.phase === "compress"
-        ? await compressionOf({
-            path: record.path,
-            startHead,
-            currentHead,
-            report: compressReport,
-          })
-        : undefined
     const failed: Receipt = {
       ...receipt,
       status: "failed",
       exit: 0,
       noWork: true,
-      ...(compressProof === undefined ? {} : { compress: compressProof }),
     }
     await writeReceipt({ id: record.id, receipt: failed, home: input.home })
     if (parked) {
