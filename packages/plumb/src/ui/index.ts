@@ -2,6 +2,7 @@ import { eslintCompatPlugin } from "@oxlint/plugins";
 
 import { noDeprecatedPartsRule } from "./rules/no-deprecated-parts.ts";
 import { noOffTokenColorRule } from "./rules/no-off-token-color.ts";
+import { noSlopCopyRule } from "./rules/no-slop-copy.ts";
 
 /**
  * Rules that read the catalog's lint manifest.
@@ -16,8 +17,9 @@ const plumbUiPlugin = eslintCompatPlugin({
 	rules: {
 		"no-deprecated-parts": noDeprecatedPartsRule,
 		"no-off-token-color": noOffTokenColorRule,
+		"no-slop-copy": noSlopCopyRule,
 	},
 });
 
 export default plumbUiPlugin;
-export { noDeprecatedPartsRule, noOffTokenColorRule };
+export { noDeprecatedPartsRule, noOffTokenColorRule, noSlopCopyRule };
