@@ -107,6 +107,9 @@ settings:
 
 catalogs:
   default:
+    '@anomaly/tear':
+      specifier: 0.3.1
+      version: 0.3.1
     '@biomejs/biome':
       specifier: 2.6.5
       version: 2.6.5
@@ -311,7 +314,7 @@ importers:
         version: 0.17.0(effect@4.2.1)
     devDependencies:
       '@anomaly/tear':
-        specifier: 0.3.1
+        specifier: 'catalog:'
         version: 0.3.1(effect@4.2.1)(typescript@7.0.2)(vitest@5.0.1(@opentelemetry/api@1.9.0)(@types/node@24.13.5)(vite@8.3.4(@types/node@24.13.5)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@effect/platform-node':
         specifier: 4.2.1
@@ -526,7 +529,7 @@ importers:
   packages/protocol:
     devDependencies:
       '@anomaly/tear':
-        specifier: 0.3.1
+        specifier: 'catalog:'
         version: 0.3.1(effect@4.2.1)(typescript@7.0.2)(vitest@5.0.1(@opentelemetry/api@1.9.0)(@types/node@24.13.5)(vite@8.3.4(@types/node@24.13.5)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@effect/tsgo':
         specifier: 'catalog:'
@@ -545,7 +548,7 @@ importers:
         version: 4.10.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.1(@opentelemetry/api@1.9.0)(@types/node@24.13.5)(vite@8.3.4(@types/node@24.13.5))
+        version: 5.0.1(@opentelemetry/api@1.9.0)(@types/node@24.13.5)(vite@8.3.4(@types/node@24.13.5)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
   packages/room:
     dependencies:

@@ -53,7 +53,7 @@
     "psychoscript": "0.17.0"
   },
   "devDependencies": {
-    "@anomaly/tear": "0.3.1",
+    "@anomaly/tear": "catalog:",
     "@effect/platform-node": "catalog:",
     "@effect/tsgo": "catalog:",
     "@effect/vitest": "catalog:",

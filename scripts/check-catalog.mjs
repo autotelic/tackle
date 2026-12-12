@@ -33,6 +33,7 @@ const WATCHED = [
   "pele",
   "vitest",
   "fast-check",
+  "@anomaly/tear",
   "ajv",
   "@types/node",
 ]
