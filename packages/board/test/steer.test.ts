@@ -9,6 +9,7 @@ import {
   appendSteer,
   readSteer,
   roomSteerFile,
+  scopeSteer,
   steerAttribution,
   steerFile,
   steerNotes,
@@ -116,6 +117,50 @@ test("a note file parses back into its actor/timestamped notes", async () => {
     ])
     // A hand-edited heading is skipped, not a reason to lose the notes around it.
     expect(steerNotes("# Steering — x\n\n## not a heading\n\nignored\n")).toEqual([])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+}, 20_000)
+
+test("a note a human appends mid-pass reaches the scoped file the receipt quotes", async () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-steer-mid-pass-"))
+  try {
+    const home = join(root, "home")
+    // A pass scopes the notes it starts with into a fresh per-pass file and hands the worker
+    // that path. A note written before the pass began lands in the scope; a note written after
+    // (`mid-pass`) must reach the same scope or steering only works before anyone knows enough.
+    await appendSteer({
+      id: "permissions-1862",
+      home,
+      note: { at: clock.iso(0), by: "human", text: "start with the refusal path" },
+    })
+    const scope = await scopeSteer({
+      id: "permissions-1862",
+      pass: 1,
+      since: clock.iso(0),
+      home,
+    })
+    expect(scope.kept).toBe(1)
+
+    // Mid-pass: a human appends to the canonical file while the worker is running. `appendSteer`
+    // fans the note into every live scope for the workstream.
+    await appendSteer({
+      id: "permissions-1862",
+      home,
+      note: { at: clock.iso(60_000), by: "human", text: "quote me mid pass" },
+    })
+
+    // The receipt reads the scoped file, so the mid-pass note is quoted, oldest first.
+    const quoted = await steerAttribution({
+      id: "permissions-1862",
+      home,
+      path: scope.path,
+    })
+    expect(quoted.map((note) => note.text)).toEqual([
+      "start with the refusal path",
+      "quote me mid pass",
+    ])
+    expect(quoted[1]?.by).toBe("human")
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
