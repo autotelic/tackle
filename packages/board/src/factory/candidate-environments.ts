@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process"
 import { existsSync } from "node:fs"
-import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises"
+import { readFile, readdir } from "node:fs/promises"
 import { join, resolve } from "node:path"
+import { writeJsonAtomic } from "../fs.ts"
 import { createRoom, roomDir, setRoomRuntime } from "@autotelic/room/store"
 import { startVmSupervisor } from "@autotelic/room/VmSupervisor"
 import { Data } from "effect"
@@ -167,10 +168,7 @@ export const writeCandidateEnvironment = async (input: {
       detail: String(decoded.failure),
     })
   const file = candidateEnvironmentFile({ id: decoded.success.id, home: input.home })
-  await mkdir(candidateEnvironmentDir(input.home), { recursive: true })
-  const temporary = file + ".tmp"
-  await writeFile(temporary, JSON.stringify(decoded.success, null, 2) + "\n")
-  await rename(temporary, file)
+  await writeJsonAtomic(file, decoded.success)
   return decoded.success
 }
 

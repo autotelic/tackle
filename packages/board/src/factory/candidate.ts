@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto"
-import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises"
+import { readFile, readdir } from "node:fs/promises"
 import { join } from "node:path"
+import { writeJsonAtomic } from "../fs.ts"
 import { Data, Match } from "effect"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
@@ -326,10 +327,7 @@ export const recordCandidate = async (input: {
   const decoded = Schema.decodeResult(Candidate)(merged)
   if (Result.isFailure(decoded))
     throw new CandidateRefused({ path, detail: String(decoded.failure) })
-  await mkdir(candidateDir(input.home), { recursive: true })
-  const temporary = path + ".tmp"
-  await writeFile(temporary, JSON.stringify(decoded.success, null, 2) + "\n")
-  await rename(temporary, path)
+  await writeJsonAtomic(path, decoded.success)
   return decoded.success
 }
 

@@ -1,5 +1,6 @@
 import { join } from "node:path"
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
+import { readFile } from "node:fs/promises"
+import { writeJsonAtomic } from "../fs.ts"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { humanLaneHold } from "./ledger.ts"
@@ -208,12 +209,7 @@ export const recordPassStart = async (input: {
   readonly home?: string | undefined
 }): Promise<void> => {
   const state = await readScheduleState({ home: input.home })
-  const path = scheduleStateFile(input.home)
-  await mkdir(join(input.home ?? factoryHome(), "fleet"), { recursive: true })
-  const temporary = path + ".tmp"
-  await writeFile(
-    temporary,
-    JSON.stringify({ lastStarted: { ...state.lastStarted, [input.id]: input.at } }, null, 2) + "\n",
-  )
-  await rename(temporary, path)
+  await writeJsonAtomic(scheduleStateFile(input.home), {
+    lastStarted: { ...state.lastStarted, [input.id]: input.at },
+  })
 }
