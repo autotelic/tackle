@@ -30,6 +30,7 @@ import {
   type RateLimit,
 } from "./limit.ts"
 import { notifyPass, type Notice } from "./notify.ts"
+import { chooseAccount, readModels } from "./models.ts"
 import { listReports } from "./report.ts"
 import { resolveRoom } from "./room-binding.ts"
 import { steerAttribution, steerFile, type SteerNote } from "./steer.ts"
@@ -310,6 +311,14 @@ export interface Receipt {
     readonly regressed: boolean
   }
   readonly compress?: CompressReport | undefined
+  /** The endpoint the control repo declared, when a `Models` artifact named one. */
+  readonly model?: string | undefined
+  /** The account this pass ran on, by declaration id (never the key). */
+  readonly account?: string | undefined
+  /** Tokens the harness reported for this pass; absent when the harness reported none. */
+  readonly tokens?: number | undefined
+  /** Dollar cost the harness reported; absent is unknown, not free. */
+  readonly costUsd?: number | undefined
   /**
    * The steering notes this pass worked under, quoted so a later review can say why a change
    * exists (`docs/factory-loop.md` §8). A steer is additive and unfenced, so it is never an
@@ -1312,6 +1321,22 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     const value = key.status === 0 ? key.stdout.trim() : ""
     if (value !== "") workerEnv.OPENCODE_API_KEY = value
   }
+  // The control repo declares the endpoint and its accounts; the kernel resolves a name to a
+  // key in its own environment and records only the account id. No account declaration means
+  // the pass keeps the environment it has, which is how a fresh checkout still works.
+  const models = await readModels({ home: input.home })
+  const chosen = models === undefined ? undefined : await chooseAccount({ models })
+  if (models !== undefined && chosen !== undefined) {
+    workerEnv.OPENCODE_API_KEY = chosen.key
+    workerEnv.FACTORY_MODELS_ID = models.id
+    workerEnv.FACTORY_MODEL_ACCOUNT = chosen.account.id
+  }
+  const runOn: Partial<Receipt> = {
+    ...(models?.model === undefined ? {} : { model: models.model }),
+    ...(chosen === undefined ? {} : { account: chosen.account.id }),
+  }
+  receipt = { ...receipt, ...runOn }
+  let harnessUsage: { readonly tokens: number; readonly costUsd: number } | undefined
   let result: ProcessResult
   if (kind !== undefined) {
     // The kernel owns the loop; the harness owns one session turn. The seam is called
@@ -1414,6 +1439,10 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
         },
         { bench: benchName },
       )
+      // The harness knows what the turn cost even when the pass fails or is blocked; record it
+      // before the terminal branch so the receipt does not read as free.
+      harnessUsage = { tokens: outcome.tokens, costUsd: outcome.costUsd }
+      receipt = { ...receipt, ...harnessUsage }
       // A bench-bound harness edits `/repo`, not the host checkout the kernel ships. Bring the
       // bench's staged diff back before the ship step; otherwise a completed pass reads as
       // no-work because the host tree never changed. A committed-in-bench change is a later

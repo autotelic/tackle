@@ -14,6 +14,7 @@ import * as Redacted from "effect/Redacted"
 import type { Reply } from "@alchemy.run/opencode"
 import type { RunSessionOptions, SessionOutcome } from "@autotelic/treadle"
 import { HarnessUnavailable } from "./harness.ts"
+import { readModels } from "./models.ts"
 import { msbRunner } from "../provider/msb.ts"
 import { MsbSandboxes } from "../provider/msb-sandboxes.ts"
 import { databasePathOf, LocalStorage } from "../provider/opencode-storage.ts"
@@ -50,13 +51,14 @@ export const modelIdOf = (input: OpenCodeHarnessInput, options: RunSessionOption
 /** The key and endpoint are a pair; taking one from each is how a wrong URL gets a 401. */
 export const endpointOf = (
   input: OpenCodeHarnessInput,
+  declared?: string | undefined,
 ): { key: string; apiKeyName: string; apiUrl: string } => {
   const openCodeKey = process.env["OPENCODE_API_KEY"] ?? ""
   if (openCodeKey !== "")
     return {
       key: openCodeKey,
       apiKeyName: "OPENCODE_API_KEY",
-      apiUrl: input.apiUrl ?? process.env["FACTORY_OPENCODE_API_URL"] ?? openCodeGo,
+      apiUrl: input.apiUrl ?? process.env["FACTORY_OPENCODE_API_URL"] ?? declared ?? openCodeGo,
     }
   const openRouterKey = process.env["OPENROUTER_API_KEY"] ?? ""
   if (openRouterKey !== "")
@@ -64,13 +66,20 @@ export const endpointOf = (
       key: openRouterKey,
       apiKeyName: "OPENROUTER_API_KEY",
       apiUrl:
-        input.apiUrl ?? process.env["FACTORY_OPENCODE_API_URL"] ?? "https://openrouter.ai/api/v1",
+        input.apiUrl ??
+        process.env["FACTORY_OPENCODE_API_URL"] ??
+        declared ??
+        "https://openrouter.ai/api/v1",
     }
   const openAiKey = process.env["OPENAI_API_KEY"] ?? ""
   return {
     key: openAiKey,
     apiKeyName: "OPENAI_API_KEY",
-    apiUrl: input.apiUrl ?? process.env["FACTORY_OPENCODE_API_URL"] ?? "https://api.openai.com/v1",
+    apiUrl:
+      input.apiUrl ??
+      process.env["FACTORY_OPENCODE_API_URL"] ??
+      declared ??
+      "https://api.openai.com/v1",
   }
 }
 
@@ -125,6 +134,75 @@ const assistantTextOf = (messages: Reply["messages"]): string =>
     )
     .join("\n")
 
+/**
+ * The accounting one pass's assistant steps report.
+ *
+ * OpenCode stores it on each `assistant` row of the transcript
+ * (`~/.factory/opencode/<home>.sqlite`, table `session_message`) as
+ * `tokens: { input, output, reasoning, cache: { read, write } }` plus a top-level
+ * `cost`. `tokens` here is the single count `SessionOutcome` wants: treadle takes pi's
+ * `stats.tokens.total`, which is input plus output. Reasoning and cache reads/writes stay
+ * separate because providers disagree on whether they are already inside input/output, so
+ * adding them could count the same tokens twice.
+ */
+export interface PassUsage {
+  readonly tokens: number
+  readonly input: number
+  readonly output: number
+  readonly reasoning: number
+  readonly cacheRead: number
+  readonly cacheWrite: number
+  readonly costUsd: number
+}
+
+const countOf = (value: unknown): number =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0
+
+const objectOf = (value: unknown): Record<string, unknown> | undefined =>
+  typeof value === "object" && value !== null ? (value as Record<string, unknown>) : undefined
+
+/**
+ * Sum usage over a pass's assistant messages. A missing or unusable field contributes 0 for
+ * that field alone; nothing is inferred from another field or from a price table.
+ */
+export const usageOf = (messages: Reply["messages"]): PassUsage => {
+  let input = 0
+  let output = 0
+  let reasoning = 0
+  let cacheRead = 0
+  let cacheWrite = 0
+  let costUsd = 0
+  let assistants = 0
+  let everyStepPriced = true
+  for (const message of messages) {
+    if (message.type !== "assistant") continue
+    assistants += 1
+    const tokens = objectOf(message["tokens"])
+    const cache = objectOf(tokens?.["cache"])
+    input += countOf(tokens?.["input"])
+    output += countOf(tokens?.["output"])
+    reasoning += countOf(tokens?.["reasoning"])
+    cacheRead += countOf(cache?.["read"])
+    cacheWrite += countOf(cache?.["write"])
+    // A step without a finite `cost` is unpriced, not free: a partial sum would make a
+    // session look cheaper than it was, and inventing a price from tokens is worse. Report
+    // 0 and let the reader know the accounting is absent. OpenCode Go bills its usage into
+    // the subscription, so an all-zero cost reported by every step is a genuine $0.
+    const cost = message["cost"]
+    if (typeof cost === "number" && Number.isFinite(cost) && cost >= 0) costUsd += cost
+    else everyStepPriced = false
+  }
+  return {
+    tokens: input + output,
+    input,
+    output,
+    reasoning,
+    cacheRead,
+    cacheWrite,
+    costUsd: assistants === 0 || !everyStepPriced ? 0 : costUsd,
+  }
+}
+
 /** What a later prompt added, found by the first message of the first answer. */
 const sliceFrom = (messages: Reply["messages"], firstId: string | undefined): Reply["messages"] => {
   if (firstId === undefined) return messages
@@ -136,12 +214,16 @@ export const openCodeHarness = async (
   input: OpenCodeHarnessInput,
   options: RunSessionOptions,
 ): Promise<SessionOutcome> => {
-  const endpoint = endpointOf(input)
+  // The control repo's `Models` resource names the endpoint; the kernel has already resolved
+  // the account it chose into OPENCODE_API_KEY. Absent a declaration, the built-in endpoint
+  // and the environment's keys are the fallback.
+  const models = await readModels({ env: process.env })
+  const endpoint = endpointOf(input, models?.inference.apiUrl)
   if (endpoint.key === "")
     throw new HarnessUnavailable({
       kind: "opencode",
       message:
-        "no model key: set OPENCODE_API_KEY, OPENROUTER_API_KEY or OPENAI_API_KEY in the host environment",
+        "no model key: declare a Models account whose keyEnv is set, or set OPENCODE_API_KEY, OPENROUTER_API_KEY or OPENAI_API_KEY",
     })
 
   const started = Date.now()
@@ -234,6 +316,7 @@ export const openCodeHarness = async (
     )
 
     const assistant = reply.messages.filter((message) => message.type === "assistant").length
+    const usage = usageOf(reply.messages)
     // The kernel asks for one log per pass. Honouring it keeps a pass's transcript
     // addressable; the bench-wide file kept only the last pass's.
     const logPath = options.logPath
@@ -246,10 +329,10 @@ export const openCodeHarness = async (
       durationMs: Date.now() - started,
       logPath,
       lastAssistantText: reply.text,
-      // The harness's own accounting is not on the reply; the kernel's wall-clock cap still
-      // applies, and a provider bill is read from the provider, not guessed here.
-      costUsd: 0,
-      tokens: 0,
+      // Summed from the transcript's assistant steps, which is the only accounting the
+      // harness has. The kernel's wall-clock cap still applies; a missing field stays 0.
+      costUsd: usage.costUsd,
+      tokens: usage.tokens,
     }
   } catch (cause) {
     if (cause instanceof HarnessUnavailable) throw cause
