@@ -15,7 +15,7 @@ export const RoomJournal = Schema.Struct({
 })
 
 /** The lifecycle verbs the board exposes under `POST /rooms/:id/<action>`. */
-export const RoomAction = Schema.Literals(["start", "up", "pause", "resume", "down"])
+export const RoomAction = Schema.Literals(["up", "pause", "resume", "down"])
 export type RoomAction = typeof RoomAction.Type
 
 /** One room as the board serves it. Absent fields are ones the board did not know. */
@@ -26,16 +26,7 @@ export const RoomRecord = Schema.Struct({
   branch: Schema.optional(Schema.String),
   worktree: Schema.optional(Schema.String),
   port: Schema.optional(Schema.Finite),
-  socket: Schema.optional(Schema.String),
   session: Schema.optional(Schema.NullOr(RoomJournal)),
-  vm: Schema.optional(
-    Schema.NullOr(
-      Schema.Struct({
-        state: Schema.String,
-        pid: Schema.optional(Schema.Finite),
-      }),
-    ),
-  ),
   /**
    * The board's own preview route, present only when the service answered a probe.
    *

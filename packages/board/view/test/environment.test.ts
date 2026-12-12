@@ -175,7 +175,6 @@ const lane = {
   state: "open",
   runtime: { kind: "worktree", path: "/Users/togmund/autotelic/.room/shakti-perms-spike/worktree" },
   port: null,
-  vmPort: null,
   services: [],
   preview: null,
   observedAt: "2026-11-22T12:00:00.000Z",

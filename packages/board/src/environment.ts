@@ -1,7 +1,7 @@
 import { Option } from "effect"
 import { resolve } from "node:path"
 import type { ServiceObservation } from "@autotelic/room/Service"
-import { previewOf, previewRoute } from "./preview.ts"
+import { previewOf } from "./preview.ts"
 import type { Session } from "./sessions.ts"
 import type { Tailnet } from "./tailnet.ts"
 
@@ -23,9 +23,9 @@ export interface EnvironmentMachine {
   readonly dnsName: string | undefined
 }
 
-/** How the workstream's code is held: a host worktree or an agentOS VM over one. */
+/** How the workstream's code is held: a host worktree, which is what a room binds. */
 export interface EnvironmentRuntime {
-  readonly kind: "worktree" | "agentos"
+  readonly kind: "worktree"
   readonly path: string
 }
 
@@ -59,13 +59,6 @@ export interface RoomServiceObservation extends EnvironmentService {
   readonly worktree: string
 }
 
-/** A room whose service answers inside an agentOS VM; the board asks the supervisor. */
-export interface RoomVmPreview {
-  readonly worktree: string
-  readonly room: string
-  readonly port: number
-}
-
 /** The session working this workstream: the projection's own match, not a guess. */
 export interface EnvironmentAgent {
   readonly session: string
@@ -78,8 +71,6 @@ export interface Environment {
   readonly machine: EnvironmentMachine | null
   readonly runtime: EnvironmentRuntime
   readonly port: EnvironmentPort | null
-  /** The guest port a VM service answers on; null for a local room. */
-  readonly vmPort: number | null
   readonly services: ReadonlyArray<EnvironmentService>
   readonly agent: EnvironmentAgent | null
   /**
@@ -131,7 +122,6 @@ const agentOf = (
 /** What the room facts say about one directory, whichever record names it. */
 interface Placement {
   readonly port: EnvironmentPort | null
-  readonly vmPort: number | null
   readonly services: ReadonlyArray<EnvironmentService>
   readonly preview: string | null
 }
@@ -152,30 +142,22 @@ const placementOf = (input: {
   readonly route: string
   readonly leases: ReadonlyArray<RoomPortLease>
   readonly services: ReadonlyArray<RoomServiceObservation>
-  readonly vmPreviews: ReadonlyArray<RoomVmPreview>
   readonly pathKey: (path: string) => string
 }): Placement => {
   const key = input.pathKey(input.path)
   const lease = input.leases.find((entry) => input.pathKey(entry.worktree) === key)
   const observed = input.services.filter((entry) => input.pathKey(entry.worktree) === key)
-  const vm = input.vmPreviews.find((entry) => input.pathKey(entry.worktree) === key)
   return {
     port:
       lease === undefined
         ? null
         : { room: lease.room, number: lease.number, leasedAt: lease.leasedAt },
-    vmPort: vm?.port ?? null,
     // A room that declares no service contributes no element, and an observed service keeps
     // the status the probe earned. The worktree is the join's evidence, not a served field.
     services: observed.map(({ worktree: _worktree, ...service }) => service),
     // The rule lives with the route: a preview is advertised only for a service a probe found
-    // answering, never for one that merely declared itself. A VM service has no host lease to
-    // probe here yet; the route is advertised from the recorded guest port, and a service that
-    // is down answers 502 at the route.
-    preview:
-      vm === undefined
-        ? Option.getOrNull(previewOf({ workstream: input.route, services: observed }))
-        : previewRoute(input.route),
+    // answering, never for one that merely declared itself.
+    preview: Option.getOrNull(previewOf({ workstream: input.route, services: observed })),
   }
 }
 
@@ -191,9 +173,6 @@ export const environmentsOf = (input: {
   readonly tailnet: Tailnet
   readonly leases?: ReadonlyArray<RoomPortLease> | undefined
   readonly services?: ReadonlyArray<RoomServiceObservation> | undefined
-  readonly vmPreviews?: ReadonlyArray<RoomVmPreview> | undefined
-  /** Room worktrees, so a bound workstream reports agentos even before it declares a service. */
-  readonly rooms?: ReadonlyArray<{ readonly worktree: string }> | undefined
   /**
    * How two names for the same directory are compared; a plain resolve by default.
    *
@@ -206,21 +185,16 @@ export const environmentsOf = (input: {
   const machine = Option.getOrNull(machineOf(input.tailnet))
   const leases = input.leases ?? []
   const services = input.services ?? []
-  const vmPreviews = input.vmPreviews ?? []
-  const rooms = input.rooms ?? []
   const pathKey = input.pathKey ?? resolve
   return input.workstreams.map((record) => ({
     workstream: record.id,
     machine,
-    runtime: rooms.some((room) => pathKey(room.worktree) === pathKey(record.path))
-      ? { kind: "agentos" as const, path: record.path }
-      : { kind: "worktree" as const, path: record.path },
+    runtime: { kind: "worktree" as const, path: record.path },
     ...placementOf({
       path: record.path,
       route: record.id,
       leases,
       services,
-      vmPreviews,
       pathKey,
     }),
     agent: Option.getOrNull(agentOf(input.sessions, record.id)),
@@ -248,7 +222,6 @@ export interface CandidateEnvironmentView {
   readonly state: string
   readonly runtime: EnvironmentRuntime
   readonly port: EnvironmentPort | null
-  readonly vmPort: number | null
   readonly services: ReadonlyArray<EnvironmentService>
   readonly preview: string | null
   readonly observedAt: string
@@ -277,7 +250,6 @@ export const candidateEnvironmentsOf = (input: {
   }>
   readonly leases?: ReadonlyArray<RoomPortLease> | undefined
   readonly services?: ReadonlyArray<RoomServiceObservation> | undefined
-  readonly vmPreviews?: ReadonlyArray<RoomVmPreview> | undefined
   readonly pathKey?: ((path: string) => string) | undefined
   readonly observedAt: string
 }): ReadonlyArray<CandidateEnvironmentView> => {
@@ -291,17 +263,12 @@ export const candidateEnvironmentsOf = (input: {
     head: candidate.head,
     label: candidate.label,
     state: candidate.state,
-    runtime: (input.vmPreviews ?? []).some(
-      (preview) => pathKey(preview.worktree) === pathKey(candidate.path),
-    )
-      ? { kind: "agentos" as const, path: candidate.path }
-      : { kind: "worktree" as const, path: candidate.path },
+    runtime: { kind: "worktree" as const, path: candidate.path },
     ...placementOf({
       path: candidate.path,
       route: candidate.id,
       leases: input.leases ?? [],
       services: input.services ?? [],
-      vmPreviews: input.vmPreviews ?? [],
       pathKey,
     }),
     observedAt: input.observedAt,

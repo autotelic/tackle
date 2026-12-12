@@ -58,8 +58,10 @@ so the product runtime has a home that is not the AgentOS room.
 - Continuity across passes is the conversation's, not the handoff line's. The continuity note
   (`$FACTORY_CONTINUITY`) is still seeded from the ticket, the last commit and the previous
   receipt; it is the pass's contract, not the transcript.
-- The room's VM, `room run`, and `room vm *` still exist in `@autotelic/room` and are still used
-  by candidate environments and the Alchemy inventory. The factory kernel no longer calls them.
+- The room's VM, `room run`, and `room vm *` still exist in `@autotelic/room` as library
+  commands, but `board` no longer imports them: candidate environments do not start a supervisor,
+  the Alchemy room inventory is deleted, and the board's `/rooms/<id>/start` action and
+  `factory candidate new --vm` / `--no-vm` flags are gone. A room is a directory binding.
 - A record written with `room` decodes unchanged. A record without one decodes unchanged too.
-- `docs/testing.md`'s warning about concurrent room VMs now applies to candidate environments,
-  not to the kernel's test suite.
+- `docs/testing.md`'s warning about concurrent room VMs no longer applies to the board: nothing in
+  it boots a guest.

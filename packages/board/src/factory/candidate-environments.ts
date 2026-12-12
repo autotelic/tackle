@@ -2,8 +2,7 @@ import { spawnSync } from "node:child_process"
 import { existsSync } from "node:fs"
 import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises"
 import { join, resolve } from "node:path"
-import { createRoom, roomDir, setRoomRuntime } from "@autotelic/room/store"
-import { startVmSupervisor } from "@autotelic/room/VmSupervisor"
+import { createRoom } from "@autotelic/room/store"
 import { Data } from "effect"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
@@ -22,9 +21,9 @@ import { factoryHome, readWorkstream } from "./store.ts"
  * very pass it was created for.
  *
  * Creating one goes through the room store rather than a second copy of it. `board` already
- * depends on `@autotelic/room` for the port lease, the service probe and the VM supervisor, so
- * the direction of that dependency is the one the seam allows: a candidate is a room the factory
- * asked for, and `room vm start` can take it from there.
+ * depends on `@autotelic/room` for the port lease and the service probe, so the direction of that
+ * dependency is the one the seam allows: a candidate is a room the factory asked for, and the
+ * room is its checkout — no guest boots with it (ADR 0028).
  */
 
 /** The three states a candidate can be in. A dropped candidate is folded, never deleted. */
@@ -222,8 +221,6 @@ export const createCandidateEnvironment = async (input: {
   readonly roomRoot: string
   readonly home?: string | undefined
   readonly at?: string | undefined
-  /** Start the candidate room's agentOS supervisor. The CLI defaults this on. */
-  readonly vm?: boolean | undefined
 }): Promise<CandidateEnvironment> => {
   const workstream = await readWorkstream({ id: input.workstream, home: input.home })
   if (workstream === undefined)
@@ -283,19 +280,6 @@ export const createCandidateEnvironment = async (input: {
   // worktree above was reused for the same reason.
   if (!room.ok && room.error !== "RoomAlreadyExists")
     throw new CandidateEnvironmentRefused({ id, detail: "RoomRefused: " + room.error })
-  if (input.vm === true) {
-    const started = await startVmSupervisor({
-      root,
-      id,
-      worktree: path,
-      stateDir: roomDir({ root, id }),
-    })
-    if (!started.ok)
-      throw new CandidateEnvironmentRefused({ id, detail: "VmFailed: " + started.reason })
-    const runtime = await setRoomRuntime({ root, id, runtime: { kind: "agentos" } })
-    if (!runtime.ok)
-      throw new CandidateEnvironmentRefused({ id, detail: "RuntimeRefused: " + runtime.error })
-  }
   const at = input.at ?? new Date().toISOString()
   return writeCandidateEnvironment({
     record: {

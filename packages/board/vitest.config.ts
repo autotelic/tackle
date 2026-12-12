@@ -9,7 +9,7 @@ import { defineConfig } from "vitest/config"
  * suite" -- the files run without the view package's root, so the gate was red on
  * trunk for a directory that is not this package's to run.
  *
- * The integration suites spawn detached board processes and room VMs; their startup
+ * The integration suites spawn detached board processes and git worktrees; their startup
  * can take longer than vitest's 5s default on a loaded machine. Per-test overrides
  * remain where a case needs more (or less) than this floor.
  *

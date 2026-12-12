@@ -128,11 +128,10 @@ aggregates, views, policies, projections, streams, sagas, and queries (`dist/lib
   classes. `packages/board/test/alchemy-plan.test.ts` plans the stack under the Alchemist
   runtime and asserts the Worker and `RoomModel.RoomAggregate` / `RoomView` bindings. The
   authoring path still uses local state, so the plan needs no Cloudflare credentials.
-- **The room inventory.** `packages/board/src/alchemy/Room.ts` declares `Tackle.Room` and
-  `Tackle.RoomMachine`. The first calls `readRoom` / `createRoom` / `Worktree.ensure` and
-  retains its worktree on delete; the second calls `ensureVmSupervisor` / `readVmStatus` /
-  `stopVmSupervisor`. ADR 0008 records the ownership line. The board stack does not mint a demo
-  room; a stack composes these resources when it has a real room to declare.
+- **The room inventory.** The `Tackle.Room` / `Tackle.RoomMachine` resources in
+  `packages/board/src/alchemy/Room.ts` are retired (ADR 0028). A room is now only the store's
+  record and its `Worktree` checkout: `readRoom` / `createRoom` / `Worktree.ensure`, with no
+  supervisor to start or stop. ADR 0008 records the ownership line it replaced.
 
 **Where we duplicate.** The Workstream phase machine and the mailbox state machine are the two
 places. Neither duplicates Alchemy's hosting; they duplicate the idea of a state machine that

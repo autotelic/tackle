@@ -25,7 +25,6 @@ import {
 } from "@autotelic/room/RoomSession"
 import { readRun, startRoomRun } from "@autotelic/room/run"
 import { observeService } from "@autotelic/room/Service"
-import { observeVmService, readVmStatus, vmHttp, vmSocketFile } from "@autotelic/room/VmSupervisor"
 import { activityOf } from "./factory/activity.ts"
 import { diskPeerDirectory, httpTransport, resolvePeer } from "./mailbox/peer.ts"
 import { answerDesk, listDesk } from "./factory/desk.ts"
@@ -223,7 +222,6 @@ const observe = async (root: string) => {
     rooms.map(async (room) => ({
       room,
       run: await readRun({ root, id: room.id }),
-      vm: await readVmStatus({ root, id: room.id }),
       worktree: await canonicalOf(join(root, room.id, "worktree")),
     })),
   )
@@ -246,25 +244,6 @@ const observe = async (root: string) => {
   const services = (
     await Promise.all(
       roomFacts.map(async ({ room, run, worktree }) => {
-        // A VM service has no host lease: its port lives inside the guest, and the board asks
-        // the supervisor for the health path instead of probing a host port.
-        if (room.runtime?.kind === "agentos" && room.runtime.previewPort !== undefined) {
-          const declared = room.service
-          const port = room.runtime.previewPort
-          if (declared === undefined || port === undefined) return undefined
-          // The guest's own process table says whether the service is still there, and the
-          // health path says whether it is well; the room makes both observations, so the
-          // board serves them instead of deriving one from the other.
-          const observed = await observeVmService({
-            root,
-            id: room.id,
-            service: declared,
-            port,
-            pid: room.runtime.servicePid,
-            checkedAt: observedAt,
-          })
-          return { worktree, ...observed }
-        }
         const port = room.port
         if (room.service === undefined || port === undefined) return undefined
         const observed = await observeService({
@@ -277,11 +256,6 @@ const observe = async (root: string) => {
       }),
     )
   ).filter((service): service is RoomServiceObservation => service !== undefined)
-  const vmPreviews = roomFacts.flatMap(({ room, worktree }) =>
-    room.runtime?.kind === "agentos" && room.runtime.previewPort !== undefined
-      ? [{ worktree, room: room.id, port: room.runtime.previewPort }]
-      : [],
-  )
   for (const record of records) await canonicalOf(record.path)
   const pathKey = (path: string): string => canonical.get(path) ?? resolve(path)
   return {
@@ -305,8 +279,6 @@ const observe = async (root: string) => {
         tailnet,
         leases,
         services,
-        vmPreviews,
-        rooms: roomFacts,
         pathKey,
         observedAt,
       }),
@@ -320,7 +292,6 @@ const observe = async (root: string) => {
         ),
         leases,
         services,
-        vmPreviews,
         pathKey,
         observedAt,
       }),
@@ -328,14 +299,11 @@ const observe = async (root: string) => {
       desk: await listDesk(),
       reports: await listReports(),
     },
-    rooms: roomFacts.map(({ room, run, vm }) => ({
+    rooms: roomFacts.map(({ room, run }) => ({
       id: room.id,
       state: room.state._tag,
       runtime: room.runtime?.kind,
-      // The room process and the VM supervisor are different processes with different jobs;
-      // serving both lets the view say which one is actually running.
       process: run === undefined ? null : { pid: run.pid, alive: alive(run.pid), exec: run.exec },
-      vm: { state: vm.state, ...(vm.run === undefined ? {} : { pid: vm.run.pid }) },
     })),
   }
 }
@@ -445,7 +413,7 @@ const RoomCreateRequest = Schema.Struct({
   software: Schema.optional(Schema.String),
 })
 
-type RoomAction = "up" | "start" | "pause" | "resume" | "down"
+type RoomAction = "up" | "pause" | "resume" | "down"
 
 /** The board's own listener is the only caller allowed to mutate rooms. */
 const isLoopbackAddress = (address: string | undefined): boolean =>
@@ -513,18 +481,6 @@ const roomPreviewOf = async (input: {
 }): Promise<string | undefined> => {
   const service = input.room.service
   if (service === undefined) return undefined
-  const runtime = input.room.runtime
-  if (runtime?.kind === "agentos" && runtime.previewPort !== undefined) {
-    const observed = await observeVmService({
-      root: input.root,
-      id: input.room.id,
-      service,
-      port: runtime.previewPort,
-      pid: runtime.servicePid,
-      checkedAt: input.checkedAt,
-    })
-    return observed.status === "healthy" ? previewRoute(input.segment) : undefined
-  }
   const port = input.room.port
   if (port === undefined) return undefined
   const observed = await observeService({
@@ -780,9 +736,7 @@ const serveView = async ({
  * @param input - the shop root and the workstream's recorded checkout.
  * @returns the leased port, or undefined when no room with a service owns this worktree.
  */
-type PreviewTarget =
-  | { readonly kind: "host"; readonly port: number }
-  | { readonly kind: "vm"; readonly room: string; readonly port: number }
+type PreviewTarget = { readonly kind: "host"; readonly port: number }
 
 const previewPortOf = async (input: {
   readonly root: string
@@ -793,10 +747,6 @@ const previewPortOf = async (input: {
     const worktree = join(input.root, room.id, "worktree")
     const candidate = await realpath(worktree).catch(() => resolve(worktree))
     if (candidate !== wanted) continue
-    // A VM service has no host lease: its port lives inside the guest, and the board asks the
-    // room supervisor for the answer. A local room keeps forwarding to its leased host port.
-    if (room.runtime?.kind === "agentos" && room.runtime.previewPort !== undefined)
-      return { kind: "vm", room: room.id, port: room.runtime.previewPort }
     if (room.service !== undefined && room.port !== undefined)
       return { kind: "host", port: room.port.number }
   }
@@ -860,28 +810,6 @@ const servePreview = async ({
   const target = await previewPortOf({ root, path: served.path })
   if (target === undefined) {
     json({ response, status: 404, body: { error: "no service is leased for " + served.id } })
-    return
-  }
-  if (target.kind === "vm") {
-    const answer = await vmHttp({
-      socket: vmSocketFile({ root, id: target.room }),
-      request: {
-        kind: "http",
-        port: target.port,
-        path: preview.value.path,
-        method: "GET",
-      },
-    }).catch(() => undefined)
-    if (answer === undefined || answer.kind === "error" || answer.kind !== "http") {
-      json({ response, status: 502, body: { error: "preview did not answer" } })
-      return
-    }
-    const body = Buffer.from(answer.body, "base64")
-    response.writeHead(answer.status, {
-      ...answer.headers,
-      "content-length": String(body.length),
-    })
-    response.end(body)
     return
   }
   const forward = (secure: boolean): void => {
@@ -1018,7 +946,6 @@ const serve = async ({
             body: {
               rooms: await Promise.all(
                 rooms.map(async (room) => {
-                  const vm = await readVmStatus({ root, id: room.id })
                   const worktree = await roomWorktree({ root, id: room.id })
                   const run = await readRun({ root, id: room.id })
                   const segment = segments.get(worktree)
@@ -1033,8 +960,6 @@ const serve = async ({
                     worktree,
                     port: room.port?.number,
                     session: roomSessionOf(root, room),
-                    socket: vmSocketFile({ root, id: room.id }),
-                    vm: { state: vm.state, ...(vm.run === undefined ? {} : { pid: vm.run.pid }) },
                     preview:
                       segment === undefined
                         ? undefined
@@ -1071,7 +996,7 @@ const serve = async ({
       })()
       return
     }
-    const roomAction = /^\/rooms\/([^/]+)\/(up|start|pause|resume|down)$/u.exec(path)
+    const roomAction = /^\/rooms\/([^/]+)\/(up|pause|resume|down)$/u.exec(path)
     if (roomAction !== null && request.method === "POST") {
       void (async () => {
         // oxlint-disable-next-line plumb-effect/no-try-catch -- the HTTP handler consumes child-process failures here
@@ -1082,10 +1007,9 @@ const serve = async ({
           }
           const id = decodeURIComponent(roomAction[1] ?? "")
           const action = roomAction[2] as RoomAction
-          // `up` starts the room's declared service; `start` starts its VM. They are different
-          // machines of work, so the control plane keeps both verbs instead of guessing.
-          const args = action === "start" ? ["vm", "start", "--id", id] : [action, "--id", id]
-          const result = await runRoom({ root, args })
+          // `up` starts the room's declared service. A room has no VM verb: it is a directory
+          // binding, so the control plane forwards only the lifecycle the room store owns.
+          const result = await runRoom({ root, args: [action, "--id", id] })
           // The lifecycle's answer carries the journal's path and whether its bytes are there,
           // read after the command ran: the caller learns where the room's position lives
           // without a second request.
@@ -1217,7 +1141,7 @@ const serve = async ({
           "/.well-known/presence.json",
           "/queue",
           "/rooms",
-          "/rooms/<id>/up|start|pause|resume|down",
+          "/rooms/<id>/up|pause|resume|down",
           "/preview/<workstream>/",
           "/open",
           "/desk/answer",

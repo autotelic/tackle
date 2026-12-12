@@ -1,6 +1,5 @@
 import { spawn, spawnSync } from "node:child_process"
 import { createServer } from "node:http"
-import { createServer as createNetServer } from "node:net"
 import {
   existsSync,
   mkdirSync,
@@ -421,9 +420,8 @@ test("presence carries an environment for every workstream", () => {
       environments.map((environment: { workstream: string }) => environment.workstream),
     ).toEqual(ordered.map((record) => record.id))
     for (const [index, environment] of environments.entries()) {
-      // A record whose path is the room's worktree is served by agentOS; the others are host
-      // worktrees. Presence reflects where the pass actually runs.
-      const kind = ordered[index]?.path === roomWorktree ? "agentos" : "worktree"
+      // Every workstream runs in a host worktree; a room is a directory binding, not a guest
+      // (ADR 0028), so even the record whose path is a room's worktree is served as `worktree`.
       expect(environment).toEqual({
         workstream: ordered[index]?.id,
         // The machine is the tailnet's self entry. A host without the daemon has no self, and
@@ -432,7 +430,7 @@ test("presence carries an environment for every workstream", () => {
           environment.machine === null
             ? null
             : { host: environment.machine.host, dnsName: environment.machine.dnsName },
-        runtime: { kind, path: ordered[index]?.path },
+        runtime: { kind: "worktree", path: ordered[index]?.path },
         // A port is served only when a room's lease names this worktree; a null here is the
         // honest answer for a workstream that no room holds.
         port:
@@ -443,7 +441,6 @@ test("presence carries an environment for every workstream", () => {
                 number: environment.port.number,
                 leasedAt: environment.port.leasedAt,
               },
-        vmPort: null,
         // Nothing declares a service and nothing routes to a preview, so both stay at their
         // empty value rather than being filled by a neighbour.
         services: [],
@@ -615,72 +612,6 @@ test("presence serves the status a probe observed for a declared service", async
   }
 })
 
-test("board up routes a VM room preview through its supervisor socket", async () => {
-  const root = mkdtempSync(join(tmpdir(), "board-vm-preview-"))
-  const roomRoot = join(root, "rooms")
-  const room = "vm-preview"
-  const worktree = join(roomRoot, room, "worktree")
-  const factoryHome = join(root, "factory")
-  const workstreams = join(factoryHome, "workstreams")
-  mkdirSync(worktree, { recursive: true })
-  mkdirSync(workstreams, { recursive: true })
-  writeFileSync(
-    join(roomRoot, room, "room.json"),
-    JSON.stringify({
-      id: room,
-      base: "main",
-      state: { _tag: "Ready", repo: "/r", scope: "dev", createdAt: 1 },
-      runtime: { kind: "agentos", previewPort: 5000 },
-    }),
-  )
-  writeFileSync(
-    join(workstreams, "vm-preview.json"),
-    workstreamRecord({ id: "vm-preview", path: worktree, label: "vm-preview" }),
-  )
-  // A real Unix socket answers the same protocol the detached supervisor does. The board
-  // resolves the workstream to the room, sees the guest port, and must reach the service
-  // through vmHttp — not through a host port.
-  const supervisor = createNetServer((socket) => {
-    socket.setEncoding("utf8")
-    let buffer = ""
-    socket.on("data", (chunk: string) => {
-      buffer += chunk
-      if (!buffer.includes("\n")) return
-      const request = JSON.parse(buffer) as { readonly path: string }
-      socket.end(
-        JSON.stringify({
-          kind: "http",
-          status: 200,
-          statusText: "OK",
-          headers: { "content-type": "text/plain" },
-          body: Buffer.from("vm preview " + request.path).toString("base64"),
-        }) + "\n",
-      )
-    })
-  })
-  const socketPath = join(roomRoot, room, "vm.sock")
-  await new Promise<void>((resolve, reject) => {
-    supervisor.once("error", reject)
-    supervisor.listen(socketPath, resolve)
-  })
-  const boardPort = await releasedPort()
-  const up = run(["up", "--root", "rooms", "--port", String(boardPort), "--detach"], root, {
-    FACTORY_HOME: factoryHome,
-  })
-  expect(up.status, up.stderr).toBe(0)
-  try {
-    const preview = await fetch(
-      "http://127.0.0.1:" + boardPort + "/preview/vm-preview/assets/app.js?v=2",
-    )
-    expect(preview.status).toBe(200)
-    expect(await preview.text()).toBe("vm preview /assets/app.js?v=2")
-  } finally {
-    run(["down", "--root", "rooms"], root)
-    await new Promise<void>((resolve) => supervisor.close(() => resolve()))
-    rmSync(root, { recursive: true, force: true })
-  }
-}, 30_000)
-
 test("board exposes room lifecycle to its loopback control plane", async () => {
   const root = mkdtempSync(join(tmpdir(), "board-rooms-"))
   const repo = join(root, "repo")
@@ -710,8 +641,8 @@ test("board exposes room lifecycle to its loopback control plane", async () => {
 
     const listed = await fetch(origin + "/rooms")
     expect(listed.status).toBe(200)
-    // The listing is the UI's one read: a parsed room must name the checkout, its journal and
-    // its supervisor, not only the state word.
+    // The listing is the UI's one read: a parsed room must name the checkout and its journal,
+    // not only the state word.
     const rooms = (await listed.json()) as {
       rooms: Array<{
         id: string
@@ -719,10 +650,10 @@ test("board exposes room lifecycle to its loopback control plane", async () => {
         branch?: string
         worktree?: string
         port?: number
-        socket?: string
         session: { path: string; state: string } | null
-        vm: { state: string; pid?: number }
         preview?: string
+        vm?: unknown
+        socket?: string
       }>
     }
     const room = rooms.rooms.find((entry) => entry.id === "api-room")
@@ -733,13 +664,14 @@ test("board exposes room lifecycle to its loopback control plane", async () => {
     expect(room?.worktree).toBe(realpathSync(join(root, "rooms", "api-room", "worktree")))
     expect(room?.session?.state).toBe("durable")
     expect(room?.session?.path.endsWith("session.sqlite")).toBe(true)
-    expect(room?.vm.state).toBe("absent")
-    expect(room?.socket?.endsWith("vm.sock")).toBe(true)
+    // A room is a directory binding: the board serves no VM record or supervisor socket.
+    expect(room?.vm).toBeUndefined()
+    expect(room?.socket).toBeUndefined()
     // No workstream or candidate names this room, so the board cannot answer a preview route
     // for it; the list omits the field instead of linking to a 404.
     expect(room?.preview).toBeUndefined()
 
-    for (const action of ["up", "start", "pause", "resume", "down"]) {
+    for (const action of ["up", "pause", "resume", "down"]) {
       const response = await fetch(origin + "/rooms/api-room/" + action, { method: "POST" })
       expect(response.status, action + ": " + (await response.text())).toBe(200)
     }

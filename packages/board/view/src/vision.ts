@@ -29,7 +29,7 @@ const STAGES: ReadonlyArray<Stage> = [
   { title: "adopt", detail: "workstream, branch, PR, worker", tone: "built" },
   { title: "daemon", detail: "one waking event per pass; restart-safe", tone: "built" },
   { title: "worker", detail: "Pi · low thinking · Herdr", tone: "built" },
-  { title: "provider", detail: "local worktree / embedded agentOS VM", tone: "built" },
+  { title: "provider", detail: "local worktree; a room binds a checkout", tone: "built" },
   { title: "receipt", detail: "quality + check events + handoff", tone: "built" },
 ]
 
@@ -337,7 +337,7 @@ export const visionView = (h: Html.H<Message>, model: Model) => {
           horizonItem(h, {
             tone: "built",
             title: "main",
-            detail: "room + board green · Room/RoomMachine apply tests",
+            detail: "room + board green · directory binding tests",
           }),
           horizonItem(h, {
             tone: "built",
@@ -345,14 +345,14 @@ export const visionView = (h: Html.H<Message>, model: Model) => {
             detail: "check events · quality follow-up · ready + merge retirement",
           }),
           horizonItem(h, {
-            tone: "built",
+            tone: "missing",
             title: "agentOS",
-            detail: "embedded VM · own filesystem/process · no Rivet credentials",
+            detail: "retired · a pass runs on the host (ADR 0028)",
           }),
           horizonItem(h, {
             tone: "built",
             title: "Alchemy inventory",
-            detail: "Worker + Room DO · Tackle.Room / RoomMachine · plan + apply tests",
+            detail: "Worker + Room DO · a room is a worktree binding",
           }),
           horizonItem(h, {
             tone: "missing",
@@ -397,7 +397,7 @@ export const visionView = (h: Html.H<Message>, model: Model) => {
       sceneHeader(h, {
         title: "Alchemy declares the inventory",
         caption:
-          "Alchemy owns what must exist. Room owns the record and its runtime. agentOS owns the machine. The same desired state can point at this tailnet, a Fly app, or another provider later.",
+          "Alchemy owns what must exist. Room owns the record and its checkout. agentOS is retired (ADR 0028): a room is a directory binding, not a guest.",
       }),
       h.div.class("substrate-map").children(
         h.div.class("substrate-local").children(
@@ -409,12 +409,7 @@ export const visionView = (h: Html.H<Message>, model: Model) => {
           }),
           machine(h, {
             title: "Room",
-            detail: "Tackle.Room · worktree · room.json",
-            zone: "local-node",
-          }),
-          machine(h, {
-            title: "RoomMachine",
-            detail: "VM supervisor · start / read / stop",
+            detail: "worktree · room.json",
             zone: "local-node",
           }),
         ),
@@ -426,7 +421,6 @@ export const visionView = (h: Html.H<Message>, model: Model) => {
             h.span.class("substrate-detail").children("providers, not a place"),
             h.span.class("provider-chip").children("Stack"),
             h.span.class("provider-chip").children("Room"),
-            h.span.class("provider-chip").children("RoomMachine"),
             h.span.class("provider-chip").children("Cloudflare"),
           ),
         h.div.class("substrate-later").children(
@@ -447,7 +441,7 @@ export const visionView = (h: Html.H<Message>, model: Model) => {
       h.div
         .class("substrate-note")
         .children(
-          "The board stack plans the Worker and Room Durable Objects. Tackle.Room and Tackle.RoomMachine are a library: a stack composes them when it has a real room. A room's worktree is retained on delete; a machine's supervisor is stopped. No cloud migration yet.",
+          "The board stack plans the Worker and Room Durable Objects. A room is a worktree binding: its record and checkout are retained on delete. The room machine was retired with the VM (ADR 0028). No cloud migration yet.",
         ),
     ),
     h.section.class("vision-scene").children(
@@ -463,19 +457,17 @@ export const visionView = (h: Html.H<Message>, model: Model) => {
             tone: "built",
             title: "/factory · Room inventory",
             detail:
-              "room.json state + process, and the VM supervisor record; the Environment line names runtime, port and service",
+              "room.json state + process; the Environment line names runtime, port and service",
           }),
           horizonItem(h, {
             tone: "built",
             title: "alchemy plan",
-            detail:
-              "the stack graph: BoardWorker + Room Durable Objects; compose Tackle.Room / RoomMachine for a real room",
+            detail: "the stack graph: BoardWorker + Room Durable Objects; no room machine",
           }),
           horizonItem(h, {
             tone: "built",
             title: "board tests",
-            detail:
-              "alchemy-room-plan proves the graph; alchemy-room-apply creates a scratch room/worktree and starts the supervisor",
+            detail: "the candidate tests cover the room record and its worktree binding",
           }),
         ),
       ),
@@ -521,7 +513,7 @@ export const visionView = (h: Html.H<Message>, model: Model) => {
       sceneHeader(h, {
         title: "Two Shakti apps on the tailnet",
         caption:
-          "the tabs are real local rooms; they isolate the checkout, not the host. The agentOS room machine is the built path to the stronger wall.",
+          "the tabs are real local rooms; they isolate the checkout, not the host. A pass runs on the host (ADR 0028); the room VM is retired.",
       }),
       h.div
         .class("browser")
@@ -569,7 +561,7 @@ export const visionView = (h: Html.H<Message>, model: Model) => {
         h.div
           .class("isolation-warning")
           .children(
-            "These two are local rooms: they isolate worktrees, branches, ports, services, and previews, but not the OS. Both still share the host filesystem, network namespace, and processes. Tackle.RoomMachine is now built: an agentOS VM room gets its own filesystem and process table. The warning still applies to these two previews because they are the local path, not the VM path.",
+            "These two are local rooms: they isolate worktrees, branches, ports, services, and previews, but not the OS. Both still share the host filesystem, network namespace, and processes. A pass runs on the host (ADR 0028); the room VM is retired.",
           ),
       ),
     ),
@@ -616,12 +608,12 @@ export const visionView = (h: Html.H<Message>, model: Model) => {
           horizonItem(h, {
             tone: "built",
             title: "Alchemy",
-            detail: "Worker + Room DO · Tackle.Room / RoomMachine · plan + apply tests",
+            detail: "Worker + Room DO · a room is a worktree binding",
           }),
           horizonItem(h, {
-            tone: "built",
+            tone: "missing",
             title: "agentOS",
-            detail: "adopted · embedded core · own VM per room",
+            detail: "retired · a pass runs on the host (ADR 0028)",
           }),
         ),
         h.div.class("horizon-layer next").children(
@@ -751,7 +743,7 @@ export const visionView = (h: Html.H<Message>, model: Model) => {
     h.section.class("vision-scene horizon-scene").children(
       sceneHeader(h, {
         title: "The horizon",
-        caption: "local rooms work; embedded agentOS adds the VM wall",
+        caption: "local rooms work; the room VM is retired (ADR 0028)",
       }),
       h.div.class("horizon-stack").children(
         h.div.class("horizon-layer today").children(
@@ -769,34 +761,33 @@ export const visionView = (h: Html.H<Message>, model: Model) => {
           horizonItem(h, {
             tone: "built",
             title: "Alchemy inventory",
-            detail: "Room + RoomMachine declarations · plan and apply tested",
+            detail: "Worker + Room DO · a room is a worktree binding",
           }),
           horizonItem(h, {
-            tone: "built",
+            tone: "missing",
             title: "agentOS preview bridge",
-            detail:
-              "board /preview → supervisor vmHttp → guest service; 0.4.9 has no network.preview",
+            detail: "retired with the room VM (ADR 0028)",
           }),
         ),
         h.div.class("horizon-layer next").children(
           h.span.class("horizon-title").children("next"),
           horizonItem(h, {
-            tone: "built",
+            tone: "missing",
             title: "agentOS provider",
-            detail: "embedded VM per room · separate filesystem and process",
+            detail: "retired with the room VM (ADR 0028)",
           }),
           horizonItem(h, {
             tone: "missing",
             title: "container",
-            detail: "deferred: directory now; Docker/agentOS after the loop",
+            detail: "deferred: directory now; Docker/container after the loop",
           }),
         ),
         h.div.class("horizon-layer target").children(
           h.span.class("horizon-title").children("target"),
           horizonItem(h, {
-            tone: "built",
+            tone: "missing",
             title: "agentOS",
-            detail: "embedded VM · own filesystem and process · local host",
+            detail: "retired · a pass runs on the host (ADR 0028)",
           }),
         ),
         h.div.class("horizon-outside").children(

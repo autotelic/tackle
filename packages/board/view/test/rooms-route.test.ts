@@ -42,41 +42,34 @@ const draw = (rooms: string) =>
 const alpha = {
   id: "alpha",
   state: "Ready",
-  runtime: "agentos",
+  runtime: "worktree",
   branch: "room/alpha-main",
   worktree: "/Users/togmund/.room/alpha/worktree",
   port: 4400,
-  socket: "/Users/togmund/.room/alpha/vm.sock",
   session: { path: "/Users/togmund/.room/alpha/session.sqlite", state: "durable" },
-  vm: { state: "running", pid: 9001 },
   preview: "/preview/alpha/",
 }
 
-it.effect("the room list draws the branch, journal, vm and socket the board served", () =>
+it.effect("the room list draws the branch, journal and port the board served", () =>
   Effect.gen(function* () {
     const { text } = yield* draw(JSON.stringify([alpha]))
     assert.include(text, "alpha")
     assert.include(text, "Ready")
-    assert.include(text, "agentos")
+    assert.include(text, "worktree")
     assert.include(text, "branch room/alpha-main")
     assert.include(text, "worktree /Users/togmund/.room/alpha/worktree")
     assert.include(text, "journal durable · /Users/togmund/.room/alpha/session.sqlite")
-    assert.include(text, "vm running · pid 9001")
-    assert.include(text, "socket /Users/togmund/.room/alpha/vm.sock")
     assert.include(text, "port 4400")
     assert.include(text, "preview /preview/alpha/")
   }),
 )
 
-it.effect("a room the board served without a vm or journal says so instead of guessing", () =>
+it.effect("a room the board served without a journal says so instead of guessing", () =>
   Effect.gen(function* () {
-    const { text } = yield* draw(
-      JSON.stringify([{ id: "beta", state: "Paused", session: null, vm: null }]),
-    )
+    const { text } = yield* draw(JSON.stringify([{ id: "beta", state: "Paused", session: null }]))
     assert.include(text, "beta")
     assert.include(text, "Paused")
     assert.include(text, "no journal")
-    assert.include(text, "no vm")
     // No preview route was served, so no link is drawn for one the board cannot answer.
     assert.notInclude(text, "preview ")
   }),

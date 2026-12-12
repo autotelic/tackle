@@ -54,7 +54,6 @@ export interface FleetEnvironment {
   readonly workstream: unknown
   readonly machine: unknown
   readonly runtime: unknown
-  readonly vmPort: unknown
   readonly services: unknown
   readonly preview: unknown
 }
@@ -168,7 +167,6 @@ export const fleet = async (input: {
         workstream: environment.workstream,
         machine: environment.machine,
         runtime: environment.runtime,
-        vmPort: environment.vmPort,
         services: environment.services,
         preview: environment.preview,
       })
@@ -251,7 +249,6 @@ export const fleet = async (input: {
             workstream: environment.workstream,
             machine: environment.machine,
             runtime: environment.runtime,
-            vmPort: environment.vmPort,
             services: environment.services,
             preview: environment.preview,
           })

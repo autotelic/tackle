@@ -237,7 +237,7 @@ export const CreateRoom = Command.make(
     ),
 )
 
-/** One lifecycle verb on one room: `start` starts the VM, `up` starts its service. */
+/** One lifecycle verb on one room: `up` starts its declared service. */
 export const RoomLifecycle = Command.make(
   "board/RoomLifecycle",
   { args: { id: Schema.String, action: RoomAction }, mode: "switch" },
@@ -726,7 +726,6 @@ const environmentLine = (h: Html.H<Message>, environment: Environment | undefine
   const machine = environment.machine
   const runtime = environment.runtime
   const port = environment.port
-  const vmPort = environment.vmPort
   const services = environment.services ?? []
   const preview = environment.preview
   const agent = environment.agent
@@ -740,9 +739,6 @@ const environmentLine = (h: Html.H<Message>, environment: Environment | undefine
     ...(port === null || port === undefined
       ? []
       : [h.span.class("mono").children("port " + port.number)]),
-    ...(vmPort === null || vmPort === undefined
-      ? []
-      : [h.span.class("mono").children("vm port " + vmPort)]),
     // One span, because a service is one fact: the name the room declared and the word the probe
     // earned. The card never says "healthy" for a service the board did not observe answering.
     ...(services.length === 0
@@ -1331,12 +1327,12 @@ const peerSection = (h: Html.H<Message>, fleet: Fleet | null | undefined) => {
 /**
  * The room inventory the board serves under /presence.rooms.
  *
- * It is the observation surface for the rooms Alchemy can declare: the aggregate state and the
- * process the room owns, read from room.json and the run record. It does not invent a VM state;
- * the Environment line on a card names the runtime the board actually observed.
+ * It is the observation surface for the rooms the board owns: the aggregate state and the
+ * process the room runs, read from room.json and the run record. A room is a directory binding,
+ * not a guest, so the inventory names no VM state.
  */
 const roomInventory = (h: Html.H<Message>, rooms: ReadonlyArray<Room>) => {
-  const supervisors = rooms.filter((room) => room.vm?.state === "running").length
+  const processes = rooms.filter((room) => room.process?.alive === true).length
   return card(h, {
     title: "Room inventory",
     id: "rooms",
@@ -1347,9 +1343,9 @@ const roomInventory = (h: Html.H<Message>, rooms: ReadonlyArray<Room>) => {
           rooms.length +
             (rooms.length === 1 ? " room" : " rooms") +
             " · " +
-            supervisors +
-            (supervisors === 1 ? " supervisor running" : " supervisors running") +
-            " · read from room.json and each VM record",
+            processes +
+            (processes === 1 ? " process alive" : " processes alive") +
+            " · read from room.json and each run record",
         ),
       ...rooms.map((room) =>
         h.div
@@ -1358,15 +1354,6 @@ const roomInventory = (h: Html.H<Message>, rooms: ReadonlyArray<Room>) => {
             h.span.class("mono").children(room.id),
             h.span.class("chip").children(room.state),
             room.runtime === undefined ? undefined : h.span.class("mono").children(room.runtime),
-            room.vm === null || room.vm === undefined
-              ? undefined
-              : h.span
-                  .class("mono")
-                  .children(
-                    "vm " +
-                      room.vm.state +
-                      (room.vm.pid === undefined ? "" : " · pid " + room.vm.pid),
-                  ),
             room.process === null
               ? h.span.class("muted").children("no process")
               : h.span
@@ -1409,10 +1396,9 @@ const factoryPulse = (h: Html.H<Message>, presence: NonNullable<Model["presence"
     )
 }
 
-/** The five verbs, in the order a room's lifecycle moves: boot, serve, hold, release, stop. */
-const roomActions: ReadonlyArray<RoomAction> = ["start", "up", "pause", "resume", "down"]
+/** The four verbs, in the order a room's lifecycle moves: serve, hold, release, stop. */
+const roomActions: ReadonlyArray<RoomAction> = ["up", "pause", "resume", "down"]
 const roomActionLabel: Readonly<Record<RoomAction, string>> = {
-  start: "Start VM",
   up: "Up",
   pause: "Pause",
   resume: "Resume",
@@ -1484,7 +1470,6 @@ const newRoomForm = (h: Html.H<Message>, model: Model) => {
  * room on `main`, and a journal the board did not name is not an absent journal.
  */
 const roomRow = (h: Html.H<Message>, room: RoomRecord) => {
-  const vm = room.vm
   const session = room.session
   const preview = room.preview
   return h.article
@@ -1517,14 +1502,6 @@ const roomRow = (h: Html.H<Message>, room: RoomRecord) => {
           session === null || session === undefined
             ? h.span.class("muted").children("no journal")
             : h.span.class("mono").children("journal " + session.state + " · " + session.path),
-          vm === null || vm === undefined
-            ? h.span.class("muted").children("no vm")
-            : h.span
-                .class("mono")
-                .children("vm " + vm.state + (vm.pid === undefined ? "" : " · pid " + vm.pid)),
-          room.socket === undefined
-            ? undefined
-            : h.span.class("mono").children("socket " + room.socket),
         ),
       h.div.class("room-actions").children(
         // The terminal surface is Herdr's: the board only focuses or starts a terminal, it
@@ -1552,13 +1529,13 @@ const roomsView = (h: Html.H<Message>, model: Model) => {
     rooms === null
       ? "waiting for /rooms"
       : (() => {
-          const supervisors = rooms.rooms.filter((room) => room.vm?.state === "running").length
+          const ready = rooms.rooms.filter((room) => room.state === "Ready").length
           return (
             rooms.rooms.length +
             (rooms.rooms.length === 1 ? " room" : " rooms") +
             " · " +
-            supervisors +
-            (supervisors === 1 ? " vm running" : " vms running")
+            ready +
+            " ready"
           )
         })()
   return h.div.class("shell").children(

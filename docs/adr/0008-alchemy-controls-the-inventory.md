@@ -1,6 +1,7 @@
 # ADR 0008 — Alchemy controls the inventory, the room keeps its record
 
-Status: accepted
+Status: accepted; superseded in part by ADR 0028 (the room VM and `Tackle.RoomMachine` are
+retired; a room is a directory binding)
 Date: 2026-11-30
 
 ## Context

@@ -155,7 +155,6 @@ export const Environment = Schema.Struct({
   // A room's lease is a fact the board may not have served yet; absent and null both mean no
   // port to draw, never a port guessed from a neighbour.
   port: Schema.optional(Schema.NullOr(EnvironmentPort)),
-  vmPort: Schema.optional(Schema.NullOr(Schema.Finite)),
   // A room's declared services, each with the status the board observed. Absent means no
   // declaration, which draws no service at all.
   services: Schema.optional(Schema.Array(EnvironmentService)),
@@ -184,7 +183,6 @@ export const Candidate = Schema.Struct({
   state: Schema.String,
   runtime: Schema.optional(EnvironmentRuntime),
   port: Schema.optional(Schema.NullOr(EnvironmentPort)),
-  vmPort: Schema.optional(Schema.NullOr(Schema.Finite)),
   services: Schema.optional(Schema.Array(EnvironmentService)),
   preview: Schema.optional(Schema.NullOr(Schema.String)),
   observedAt: Schema.optional(Schema.String),
@@ -203,7 +201,6 @@ export const PeerEnvironment = Schema.Struct({
   host: Schema.String,
   workstream: Schema.String,
   runtime: Schema.optional(EnvironmentRuntime),
-  vmPort: Schema.optional(Schema.NullOr(Schema.Finite)),
   services: Schema.optional(Schema.Array(EnvironmentService)),
   preview: Schema.optional(Schema.NullOr(Schema.String)),
 })
@@ -262,16 +259,6 @@ export const Room = Schema.Struct({
       alive: Schema.Boolean,
       exec: Schema.optional(Schema.String),
     }),
-  ),
-  // The VM supervisor is a separate process from the room's own exec. Absent means the board
-  // did not serve it, not that no VM exists.
-  vm: Schema.optional(
-    Schema.NullOr(
-      Schema.Struct({
-        state: Schema.String,
-        pid: Schema.optional(Schema.Finite),
-      }),
-    ),
   ),
 })
 export type Room = typeof Room.Type

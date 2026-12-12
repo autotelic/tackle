@@ -73,12 +73,11 @@ plane, not a second one.
   worktree, the journal, and the state are the room tool's to make; the page predicts none of
   them.
 - **The list** — one row per room from `GET /rooms`: state, runtime, branch, worktree, port,
-  the journal's path and whether its bytes are there, the VM's state and pid, the supervisor
-  socket, and a preview route only when the board can answer one. A field the board did not
-  send draws nothing.
-- **Lifecycle** — `start`, `up`, `pause`, `resume`, `down` post to
-  `/rooms/:id/<verb>` and re-read the list. `start` starts the room's VM and `up` starts its
-  service; the board keeps both verbs because they are different machines of work.
+  the journal's path and whether its bytes are there, and a preview route only when the board
+  can answer one. A field the board did not send draws nothing.
+- **Lifecycle** — `up`, `pause`, `resume`, `down` post to `/rooms/:id/<verb>` and re-read the
+  list. The room has no VM verb: `up` starts its declared service, and the room itself is a
+  directory binding.
 - **Errors and pending** — a refusal the board wrote is drawn as its own sentence, and the
   request in flight is named (`pause alpha…`) until it settles.
 - **Open in Herdr** — the room's terminal surface is Herdr's, never an xterm in the page.
