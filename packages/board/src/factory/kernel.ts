@@ -552,7 +552,7 @@ const pendingRateLimit = async (input: {
 }): Promise<RateLimit | undefined> => {
   const names = (await readdir(receiptsDir(input)).catch(() => [] as Array<string>))
     .filter((name) => name.endsWith(".json"))
-    .sort()
+    .sort((left, right) => left.localeCompare(right))
   const newest = names.at(-1)
   if (newest === undefined) return undefined
   const text = await readFile(join(receiptsDir(input), newest), "utf8").catch(() => undefined)
@@ -721,7 +721,7 @@ export const latestLinearWrites = async (input: {
   const dir = receiptsDir(input)
   const names = (await readdir(dir).catch(() => [] as Array<string>))
     .filter((name) => name.endsWith(".json"))
-    .sort()
+    .sort((left, right) => left.localeCompare(right))
   const last = names.at(-1)
   if (last === undefined) return []
   const text = await readFile(join(dir, last), "utf8").catch(() => undefined)
@@ -2365,7 +2365,7 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
           const dir = receiptsDir({ id: candidate.id, home: input.home })
           const recent = (await readdir(dir).catch(() => [] as Array<string>))
             .filter((name) => name.endsWith(".json"))
-            .sort()
+            .sort((left, right) => left.localeCompare(right))
             .slice(-3)
           const paths: Array<string> = []
           for (const name of recent) {
@@ -2524,7 +2524,7 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
               receipt: failedReceipt,
             }
           }
-          if (groups.size > 0) selfCheck = { files: testFiles, exit, ...{ passing, failing } }
+          if (groups.size > 0) selfCheck = { files: testFiles, exit, passing, failing }
         }
         const body = [
           ...(generated

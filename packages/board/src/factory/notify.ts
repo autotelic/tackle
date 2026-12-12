@@ -196,10 +196,7 @@ const writeNoticeFile = async (path: string, text: string): Promise<void> => {
 }
 
 /** Post one notice for the board client to wake on. */
-export const postBoardNotice = async (
-  notice: BoardNotice,
-  home?: string | undefined,
-): Promise<void> => {
+export const postBoardNotice = async (notice: BoardNotice, home?: string): Promise<void> => {
   const session = await resolveBoardSession({ session: notice.session, home })
   return writeNoticeFile(
     boardNoticeFile({ id: notice.id, session, home }),

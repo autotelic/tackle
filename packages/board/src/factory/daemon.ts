@@ -113,7 +113,7 @@ const reconcileReceipt = async (input: {
   const dir = receiptsDir({ id: input.id, home: input.home })
   const names = (await readdir(dir).catch(() => [] as Array<string>))
     .filter((name) => name.endsWith(".json"))
-    .sort()
+    .sort((left, right) => left.localeCompare(right))
   const last = names.at(-1)
   if (last === undefined) return
   const path = join(dir, last)
@@ -163,7 +163,7 @@ const reconcileReceipt = async (input: {
       "factory daemon: " +
         input.id +
         " closed interrupted receipt pass " +
-        String(value.pass ?? last),
+        (typeof value.pass === "number" ? value.pass : last),
     )
   } catch {
     return

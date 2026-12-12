@@ -136,7 +136,9 @@ export const sweepDirty = async (input: {
   })
   const scratchFile = join(workstreamDir(input.home), input.id + ".scratch.json")
   const previousScratch = await readFile(scratchFile, "utf8").catch(() => undefined)
-  const currentScratch = JSON.stringify([...selection.scratch].sort())
+  const currentScratch = JSON.stringify(
+    [...selection.scratch].sort((left, right) => left.localeCompare(right)),
+  )
   if (currentScratch !== previousScratch) {
     await writeFile(scratchFile, currentScratch + "\n").catch(() => undefined)
     if (selection.scratch.length > 0)

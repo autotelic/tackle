@@ -228,7 +228,7 @@ export const ScheduleState = Schema.Struct({
 })
 export type ScheduleState = typeof ScheduleState.Type
 
-export const scheduleStateFile = (home?: string | undefined): string =>
+export const scheduleStateFile = (home?: string): string =>
   join(home ?? factoryHome(), "fleet", "schedule.json")
 
 const EMPTY: ScheduleState = { lastStarted: {} }
