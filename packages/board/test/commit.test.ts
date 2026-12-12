@@ -157,3 +157,22 @@ test("a test ships when its tracked source exists even if the contract did not n
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test("a new test ships even when no event names it and nothing beside it is tracked", async () => {
+  const home = mkdtempSync(join(tmpdir(), "factory-ship-test-"))
+  try {
+    const selected = await selectShipPaths({
+      id: "ws",
+      home,
+      status:
+        "?? packages/board/test/factory-routes.tear.ts\n?? packages/protocol/src/factory-formats.pbt.ts\n?? __probe.mjs\n",
+    })
+    expect(selected.paths).toEqual([
+      "packages/board/test/factory-routes.tear.ts",
+      "packages/protocol/src/factory-formats.pbt.ts",
+    ])
+    expect(selected.scratch).toEqual(["__probe.mjs"])
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})

@@ -42,7 +42,9 @@ export const openWorkstreamConversation = async (input: {
     })),
     now: hostFn(() => Date.now()),
     // The bench is the workstream's machine; the conversation's only filesystem and shell.
-    ...benchGlobals(msb, record.id),
+    // The bench is the deployed one, not necessarily the workstream id: the control repo
+    // names it (`factory-wiring`), and a conversation must reach the machine the pass uses.
+    ...benchGlobals(msb, record.bench?.id ?? record.id),
   })
   const session = await openConversation({
     key: record.id + "/chief",

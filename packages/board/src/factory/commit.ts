@@ -96,6 +96,10 @@ const isSourcePath = (path: string): boolean =>
   !basename(path).startsWith("__") &&
   !basename(path).startsWith(".")
 
+const isTestPath = (path: string): boolean =>
+  /(^|\/)(test|tests|__tests__)\//u.test(path) ||
+  /\.(test|spec|pbt|tear)\.(ts|tsx|js|jsx|mjs|cjs)$/u.test(path)
+
 const isTestSibling = (
   path: string,
   named: ReadonlySet<string>,
@@ -211,6 +215,9 @@ export const selectShipPaths = async (input: {
     for (const path of entry.paths) {
       const allowed =
         !entry.untracked ||
+        // A new test is the pass's evidence, even when no event names the file. The alternative
+        // is a green receipt and a branch that cannot run the test it just wrote.
+        isTestPath(path) ||
         named.has(path) ||
         isTestSibling(path, named, trackedStems) ||
         ([...namedDirectories].some(

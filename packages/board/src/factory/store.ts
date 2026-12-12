@@ -366,6 +366,24 @@ export const listWorkstreams = async (input?: { readonly home?: string | undefin
   return records
 }
 
+/** Bind a workstream to the bench the control repo deployed. Placement is a record fact. */
+export const bindBench = async (input: {
+  readonly id: string
+  readonly bench: BenchPlacement
+  readonly home?: string | undefined
+  readonly at?: string | undefined
+}): Promise<Workstream | undefined> => {
+  const record = await readWorkstream({ id: input.id, home: input.home })
+  if (record === undefined) return undefined
+  const next: Workstream = {
+    ...record,
+    bench: input.bench,
+    updatedAt: input.at ?? new Date().toISOString(),
+  }
+  await writeWorkstream({ record: next, home: input.home })
+  return next
+}
+
 /** Write atomically: a crash never leaves a half record. */
 export const writeWorkstream = async (input: {
   readonly record: Workstream

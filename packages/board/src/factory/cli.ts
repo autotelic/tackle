@@ -33,6 +33,7 @@ import { parseBullets, queueTasks } from "./intake.ts"
 import { heldBy, type WorkstreamTruth } from "./truth.ts"
 import { runPass } from "./kernel.ts"
 import {
+  bindBench,
   defaultNotifyOutcomes,
   Gates,
   listWorkstreams,
@@ -128,6 +129,7 @@ const usage = [
   "  factory link --id <id> --linear-url <https://linear.app/...>",
   "  factory guard [--path <dir>]",
   "  factory worker --id <id> --worker <command|intercom:session>",
+  "  factory bench --id <id> --bench <name> [--backend local|archil|e2b] [--arch arm64|amd64] --port <n> [--domain <d>]",
   "  factory room --id <id> --room <room-id> --room-root <path>",
   "  factory cursor --id <id> --github <iso> --linear <iso>",
   "  factory budget --id <id> [--passes-per-phase <n>] [--wall-minutes <n>]",
@@ -1064,6 +1066,45 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       control: true,
     })
     console.log("factory: " + record.id + " room " + room + " (" + root + ")")
+    return
+  }
+
+  if (command === "bench") {
+    const parsed = parseArgs({
+      args: argv.slice(1),
+      options: {
+        id: { type: "string" },
+        bench: { type: "string" },
+        backend: { type: "string" },
+        arch: { type: "string" },
+        port: { type: "string" },
+        domain: { type: "string" },
+      },
+      allowPositionals: false,
+    })
+    const { id, bench } = parsed.values
+    if (id === undefined || bench === undefined) return fail("bench needs --id and --bench")
+    const backend = parsed.values.backend ?? "local"
+    if (backend !== "local" && backend !== "archil" && backend !== "e2b")
+      return fail("bench --backend is local, archil or e2b")
+    const arch = parsed.values.arch ?? "arm64"
+    if (arch !== "arm64" && arch !== "amd64") return fail("bench --arch is arm64 or amd64")
+    const port = Number(parsed.values.port)
+    if (!Number.isInteger(port) || port < 1 || port > 65_535)
+      return fail("bench needs --port between 1 and 65535")
+    const domain = parsed.values.domain
+    const bound = await bindBench({
+      id,
+      bench: {
+        id: bench,
+        backend,
+        arch,
+        hostPort: port,
+        ...(domain === undefined ? {} : { domain }),
+      },
+    })
+    if (bound === undefined) return fail("WorkstreamNotFound")
+    console.log("factory: " + bound.id + " bench " + bench + " on " + backend + ":" + port)
     return
   }
 
