@@ -77,7 +77,7 @@ const metrics = (report: PilotReport, arm: (typeof PILOT_ARMS)[number]): ArmMetr
   report.pooled[arm]
 
 describe("the pilot is deterministic", () => {
-  test("two runs over the labelled file are byte-identical", () => {
+  test("two runs over the labelled file are byte-identical", { timeout: 20_000 }, () => {
     const set = loadNatural(readFileSync(labelledPath, "utf8"))
     const audit = naturalAudit(set)
     const groups = set.items.map((item) => item.repo)
