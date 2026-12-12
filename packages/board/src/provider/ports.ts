@@ -1,8 +1,8 @@
 import { createServer } from "node:net"
-import { randomUUID } from "node:crypto"
-import { mkdir, open, readFile, rename, stat, unlink, writeFile } from "node:fs/promises"
+import { mkdir, open, readFile, stat, unlink } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { Data } from "effect"
+import { writeJsonAtomic } from "../fs.ts"
 
 /**
  * Host-port leases.
@@ -81,11 +81,7 @@ export const readPorts = async (home: string): Promise<ReadonlyArray<PortLease>>
 }
 
 const writePorts = async (home: string, rows: ReadonlyArray<PortLease>): Promise<void> => {
-  const path = portsFile(home)
-  await mkdir(dirname(path), { recursive: true })
-  const temporary = path + "." + process.pid + "." + randomUUID() + ".tmp"
-  await writeFile(temporary, JSON.stringify({ version: 1, ports: rows }, null, 2) + "\n")
-  await rename(temporary, path)
+  await writeJsonAtomic(portsFile(home), { version: 1, ports: rows })
 }
 
 const stale = async (path: string): Promise<boolean> => {

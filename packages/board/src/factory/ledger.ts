@@ -1,8 +1,8 @@
-import { randomUUID } from "node:crypto"
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
+import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
+import { writeJsonAtomic } from "../fs.ts"
 import { factoryHome } from "./store.ts"
 import type { MeterWindow, Usage, UsageResult } from "./usage.ts"
 
@@ -164,14 +164,7 @@ export const recordObservation = async (input: {
 }): Promise<void> => {
   const ledger = await readLedger({ home: input.home })
   const observations = [...ledger.observations, input.observation].slice(-LEDGER_LIMIT)
-  const path = ledgerFile(input.home)
-  await mkdir(join(input.home ?? factoryHome(), "fleet"), { recursive: true })
-  // A fixed `.tmp` name is a race: two passes reading the same exhausted meter would rename
-  // each other's file and one would fail with ENOENT. A unique name makes each write atomic;
-  // the last writer wins, and a lost observation only costs a re-read of the meter.
-  const temporary = path + "." + process.pid + "." + randomUUID() + ".tmp"
-  await writeFile(temporary, JSON.stringify({ observations }, null, 2) + "\n")
-  await rename(temporary, path)
+  await writeJsonAtomic(ledgerFile(input.home), { observations })
 }
 
 /** The newest observation, as meters the dispatcher can reuse without another endpoint read. */

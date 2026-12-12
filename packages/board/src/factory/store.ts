@@ -2,9 +2,10 @@ import { Data } from "effect"
 import { realpathSync } from "node:fs"
 import { homedir } from "node:os"
 import { join, resolve } from "node:path"
-import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises"
+import { mkdir, readFile, readdir } from "node:fs/promises"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
+import { writeJsonAtomic } from "../fs.ts"
 import { allocatePortBlock, claimPortBlock, type PortBlock as PortBlockValue } from "./ports.ts"
 
 /** The phases a workstream can be in. `blocked` is a state, never a crash. */
@@ -426,9 +427,7 @@ export const writeWorkstream = async (input: {
       }
     : input.record
   const path = workstreamFile({ id: record.id, home: input.home })
-  const temporary = path + ".tmp"
-  await writeFile(temporary, JSON.stringify(record, null, 2) + "\n")
-  await rename(temporary, path)
+  await writeJsonAtomic(path, record)
 }
 
 /**

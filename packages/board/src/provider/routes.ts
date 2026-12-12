@@ -1,7 +1,7 @@
-import { mkdir, open, readFile, rename, stat, unlink, writeFile } from "node:fs/promises"
-import { randomUUID } from "node:crypto"
+import { mkdir, open, readFile, stat, unlink } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { Data, Effect } from "effect"
+import { writeJsonAtomic } from "../fs.ts"
 import { factoryHome } from "./config.ts"
 import type { Backend } from "./spec.ts"
 import { routeOf, type Route } from "./preview.ts"
@@ -53,11 +53,7 @@ export const writeRoutes = async (
   rows: ReadonlyArray<RouteRecord>,
   home = factoryHome(),
 ): Promise<void> => {
-  const path = routesFile(home)
-  await mkdir(dirname(path), { recursive: true })
-  const temporary = path + "." + process.pid + "." + randomUUID() + ".tmp"
-  await writeFile(temporary, JSON.stringify({ routes: rows }, null, 2) + "\n")
-  await rename(temporary, path)
+  await writeJsonAtomic(routesFile(home), { routes: rows })
 }
 
 /**
