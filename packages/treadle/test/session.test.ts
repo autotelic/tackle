@@ -374,7 +374,9 @@ const failingReport = (): CheckReport => ({
 })
 
 describe('runSession — run_checks', () => {
-  it('executes the deterministic runner and returns the structured failure set', { timeout: 20_000 }, async () => {
+  it('executes the deterministic runner and returns the structured failure set', {
+    timeout: 20_000,
+  }, async () => {
     let runs = 0
     const { outcome, events, fake } = await run(
       async (fakeSession, emit, getTools) => {
