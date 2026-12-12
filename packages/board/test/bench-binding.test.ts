@@ -1,5 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs"
-import { readFile, writeFile } from "node:fs/promises"
+import { writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, test } from "vitest"
@@ -116,9 +116,9 @@ test("an absent or malformed bench field still decodes as no bench", () =>
     for (const bench of malformed) {
       const file = workstreamFile({ id: "ws", home })
       await writeWorkstream({ record: record("ws"), home })
-      const raw = JSON.parse(await readFile(file, "utf8")) as Record<string, unknown>
-      if (bench === undefined) delete raw.bench
-      else raw.bench = bench
+      // Spread rather than parse-and-mutate: the point is a raw file the schema must survive,
+      // and the typed record is the honest source of the other fields.
+      const raw = bench === undefined ? record("ws") : { ...record("ws"), bench }
       await writeFile(file, JSON.stringify(raw, null, 2) + "\n")
 
       const reread = await readWorkstream({ id: "ws", home })
