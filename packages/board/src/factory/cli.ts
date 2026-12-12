@@ -99,6 +99,7 @@ import {
   touchPreview,
 } from "./preview.ts"
 import { ignoredBy, watchOnce } from "./watch.ts"
+import { doctor, doctorJson, renderDoctor } from "./doctor.ts"
 
 const usage = [
   "factory — adopt in-flight work as durable workstreams",
@@ -119,6 +120,7 @@ const usage = [
   "  factory telemetry [--since <iso>] [--json] [--check]",
   "  factory usage [--json]",
   "  factory fleet [--json]",
+  "  factory doctor [--id <id>] [--json]   (bench, disk, key, slots, daemons, locks)",
   "  factory event --id <id> --kind <kind> [--payload <json>] [--at <iso>] [--source linear|chat|signal --ref <ref> --title <text> --evidence <passage>]",
   "  factory queue --id <id> [--text <brief> | --text - (stdin) | --file <path>] [--split] [--source chat|signal] [--at <iso>]",
   "  factory event retire --id <id> --event <event-id>",
@@ -305,6 +307,15 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
   const command = argv[0]
   if (command === undefined || command === "--help" || command === "-h") {
     console.log(usage)
+    return
+  }
+  if (argv.includes("--help") || argv.includes("-h")) {
+    // `factory <cmd> --help` used to die as an unknown option. Answer with the command's own
+    // lines; the full table is one command away.
+    const lines = usage.split("\n").filter((entry) => entry.trim().split(/\s+/u)[1] === command)
+    console.log(
+      lines.length === 0 ? usage : lines.join("\n") + "\n\nsee factory --help for the rest",
+    )
     return
   }
 
@@ -496,6 +507,18 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       console.log(renderUsage(result))
     }
     // A meter read is a report, not a gate: the caller decides what a percentage means.
+    return
+  }
+
+  if (command === "doctor") {
+    const parsed = parseArgs({
+      args: argv.slice(1),
+      options: { id: { type: "string" }, json: { type: "boolean", default: false } },
+      allowPositionals: false,
+    })
+    const report = await doctor({ id: parsed.values.id })
+    console.log(parsed.values.json ? doctorJson(report) : renderDoctor(report))
+    if (!report.ok) process.exitCode = 1
     return
   }
 
