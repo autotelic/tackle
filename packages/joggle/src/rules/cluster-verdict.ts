@@ -269,7 +269,8 @@ export const collapseQuestionnaire: ClusterRule["questionnaire"] = ({
           instructions: [
             `Are the ${cluster.members.length} declarations named by \`${refs}\` one thing written repeatedly? Each has a \`source\`.`,
             "Answer yes only if a reader is worse off for there being more than one.",
-            resolved,
+            // `resolved` belongs to the verdict/prescription panel, not this one: it pushes
+            // the instruction past the 400-character limit for one snap judgment.
           ]
             .filter((line) => line !== "")
             .join(" "),
@@ -277,10 +278,8 @@ export const collapseQuestionnaire: ClusterRule["questionnaire"] = ({
         }),
         role: Decision.classify({
           instructions: [
-            "What IS this declaration, apart from the fact that it is duplicated?",
-            `Inspect \`${refs}\`.`,
-            "Answer about what the declaration IS, not about what should happen to it. Two copies of a wire contract are correct; two copies of a domain concept are the defect. This answer decides which of those this is.",
-            "Choose `implementation_detail` when it is a helper with no meaning of its own.",
+            `What IS this declaration, apart from its duplication? Inspect \`${refs}\`.`,
+            "Two copies of a wire contract are correct; two copies of a domain concept are the defect. A helper with no meaning of its own is `implementation_detail`.",
           ].join("\n"),
           criteria: duplicateVocabulary.role,
         }),

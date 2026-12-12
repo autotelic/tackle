@@ -4,7 +4,7 @@ import { join } from "node:path"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { factoryHome } from "./store.ts"
-import type { MeterWindow, Usage, UsageResult } from "./usage.ts"
+import { WINDOWS, type MeterWindow, type Usage, type UsageResult } from "./usage.ts"
 
 /**
  * The fleet's rate-limit ledger.
@@ -196,8 +196,6 @@ export interface LedgerHold {
   readonly window: MeterWindow
   readonly source: RateLimitSource
 }
-
-const WINDOWS: ReadonlyArray<MeterWindow> = ["rolling", "weekly", "monthly"]
 
 /**
  * Every unexpired hold in the ledger, newest per scope.

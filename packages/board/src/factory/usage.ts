@@ -29,7 +29,7 @@ export interface UsageResult {
   readonly error: string | null
 }
 
-const WINDOWS: ReadonlyArray<MeterWindow> = ["rolling", "weekly", "monthly"]
+export const WINDOWS: ReadonlyArray<MeterWindow> = ["rolling", "weekly", "monthly"]
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)

@@ -1,7 +1,7 @@
 import { alive } from "@autotelic/room/run"
 import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
-import type { Meter, MeterWindow, Usage, UsageResult } from "./usage.ts"
+import { WINDOWS, type Meter, type MeterWindow, type Usage, type UsageResult } from "./usage.ts"
 
 /**
  * The fleet-wide pass ceiling and the rate-limit gate.
@@ -115,8 +115,6 @@ export interface RateLimit {
   readonly status: string
   readonly percent: number
 }
-
-const WINDOWS: ReadonlyArray<MeterWindow> = ["rolling", "weekly", "monthly"]
 
 /**
  * The rate-limit outcome for a usage read, or null when a pass may start.
