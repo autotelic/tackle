@@ -31,7 +31,7 @@ the app, not the VM. The worktree bind mount is also the thing that makes a fork
 
 ## Consequences
 
-- The old `SandboxProvider` five methods are not needed: `Golden`/`Bench` in `@autotelic/stack`
+- The old `SandboxProvider` five methods are not needed: `Golden`/`Bench` in `@autotelic/board/provider`
   answer with `read`/`reconcile`/`delete` and a handle.
 - A worktree on the host is no longer the place work happens; the host mirror is git.
 - The 64 MiB snapshot filesystem budget is a bench default, not a tuning step.

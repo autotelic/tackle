@@ -12,7 +12,7 @@ flowchart TB
     AL["Alchemy local state"]
   end
 
-  subgraph intent["@autotelic/stack · declared resources"]
+  subgraph intent["@autotelic/board/provider · declared resources"]
     M["Macbook"]
     G["Golden"]
     B["Bench"]
@@ -85,13 +85,13 @@ flowchart TB
 | Piece                                                    | Status                                                                                                                                                                                                                                                                                                       |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `@autotelic/protocol` factory formats behind `./factory` | built: types, schemas, fixtures, root-surface tests                                                                                                                                                                                                                                                          |
-| `@autotelic/stack`                                       | built: four provider layers (`Bench`, `Golden`, `Conversation`, `Macbook`); `msb` adapter; backend registry; E2B client; preview proxy, route table and wildcard DNS; capability resolver; sandboxes; CLI                                                                                                    |
+| `@autotelic/board/provider`                              | built: four provider layers (`Bench`, `Golden`, `Conversation`, `Macbook`); `msb` adapter; backend registry; E2B client; preview proxy, route table and wildcard DNS; capability resolver; sandboxes; CLI                                                                                                    |
 | `benches/`                                               | built: Dockerfile, supervisord, front door, seed, environment contract                                                                                                                                                                                                                                       |
 | `examples/shop`                                          | built: the reference control repo split into machine, infra and projects, plus the runnable on-Mac smoke                                                                                                                                                                                                     |
 | board surgery                                            | the Docker seam is retired (ADR 0028), but the room VM is not: `@autotelic/room/VmSupervisor` is still imported by board's CLI, `candidate-environments.ts` and `alchemy/Room.ts`. A pass runs on the host in its room's worktree and appends to one Pi durable journal per workstream (no per-pass journal) |
-| kernel → stack                                           | **partially wired**: the kernel still owns its preview/services path and passes `FACTORY_DURABLE_JOURNAL`; `conversation.ts` imports `@autotelic/stack` and `openConversation` is a CLI surface, but `runPass` does not open a conversation session                                                          |
-| treadle → harness                                        | next: the session runner becomes a Layer; the loop stays in the kernel                                                                                                                                                                                                                                       |
-| E2B / Archil clients                                     | E2B is built and parked; Archil is a missing engine, so it refuses with `UnsupportedBackend`                                                                                                                                                                                                                 |
+| kernel → provider                                        | **partially wired**: the kernel calls the treadle harness with the bench id, but still passes `FACTORY_DURABLE_JOURNAL`, does not fork a bench (`ensureBench` has no caller in `board`), and does not open a conversation session. Previews and services remain the board's host path                        |
+| treadle → harness                                        | **wired**: the kernel calls the harness by kind, and the OpenCode/AI cut adds `MsbSandboxes`; the durable session layer is the remaining step                                                                                                                                                                |
+| E2B / Archil clients                                     | E2B is built and refuses a non-amd64 bench; Archil is a missing engine, so it refuses with `UnsupportedBackend`                                                                                                                                                                                              |
 
 ## The control repo, today
 
@@ -104,7 +104,7 @@ composition.
 // examples/shop/alchemy.run.ts
 import * as Alchemy from "alchemy"
 import * as Effect from "effect/Effect"
-import { Macbook } from "@autotelic/stack"
+import { Macbook } from "@autotelic/board/provider"
 import { macbook, providerLayers } from "./infra.ts"
 import { shakti } from "./projects/shakti.ts"
 import { tackle } from "./projects/tackle.ts"
@@ -219,7 +219,7 @@ stack the control repo already uses. The seam is the exported functions, not a r
 ```ts
 // the shape the next board cut moves toward; it is not in the tree today
 import type { BenchSpec } from "@autotelic/protocol/factory"
-import { ensureBench, msbRunner, makeMsb, recordOf, upsertRoute } from "@autotelic/stack"
+import { ensureBench, msbRunner, makeMsb, recordOf, upsertRoute } from "@autotelic/board/provider"
 
 const spec = {
   id: record.id,

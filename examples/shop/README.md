@@ -56,7 +56,7 @@ curl -sk --resolve app.apps.test:32100:127.0.0.1 https://app.apps.test:32100/ -D
 mkdir -p ~/.factory/tls
 mkcert -cert-file ~/.factory/tls/preview.crt -key-file ~/.factory/tls/preview.key \
   apps.test '*.apps.test'
-node packages/stack/bin/stack.js proxy --port 32080 \
+node packages/board/bin/host.js proxy --port 32080 \
   --key ~/.factory/tls/preview.key --cert ~/.factory/tls/preview.crt
 curl -s --resolve app.apps.test:32080:127.0.0.1 https://app.apps.test:32080/ -D -
 

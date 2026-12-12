@@ -22,7 +22,7 @@ two earlier decisions are costs with no remaining purpose:
 - A per-pass journal cannot be a conversation. It restarts the thread every pass and pays for a
   handoff line that the continuity note already carries.
 
-`@autotelic/stack` now runs the on-Mac path (`ensureBench` → `msb` → supervisor → preview proxy),
+`@autotelic/board/provider` now runs the on-Mac path (`ensureBench` → `msb` → supervisor → preview proxy),
 so the product runtime has a home that is not the AgentOS room.
 
 ## Decision
