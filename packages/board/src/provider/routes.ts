@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
+import { mkdir, open, readFile, rename, stat, unlink, writeFile } from "node:fs/promises"
 import { randomUUID } from "node:crypto"
 import { dirname, join } from "node:path"
 import { Data, Effect } from "effect"
@@ -60,18 +60,53 @@ export const writeRoutes = async (
   await rename(temporary, path)
 }
 
-export const upsertRoute = async (record: RouteRecord, home = factoryHome()): Promise<void> => {
-  const rows = await readRoutes(home)
-  await writeRoutes([...rows.filter((row) => row.id !== record.id), record], home)
+/**
+ * A read-modify-write on one JSON file is not safe across processes: two bench reconciles in
+ * one deploy read the same table and each writes a copy without the other, so one route
+ * disappears. The lock is a separate file created with `wx`; the loser retries. A lock older
+ * than ten seconds is stale (a crashed writer) and is removed.
+ */
+const withRoutesLock = async <A>(home: string, body: () => Promise<A>): Promise<A> => {
+  const path = routesFile(home) + ".lock"
+  await mkdir(dirname(path), { recursive: true })
+  for (let attempt = 0; attempt < 500; attempt += 1) {
+    let handle: Awaited<ReturnType<typeof open>> | undefined
+    try {
+      handle = await open(path, "wx", 0o600)
+    } catch (cause) {
+      if ((cause as NodeJS.ErrnoException).code !== "EEXIST") throw cause
+      const info = await stat(path).catch(() => undefined)
+      if (info !== undefined && Date.now() - info.mtimeMs > 10_000) {
+        await unlink(path).catch(() => {})
+        continue
+      }
+      await new Promise((resolve) => setTimeout(resolve, 5 + Math.random() * 10))
+      continue
+    }
+    try {
+      return await body()
+    } finally {
+      await handle.close().catch(() => {})
+      await unlink(path).catch(() => {})
+    }
+  }
+  throw new RoutesError({ message: "routes: timed out waiting for the lock" })
 }
 
-export const removeRoute = async (id: string, home = factoryHome()): Promise<void> => {
-  const rows = await readRoutes(home)
-  await writeRoutes(
-    rows.filter((row) => row.id !== id),
-    home,
-  )
-}
+export const upsertRoute = async (record: RouteRecord, home = factoryHome()): Promise<void> =>
+  withRoutesLock(home, async () => {
+    const rows = await readRoutes(home)
+    await writeRoutes([...rows.filter((row) => row.id !== record.id), record], home)
+  })
+
+export const removeRoute = async (id: string, home = factoryHome()): Promise<void> =>
+  withRoutesLock(home, async () => {
+    const rows = await readRoutes(home)
+    await writeRoutes(
+      rows.filter((row) => row.id !== id),
+      home,
+    )
+  })
 
 /** The proxy's source: the live rows as routes, ignoring the bookkeeping fields. */
 export const routesFor = async (home = factoryHome()): Promise<ReadonlyArray<Route>> => {

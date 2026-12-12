@@ -1,7 +1,7 @@
 {
   "name": "@autotelic/protocol",
   "version": "0.4.0",
-  "description": "The four seams — config, report, baseline, catalog/doc — as pure types, JSON Schema, and pure helpers. Not a tool.",
+  "description": "The four seams \u2014 config, report, baseline, catalog/doc \u2014 as pure types, JSON Schema, and pure helpers. Not a tool.",
   "homepage": "https://github.com/autotelic/tackle/tree/main/packages/protocol#readme",
   "bugs": {
     "url": "https://github.com/autotelic/tackle/issues"
@@ -37,7 +37,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests",
     "lexicon:compat": "node scripts/lexicon-compat.mjs",
-    "lexicon:read": "node scripts/read-report.mjs"
+    "lexicon:read": "node scripts/read-report.mjs",
+    "test:tear": "bun test src/factory-formats.pbt.ts"
   },
   "devDependencies": {
     "@anomaly/tear": "0.3.1",
