@@ -2,21 +2,40 @@
 /*
  * The live route table is one JSON file, and a round of benches reconciles together.
  *
- * `upsertRoute` reads the whole table, replaces one row and writes it back. The file write is
- * atomic (unique temp name, then rename), so two writers cannot half-merge the bytes — but
- * neither can the second read see the first write. Two benches that start in the same round
- * therefore each write a table built without the other, and one route disappears even though
- * the proxy still owes both. That is the bug this model asks for: upsert only, so the only
- * fact at stake is "a row I wrote is still routed".
+ * `upsertRoute` and `removeRoute` each read the whole table, change one row and write it back.
+ * The file write is atomic (unique temp name, then rename), so two writers cannot half-merge the
+ * bytes; a per-home lock file serialises the read-modify-write across processes, so two benches
+ * that start in the same round take turns instead of overwriting one another. What the lock does
+ * NOT tell the model is *which* turn came first: tear acts a round's sends in the same tick and
+ * fixes no order between them, so the row that survives is the one whose locked write ran last.
  *
- * What it deliberately does not do: remove rows, check `updatedAt`, or touch the proxy. A
- * removal would make the expected table depend on the order of actions inside a round, and
- * tear does not promise one. Removing rows is the next pass.
+ * This model therefore keeps a per-workstream status that is the *set* of outcomes any serial
+ * order of a round can produce, and asserts the observed table is one of them:
+ *
+ *   - a row touched only by upserts this round is present, with its port;
+ *   - a row touched only by removes this round is absent;
+ *   - a row touched by both this round — a start and a stop reconciled together — is either
+ *     present or absent. The client cannot promise one, because the two locked writes may land
+ *     in either order; asserting a single winner would be asserting an order tear never gave.
+ *
+ * Once a round settles, its set folds into a carried status; a later round that leaves a row
+ * untouched keeps that set, and one that touches it replaces it (the last locked write wins
+ * regardless of what came before). Across workstreams the table stays a set: one row per id,
+ * one route per port.
+ *
+ * What it deliberately does not do: check `updatedAt`, or touch the proxy. A stop is a remove
+ * here; whether the proxy has drained the old route is the proxy's own test.
  */
 import { mkdir, rm } from "node:fs/promises"
 import { join } from "node:path"
 import { assert, choice, expect, host, test, type Choice } from "@anomaly/tear/mbt"
-import { readRoutes, routesFile, upsertRoute, type RouteRecord } from "../src/provider/routes.ts"
+import {
+  readRoutes,
+  removeRoute,
+  routesFile,
+  upsertRoute,
+  type RouteRecord,
+} from "../src/provider/routes.ts"
 
 const IDS = ["alpha", "beta", "gamma"] as const
 
@@ -34,14 +53,40 @@ const rowOf = (id: Id): RouteRecord => ({
   updatedAt: "2026-01-01T00:00:00.000Z",
 })
 
-type Act = { op: "upsert"; id: Id }
+type Op = "upsert" | "remove"
+
+type Act = { op: Op; id: Id }
 
 interface Snap {
   readonly rows: ReadonlyArray<{ readonly id: string; readonly port: number }>
 }
 
-/** What the table should hold: every id a step has upserted, and the port it wrote. */
-type Live = Record<Id, number | null>
+/** Whether a row may be present or absent: the set of outcomes a serial order of a round can make. */
+interface Status {
+  readonly present: boolean
+  readonly absent: boolean
+}
+
+type Ops = ReadonlyArray<Op>
+
+interface Live {
+  /** The status carried from earlier rounds, before the current round is folded in. */
+  readonly status: Record<Id, Status>
+  /** The operations seen in the current round, per workstream, still unordered. */
+  readonly tickOps: Record<Id, Ops>
+  /** The step whose operations are in `tickOps`; a new step folds the last one into `status`. */
+  lastStep: number
+}
+
+/** The outcomes any serial order of one round's operations can leave for a single id. */
+const statusOf = (ops: Ops): Status => {
+  const upserts = ops.filter((op) => op === "upsert").length
+  const removes = ops.length - upserts
+  // The last locked write wins; if both kinds ran, either could have been last.
+  return { present: upserts > 0, absent: removes > 0 }
+}
+
+const emptyStatus = (): Status => ({ present: false, absent: true })
 
 const routes = host<{ home: string }, Act, void, Snap>({
   async open(ctx) {
@@ -53,7 +98,11 @@ const routes = host<{ home: string }, Act, void, Snap>({
     return { home }
   },
   async act(app, action) {
-    await upsertRoute(rowOf(action.id), app.home)
+    if (action.op === "upsert") {
+      await upsertRoute(rowOf(action.id), app.home)
+    } else {
+      await removeRoute(action.id, app.home)
+    }
   },
   async observe(app) {
     const rows = await readRoutes(app.home)
@@ -67,16 +116,34 @@ const routes = host<{ home: string }, Act, void, Snap>({
 
 export default test<Act, Live, { routes: typeof routes }>({
   id: "factory-routes",
-  description: "every bench upserted into the live route table keeps its row",
-  maxSteps: 8,
+  description:
+    "every bench the table says is routed keeps its row, and a stopped bench stops resolving",
+  maxSteps: 10,
   concurrency: 2,
   hosts: { routes },
-  state: (): Live => ({ alpha: null, beta: null, gamma: null }),
+  state: (): Live => ({
+    status: { alpha: emptyStatus(), beta: emptyStatus(), gamma: emptyStatus() },
+    tickOps: { alpha: [], beta: [], gamma: [] },
+    lastStep: 0,
+  }),
   choices(): Choice<Act>[] {
-    return IDS.map((id) => choice<Act>({ op: "upsert", id }, 2))
+    return IDS.flatMap((id) => [
+      choice<Act>({ op: "upsert", id }, 3),
+      choice<Act>({ op: "remove", id }, 2),
+    ])
   },
   act(w, action) {
-    w.state[action.id] = PORT[action.id]
+    // A new round: fold the round that just settled into the carried status, then start fresh.
+    if (w.step !== w.state.lastStep) {
+      for (const id of IDS) {
+        const ops = w.state.tickOps[id]
+        if (ops.length > 0) w.state.status[id] = statusOf(ops)
+        w.state.tickOps[id] = []
+      }
+      w.state.lastStep = w.step
+    }
+    // Same round: keep the operations unordered; the check reads them as a set.
+    w.state.tickOps[action.id] = [...w.state.tickOps[action.id], action.op]
     w.hosts.routes.send(action)
   },
   check(w) {
@@ -86,22 +153,25 @@ export default test<Act, Live, { routes: typeof routes }>({
     const ports = rows.map((row) => row.port)
     expect(new Set(ports).size, "one-route-per-port").toEqual(ports.length)
     for (const id of IDS) {
-      const port = w.state[id]
+      // This round's unordered operations, if any, are the truth; otherwise the carried status.
+      const ops = w.state.tickOps[id]
+      const status = ops.length > 0 ? statusOf(ops) : w.state.status[id]
       const row = rows.find((candidate) => candidate.id === id)
-      if (port === null) {
-        assert(
-          row === undefined,
-          "unwritten-row-is-absent",
-          id + " is routed before it was upserted",
-        )
+      if (status.present && status.absent) {
+        // A start and a stop touched this row this round; either locked order may have won.
+        if (row !== undefined) expect(row.port, "ambiguous-row-keeps-its-port").toEqual(PORT[id])
         continue
       }
-      assert(
-        row !== undefined,
-        "written-row-survives",
-        id + " was upserted but is no longer routed",
-      )
-      expect(row.port, "row-keeps-its-port").toEqual(port)
+      if (status.present) {
+        assert(
+          row !== undefined,
+          "started-row-survives",
+          id + " was upserted but is no longer routed",
+        )
+        expect(row.port, "row-keeps-its-port").toEqual(PORT[id])
+        continue
+      }
+      assert(row === undefined, "stopped-row-stays-absent", id + " was removed but is still routed")
     }
   },
 })
