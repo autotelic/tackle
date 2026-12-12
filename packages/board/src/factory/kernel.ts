@@ -2,7 +2,7 @@ import { spawn, spawnSync } from "node:child_process"
 import { existsSync } from "node:fs"
 import { homedir } from "node:os"
 import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { alive } from "@autotelic/room/run"
 import { createHumanChannel } from "@autotelic/treadle"
 import { Match } from "effect"
@@ -1250,10 +1250,9 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     path: cwd,
     home: input.home,
   })
-  const continuityText =
-    record.bench !== undefined && harnessKind(worker) === "opencode"
-      ? await readFile(continuity, "utf8").catch(() => "")
-      : undefined
+  const kind = harnessKind(worker)
+  const benchPass = kind === "opencode" && record.bench !== undefined
+  const continuityText = benchPass ? await readFile(continuity, "utf8").catch(() => "") : undefined
   const workerEnv: NodeJS.ProcessEnv = {
     ...workerBase,
     // The host worker starts with the daemon's environment, but a non-interactive shell can
@@ -1279,7 +1278,9 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     FACTORY_REPORT_DIR: join(factoryHome(), "reports"),
     FACTORY_CONTINUITY: continuity,
     FACTORY_STEER: steerFile({ id: record.id, home: input.home }),
-    FACTORY_COMPRESS_REPORT: compressReport,
+    // A bench has no mount of the host's ~/.factory; the proof is written inside the bench
+    // and copied back before the receipt is built.
+    FACTORY_COMPRESS_REPORT: benchPass ? "/tmp/factory-compress-report.json" : compressReport,
     FACTORY_PROMPT: promptOf({
       record,
       events,
@@ -1299,7 +1300,6 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     if (value !== "") workerEnv.OPENCODE_API_KEY = value
   }
   let result: ProcessResult
-  const kind = harnessKind(worker)
   if (kind !== undefined) {
     // The kernel owns the loop; the harness owns one session turn. The seam is called
     // in-process so the pass no longer pays a CLI hop and the terminal states stay the same:
@@ -1358,6 +1358,10 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
               ": " +
               sync.stderr.trim(),
           )
+        // A stale proof from an earlier pass must not be read as this one's.
+        await Effect.runPromise(
+          msb.exec(record.bench.id, ["sh", "-lc", "rm -f /tmp/factory-compress-report.json"]),
+        )
       }
       const outcome = await runHarness(
         kind,
@@ -1380,6 +1384,19 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
       if (outcome.terminal === "completed" && record.bench !== undefined) {
         const benchMsb = makeMsb({ runner: msbRunner() })
         const bench = record.bench.id
+        // The compress proof is written where the bench can write (/tmp) and read before the
+        // receipt is built; the host file is what `factory ready` inspects.
+        const proof = await Effect.runPromise(
+          benchMsb.exec(bench, [
+            "sh",
+            "-lc",
+            "cat /tmp/factory-compress-report.json 2>/dev/null || true",
+          ]),
+        )
+        if (proof.code === 0 && proof.stdout.trim() !== "") {
+          await mkdir(dirname(compressReport), { recursive: true, mode: 0o700 })
+          await writeFile(compressReport, proof.stdout)
+        }
         const diff = await Effect.runPromise(
           benchMsb.exec(bench, [
             "sh",
