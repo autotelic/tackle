@@ -1286,6 +1286,22 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
             message: `no bench ${benchName}; deploy the workstream before running a pass`,
           })
       }
+      // The pass's diff is taken as "everything dirty in /repo". A tree left dirty by an
+      // earlier conversation would be committed as this pass's work, so refuse it by name
+      // instead: two passes must not share one uncommitted tree.
+      if (kind === "opencode" && record.bench !== undefined) {
+        const msb = makeMsb({ runner: msbRunner() })
+        const dirty = await Effect.runPromise(
+          msb.exec(record.bench.id, ["sh", "-lc", "cd /repo && git status --porcelain"]),
+        )
+        if (dirty.code === 0 && dirty.stdout.trim() !== "")
+          throw new Error(
+            "bench " +
+              record.bench.id +
+              " has uncommitted changes; commit or clean /repo before a pass:\n" +
+              dirty.stdout,
+          )
+      }
       const outcome = await runHarness(
         kind,
         {
@@ -1323,7 +1339,15 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
           if (applied.status !== 0)
             throw new Error("bench apply: " + (applied.stderr || applied.stdout))
         }
-        await Effect.runPromise(benchMsb.exec(bench, ["sh", "-lc", "cd /repo && git reset -q"]))
+        // The host now holds the pass's changes, so the bench returns to the commit it ran
+        // from. Leaving it dirty would make the next pass's diff include this pass's work.
+        await Effect.runPromise(
+          benchMsb.exec(bench, [
+            "sh",
+            "-lc",
+            "cd /repo && git reset -q && git checkout -q -- . && git clean -qfd",
+          ]),
+        )
       }
       result = {
         status:
