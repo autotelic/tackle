@@ -739,7 +739,7 @@ export const promptOf = (input: {
       Match.when(
         "compress",
         () =>
-          "This is a compression pass, not a feature pass. Inventory every file the branch changed and every new doc or script. Remove scaffolding that existed only to prove the feature; keep only files referenced by build, CI, tests, or runtime. Then use the conformance engines as lenses: duplicated behavior becomes a durable shared component, business logic moves to the domain/Effect service, UI follows the composition/loader/action shape, and earned guardrails are tightened. Commit and push the compression, then stop.",
+          "This is a compression pass, not a feature pass. Inventory every file the branch changed and every new doc or script. Remove scaffolding that existed only to prove the feature; keep only files referenced by build, CI, tests, or runtime. Then use the conformance engines as lenses: duplicated behavior becomes a durable shared component, business logic moves to the domain/Effect service, UI follows the composition/loader/action shape, and earned guardrails are tightened. Leave the change in the tree; the factory commits and ships it, then stop.",
       ),
       Match.when(
         "land",
@@ -772,7 +772,7 @@ export const promptOf = (input: {
           "3) Atomicity audit: for each component you built, name the primitives it should be made of; fix the ones that are not made of them.",
           "3b) Effect v4 target: typed failures use Data.TaggedError and Effect.catchTag; time uses Clock; logging uses Logger; boundary validation uses Schema.decodeUnknown; services use Context.Tag + Layer; retries/limits use Schedule. Move one coherent target per cut, starting with the new domain files; do not attempt every touched module at once. Remaining targets become the next compression event. The receipt counts bespokeErrorUnion, throwCount, dateNow, and consoleLog before and after.",
           "4) Rule feedback: where plumb/joggle did not push toward the atomic or consolidated shape, that is a rule gap. Report it to the tackle session with the file and rule id; do not silently work around it.",
-          "5) Net-better proof: write a machine-readable JSON object to `$FACTORY_COMPRESS_REPORT` with `findingsBefore`, `findingsAfter`, `consolidated`, `deleted`, `locNet`, `generatedLocNet`, `generatedFiles`, and `ruleGaps`. The commit body must carry the same before/after numbers. Generated catalog/snapshot churn is reported separately, not counted as compression.",
+          "5) Net-better proof: write a machine-readable JSON object to `$FACTORY_COMPRESS_REPORT` with `findingsBefore`, `findingsAfter`, `consolidated`, `deleted`, `locNet`, `generatedLocNet`, `generatedFiles`, and `ruleGaps`, plus `effectBefore` and `effectAfter`, each with `bespokeErrorUnion`, `throwCount`, `dateNow` and `consoleLog`. Those effect counts are what `factory ready` checks, so a proof without them is refused. A cut whose `locNet` is not negative must also carry `churnReason`. The commit body must carry the same before/after numbers. Generated catalog/snapshot churn is reported separately, not counted as compression.",
           "Run only static conformance lenses (jig, joggle, cutlist) in this pass. Do not execute tests or wait for CI; landing runs them once. One coherent compression cut, then stop; the factory ships the dirty tree. If another cut is needed, it becomes the next event.",
         ]
       : [
