@@ -5,6 +5,9 @@ dist/
 .DS_Store
 coverage/
 
+# tear's shrunk counterexamples; the printed replay token regenerates one on demand.
+.tear-failures/
+
 # Local secrets — never commit these. joggle reads TYPESAFE_API_KEY through
 # Effect Config, so the value may arrive from the shell, Doppler, or a
 # gitignored .env.local; none of them may be committed. See .env.example.

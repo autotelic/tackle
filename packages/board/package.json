@@ -30,6 +30,7 @@
   },
   "scripts": {
     "test": "vitest run",
+    "test:tear": "tear test test/factory-routes.tear.ts --runs 200",
     "typecheck": "tsc --noEmit",
     "build": "tsc -p tsconfig.build.json",
     "board": "node --conditions=development src/cli.ts"
@@ -52,6 +53,7 @@
     "psychoscript": "0.17.0"
   },
   "devDependencies": {
+    "@anomaly/tear": "0.3.1",
     "@effect/platform-node": "catalog:",
     "@effect/tsgo": "catalog:",
     "@effect/vitest": "catalog:",

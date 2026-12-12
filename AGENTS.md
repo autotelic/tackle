@@ -105,6 +105,13 @@ pnpm format:check && pnpm typecheck && pnpm test && pnpm build
 generator's output is only as trustworthy as the pair it is checked against (see
 `cutlist`'s known `Combobox`/`ComboBoxV2` case).
 
+**Tear tests come in two shapes and run differently.** A property test is a normal `*.test.ts`
+with `@anomaly/tear/pbt` through the runner's adapter, so `pnpm test` already runs it; the
+factory formats' rules are pinned in `packages/protocol/src/factory-formats.test.ts`. A model
+test is `*.tear.ts`, drives a real host through `@anomaly/tear/mbt`, and needs Bun on PATH,
+so it is its own script: `pnpm --filter @autotelic/board test:tear`. Neither replaces the
+fixture pair: a property states a rule for every input, a fixture states one exact verdict.
+
 ## Agent surfaces ship with the package
 
 `jig` is pointed at a repo by an agent, so the agent host is a deliverable, not a detail.
