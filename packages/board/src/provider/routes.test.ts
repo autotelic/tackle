@@ -127,6 +127,8 @@ test("concurrent upserts keep every row", () =>
       upsertRoute(row("beta", 31_002), home, { probe: answers }),
       upsertRoute(row("gamma", 31_003), home, { probe: answers }),
     ])
-    const ids = (await readRoutes(home)).map((route) => route.id).sort()
+    const ids = (await readRoutes(home))
+      .map((route) => route.id)
+      .sort((left, right) => left.localeCompare(right))
     expect(ids).toEqual(["alpha", "beta", "gamma"])
   }))

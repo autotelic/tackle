@@ -795,10 +795,11 @@ test("the pass boundary queues every open project issue, past the cursor too", a
       runGh: githubChecks([]),
       runLinear,
     })
-    expect(outcome.appended.filter((id) => id.startsWith("linear:")).sort()).toEqual([
-      "linear:issue:i1",
-      "linear:issue:i2",
-    ])
+    expect(
+      outcome.appended
+        .filter((id) => id.startsWith("linear:"))
+        .sort((left, right) => left.localeCompare(right)),
+    ).toEqual(["linear:issue:i1", "linear:issue:i2"])
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
