@@ -76,3 +76,16 @@ test("a provider URL keeps its own host and port 443", () =>
       updatedAt: expect.any(String),
     })
   }))
+
+test("concurrent upserts keep every row", () =>
+  withHome(async (home) => {
+    const row = (id: string, port: number) =>
+      recordOf({ id, backend: "local", preview: { kind: "hostPort", host: "bench.test", port } })!
+    await Promise.all([
+      upsertRoute(row("alpha", 31_001), home),
+      upsertRoute(row("beta", 31_002), home),
+      upsertRoute(row("gamma", 31_003), home),
+    ])
+    const ids = (await readRoutes(home)).map((route) => route.id).sort()
+    expect(ids).toEqual(["alpha", "beta", "gamma"])
+  }))

@@ -697,9 +697,13 @@ const recentCommits = (record: Workstream): string => {
   return result.status === 0 ? result.stdout.trim() : ""
 }
 
-const promptOf = (input: {
+export const promptOf = (input: {
   readonly record: Workstream
   readonly events: ReadonlyArray<Event>
+  /** True when the pass runs in a bench, where the checkout is `/repo`, not the host path. */
+  readonly bench?: boolean
+  /** The factory's continuity note, inlined because the host file is not in the bench. */
+  readonly continuity?: string | undefined
 }): string => {
   const recent = recentCommits(input.record)
   const reviewPending = input.events.some(
@@ -714,7 +718,16 @@ const promptOf = (input: {
       " / " +
       input.record.label +
       ").",
-    "Phase: " + input.record.phase + ". Worktree: " + input.record.path + ".",
+    "Phase: " +
+      input.record.phase +
+      ". Worktree: " +
+      (input.bench ? "/repo" : input.record.path) +
+      ".",
+    ...(input.bench
+      ? [
+          "You run inside an isolated bench: /repo is your checkout. Host paths in this prompt belong to the factory and are not mounted in the bench.",
+        ]
+      : []),
     "PR " + input.record.pr + " on " + input.record.repo + ".",
     ...(recent === "" ? [] : ["Recent commits:\n" + recent]),
     Match.value(input.record.phase).pipe(
@@ -772,10 +785,23 @@ const promptOf = (input: {
           "Build may leave code that does not compile or fails its own test; the factory ships it, and that is expected. The first ready may be red. That is the gate working.",
           "Do not stage, commit, or push. The factory stages tracked changes and new source files beside them at pass end. The worktree root is not a scratch pad: put probes and throwaway scripts in /tmp, never in the repository.",
           "Do not run recursive secret scans over /home or the filesystem root. To check tracked files for credentials, use `git ls-files -z | xargs -0 grep -l ...` from the checkout.",
-          "You run on the host, in the workstream's checkout, with git on PATH. Use `git status --short` and `git log -1 --oneline` only to orient; do not use `git grep`, `git ls-files`, or repo-wide scans, and do not search the filesystem for .git, look for a JavaScript git library, or install git.",
-          "The conversation persists across passes. Read `$FACTORY_CONTINUITY` first if it exists; the harness seeds it from this ticket, the last commit and the previous receipt. Before you stop, update that file with what you learned, the files you inspected, and the exact next edit. Keep it small. A pass that only reads must leave that note; a pass with an edit or commit should update it too.",
-          "The durable journal is the conversation; `$FACTORY_CONTINUITY` is the pass contract. Do not read /tmp pass dumps.",
-          "A human may append to `$FACTORY_STEER` while you work. The harness hands each new note to you before your next turn; obey it before your own plan. Do not use a slash command for steering, and do not wait for a new event.",
+          input.bench
+            ? "You run inside the bench, in /repo, with git on PATH. Use `git status --short` and `git log -1 --oneline` only to orient; do not use `git grep`, `git ls-files`, or repo-wide scans, and do not search the filesystem for .git, look for a JavaScript git library, or install git."
+            : "You run on the host, in the workstream's checkout, with git on PATH. Use `git status --short` and `git log -1 --oneline` only to orient; do not use `git grep`, `git ls-files`, or repo-wide scans, and do not search the filesystem for .git, look for a JavaScript git library, or install git.",
+          ...(input.bench
+            ? [
+                "The conversation persists across passes. The factory prepends its continuity note below; do not look for $FACTORY_CONTINUITY inside the bench, it is host-only. Finish with the files changed; the factory ships the bench diff.",
+                "The durable journal is the conversation. Do not read /tmp pass dumps.",
+                "Steering is host-side: a new note appears in your next prompt; obey it before your own plan.",
+                ...(input.continuity === undefined || input.continuity.trim() === ""
+                  ? []
+                  : ["Continuity from the factory:\n" + input.continuity.trim()]),
+              ]
+            : [
+                "The conversation persists across passes. Read `$FACTORY_CONTINUITY` first if it exists; the harness seeds it from this ticket, the last commit and the previous receipt. Before you stop, update that file with what you learned, the files you inspected, and the exact next edit. Keep it small. A pass that only reads must leave that note; a pass with an edit or commit should update it too.",
+                "The durable journal is the conversation; `$FACTORY_CONTINUITY` is the pass contract. Do not read /tmp pass dumps.",
+                "A human may append to `$FACTORY_STEER` while you work. The harness hands each new note to you before your next turn; obey it before your own plan. Do not use a slash command for steering, and do not wait for a new event.",
+              ]),
         ]),
     "If a commit is already pushed and a mechanical gate failed afterward, do not redo the work. Report the gate with the commit, and resolve the stale event explicitly instead of replaying the committed change.",
     "Handle only these events, then stop. The kernel writes the pass receipt; do not write one yourself.",
@@ -1224,6 +1250,10 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     path: cwd,
     home: input.home,
   })
+  const continuityText =
+    record.bench !== undefined && harnessKind(worker) === "opencode"
+      ? await readFile(continuity, "utf8").catch(() => "")
+      : undefined
   const workerEnv: NodeJS.ProcessEnv = {
     ...workerBase,
     // The host worker starts with the daemon's environment, but a non-interactive shell can
@@ -1250,7 +1280,13 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     FACTORY_CONTINUITY: continuity,
     FACTORY_STEER: steerFile({ id: record.id, home: input.home }),
     FACTORY_COMPRESS_REPORT: compressReport,
-    FACTORY_PROMPT: promptOf({ record, events }),
+    FACTORY_PROMPT: promptOf({
+      record,
+      events,
+      // Only a bench-bound harness sees /repo; a Pi pass still runs in the host checkout.
+      bench: continuityText !== undefined,
+      continuity: continuityText,
+    }),
   }
   // The worker may not have a Pi login store (a fresh bench, a daemon without a shell); the
   // host already knows the provider key, so put it in the pass environment once, without
@@ -1286,6 +1322,43 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
             message: `no bench ${benchName}; deploy the workstream before running a pass`,
           })
       }
+      // The pass's diff is taken as "everything dirty in /repo". A tree left dirty by an
+      // earlier conversation would be committed as this pass's work, so refuse it by name
+      // instead: two passes must not share one uncommitted tree.
+      if (kind === "opencode" && record.bench !== undefined) {
+        const msb = makeMsb({ runner: msbRunner() })
+        const dirty = await Effect.runPromise(
+          msb.exec(record.bench.id, ["sh", "-lc", "cd /repo && git status --porcelain"]),
+        )
+        if (dirty.code === 0 && dirty.stdout.trim() !== "")
+          throw new Error(
+            "bench " +
+              record.bench.id +
+              " has uncommitted changes; commit or clean /repo before a pass:\n" +
+              dirty.stdout,
+          )
+        // The host ships and pushes each pass; without this the bench stays at the commit it
+        // was created from and the next diff applies against a stale base. The bench is
+        // clean here, so a hard reset only moves it.
+        const sync = await Effect.runPromise(
+          msb.exec(record.bench.id, [
+            "sh",
+            "-lc",
+            "cd /repo && git fetch -q origin " +
+              shellQuote(record.branch) +
+              " && git reset -q --hard FETCH_HEAD",
+          ]),
+        )
+        if (sync.code !== 0)
+          console.error(
+            "factory: bench " +
+              record.bench.id +
+              " could not fast-forward to origin/" +
+              record.branch +
+              ": " +
+              sync.stderr.trim(),
+          )
+      }
       const outcome = await runHarness(
         kind,
         {
@@ -1300,11 +1373,54 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
         },
         { bench: benchName },
       )
+      // A bench-bound harness edits `/repo`, not the host checkout the kernel ships. Bring the
+      // bench's staged diff back before the ship step; otherwise a completed pass reads as
+      // no-work because the host tree never changed. A committed-in-bench change is a later
+      // gap; this handles the dirty tree the harness is told to leave.
+      if (outcome.terminal === "completed" && record.bench !== undefined) {
+        const benchMsb = makeMsb({ runner: msbRunner() })
+        const bench = record.bench.id
+        const diff = await Effect.runPromise(
+          benchMsb.exec(bench, [
+            "sh",
+            "-lc",
+            "cd /repo && git add -A && git diff --cached --binary HEAD",
+          ]),
+        )
+        if (diff.code !== 0) throw new Error("bench diff: " + diff.stderr)
+        if (diff.stdout.trim() !== "") {
+          const applied = spawnSync("git", ["-C", cwd, "apply", "--binary", "--3way", "-"], {
+            input: diff.stdout,
+            encoding: "utf8",
+          })
+          if (applied.status !== 0)
+            throw new Error("bench apply: " + (applied.stderr || applied.stdout))
+        }
+        // The host now holds the pass's changes, so the bench returns to the commit it ran
+        // from. Leaving it dirty would make the next pass's diff include this pass's work.
+        await Effect.runPromise(
+          benchMsb.exec(bench, [
+            "sh",
+            "-lc",
+            "cd /repo && git reset -q && git checkout -q -- . && git clean -qfd",
+          ]),
+        )
+      }
       result = {
         status:
           outcome.terminal === "completed" ? 0 : outcome.terminal === "blocked-on-human" ? 2 : 1,
         signal: null,
       }
+      // A failed harness otherwise reaches the operator as "worker exited 1" with no reason.
+      if (outcome.terminal !== "completed")
+        console.error(
+          "factory: harness " +
+            kind +
+            " " +
+            outcome.terminal +
+            ": " +
+            ("reason" in outcome && outcome.reason !== undefined ? outcome.reason : ""),
+        )
     } catch (error) {
       result = {
         status: 1,
@@ -1519,6 +1635,7 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   // the event is the same open issue, and its answer is the card, not another retry.
   const parked = await reportHolds({ id: record.id, home: input.home })
   const noWork =
+    result.status === 0 &&
     currentHead === startHead &&
     changed.length === 0 &&
     !(await producedDecision({ id: record.id, since: receipt.at, home: input.home }))

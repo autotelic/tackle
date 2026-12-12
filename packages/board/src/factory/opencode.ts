@@ -2,12 +2,15 @@ import { mkdir, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import * as AI from "@alchemy.run/ai"
-import * as AIOpenAI from "@alchemy.run/ai/OpenAI"
 import * as OpenCode from "@alchemy.run/opencode"
+import { OpenAiClient, OpenAiLanguageModel } from "@effect/ai-openai"
 import { RuntimeContext, type BaseRuntimeContext } from "alchemy/RuntimeContext"
-import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
+import * as FetchHttpClient from "effect/http/FetchHttpClient"
+import * as HttpClient from "effect/http/HttpClient"
+import * as HttpClientRequest from "effect/http/HttpClientRequest"
 import * as Layer from "effect/Layer"
+import * as Redacted from "effect/Redacted"
 import type { Reply } from "@alchemy.run/opencode"
 import type { RunSessionOptions, SessionOutcome } from "@autotelic/treadle"
 import { HarnessUnavailable } from "./harness.ts"
@@ -75,7 +78,7 @@ export const endpointOf = (
  * OpenCode Go's DeepSeek endpoint. The catalog gives it both a chat-completions and a
  * Responses base; `@effect/ai-openai` speaks the latter, so that is the one used here.
  */
-const openCodeGo = "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
+const openCodeGo = "https://opencode.ai/inference/go/openai/v1"
 const openCodeGoModel = "deepseek-v4.1-flash"
 
 const factoryHome = (home: string | undefined): string =>
@@ -97,6 +100,37 @@ const localRuntimeContext = (bench: string): BaseRuntimeContext => ({
 
 const jsonl = (messages: ReadonlyArray<unknown>): string =>
   messages.map((message) => JSON.stringify(message)).join("\n") + "\n"
+
+/**
+ * The tools a factory session may call.
+ *
+ * `AI.CodingTools` is only the six sandbox-backed tags (`@alchemy.run/opencode/src/
+ * CodingTools.ts`: Bash, Read, Edit, Write, Grep, Glob); OpenCode's own tools are separate
+ * builtins, and a harness is given exactly the `tools` it lists (`src/Harness.ts`, where
+ * `options.tools ?? []` becomes the allow-list). So `subagent` has to be named here, or the
+ * agent cannot hand work off. OpenCode 2.3.2 calls it `subagent` (it renamed the old `task`
+ * tool; see `@opencode/core`'s `RENAMED_TOOLS`).
+ */
+export const factoryTools = [AI.CodingTools, OpenCode.Subagent] as const
+
+/** The assistant text of a transcript slice: what the pass said, for the receipt. */
+const assistantTextOf = (messages: Reply["messages"]): string =>
+  messages
+    .flatMap((message) =>
+      message.type !== "assistant" || !Array.isArray(message["content"])
+        ? []
+        : (message["content"] as ReadonlyArray<{ type: string; text?: string }>)
+            .filter((content) => content.type === "text")
+            .map((content) => content.text ?? ""),
+    )
+    .join("\n")
+
+/** What a later prompt added, found by the first message of the first answer. */
+const sliceFrom = (messages: Reply["messages"], firstId: string | undefined): Reply["messages"] => {
+  if (firstId === undefined) return messages
+  const index = messages.findIndex((message) => message.id === firstId)
+  return index < 0 ? messages : messages.slice(index)
+}
 
 export const openCodeHarness = async (
   input: OpenCodeHarnessInput,
@@ -131,11 +165,27 @@ export const openCodeHarness = async (
   const configDir = join(root, input.bench)
   await mkdir(configDir, { recursive: true })
 
-  const ModelLive = AIOpenAI.Model(FactoryModel, {
-    model: modelIdOf(input, options),
-    apiKey: Config.Redacted(endpoint.apiKeyName),
-    apiUrl: endpoint.apiUrl,
-  })
+  // The OpenCode Go endpoint routes by a per-session header; without it every request is a
+  // 400 MissingSessionID, and with the old Aliyun host the key is a 401. The client transform
+  // is where that header belongs: it is a property of the endpoint, not of the agent.
+  const session = "factory-" + input.bench + "-" + Date.now()
+  const withSession = (client: HttpClient.HttpClient): HttpClient.HttpClient =>
+    HttpClient.mapRequest(client, (request) =>
+      HttpClientRequest.setHeader(request, "x-opencode-session", session),
+    )
+  const ModelLive = FactoryModel.layer(
+    OpenAiLanguageModel.layer({ model: modelIdOf(input, options) }).pipe(
+      Layer.provide(
+        OpenAiClient.layer({
+          apiKey: Redacted.make(endpoint.key),
+          apiUrl: endpoint.apiUrl,
+          transformClient: withSession,
+        }),
+      ),
+      Layer.provide(FetchHttpClient.layer),
+    ),
+    {},
+  )
 
   const layer = Layer.mergeAll(
     LocalStorage({ id: input.bench, directory: root, cwd: configDir }),
@@ -149,14 +199,30 @@ export const openCodeHarness = async (
     const harness = yield* OpenCode.Harness({
       name: "factory",
       models: [FactoryModel],
-      tools: [AI.CodingTools],
+      tools: factoryTools,
       // OpenCode files its session under this host directory; it must exist. Tools do not
       // work here: every coding tool resolves against the bench through `AI.Sandbox`.
       cwd: configDir,
     })
     const session = harness.session("conversation")
-    const reply = yield* session.prompt(options.prompt)
-    return reply
+    let reply = yield* session.prompt(options.prompt)
+    // OpenCode's `subagent` always runs in the background: `prompt` returns at the parent's
+    // idle while the child is still working, and the child's result arrives later as a
+    // message. Without this wait a pass that delegated ends with no answer and reads as
+    // no-work. `wait` returns when the session has nothing left to run.
+    yield* session.wait
+    let all = yield* session.messages
+    const firstId = reply.messages[0]?.id
+    let tail = sliceFrom(all, firstId)
+    // A finished child posts an unanswered user message. If the session went idle with that
+    // message still unanswered, run one continuation so the result is actually used.
+    if (tail[tail.length - 1]?.type === "user") {
+      reply = yield* session.prompt("Continue: use the result you just received.")
+      yield* session.wait
+      all = yield* session.messages
+      tail = sliceFrom(all, firstId)
+    }
+    return { messages: tail, text: assistantTextOf(tail) }
   })
 
   try {
@@ -168,7 +234,9 @@ export const openCodeHarness = async (
     )
 
     const assistant = reply.messages.filter((message) => message.type === "assistant").length
-    const logPath = join(factoryHome(input.home), "logs", input.bench + "-opencode.jsonl")
+    // The kernel asks for one log per pass. Honouring it keeps a pass's transcript
+    // addressable; the bench-wide file kept only the last pass's.
+    const logPath = options.logPath
     await mkdir(dirname(logPath), { recursive: true })
     await writeFile(logPath, jsonl(reply.messages), "utf8")
 
