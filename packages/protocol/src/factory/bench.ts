@@ -35,6 +35,11 @@ export interface BenchSpec {
   readonly resources: {
     readonly cpus: number
     readonly memoryMib: number
+    /**
+     * The root disk, when the image's default is too small for the install. A compression
+     * pass runs the static lenses; a 4G image filled by `pnpm install` cannot.
+     */
+    readonly rootDiskMib?: number | undefined
   }
   readonly snapshots: {
     readonly maxFilesystemStateMib: number

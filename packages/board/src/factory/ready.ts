@@ -330,9 +330,18 @@ const runReadyInner = async (input: {
         id,
         workstream: record.id,
         kind: "decision",
-        title: "Ready for review PR #" + String(record.pr ?? ""),
+        // A trunk workstream has no PR; saying "PR #" with an empty number is a lie the
+        // operator has to decode.
+        title:
+          record.delivery === "pr" && record.pr !== undefined
+            ? "Ready for review PR #" + record.pr
+            : "Ready to land " + record.branch,
         body:
-          "Every onReady gate passed at the landing head. The PR is ready for human review; merging is a separate human act." +
+          (record.delivery === "pr" && record.pr !== undefined
+            ? "Every onReady gate passed at the landing head. The PR is ready for human review; merging is a separate human act."
+            : "Every onReady gate passed at the landing head. " +
+              record.branch +
+              " is ready to land; merging is a separate human act.") +
           (marked === undefined || marked.status === 0
             ? ""
             : "\n\nThe PR could not be marked ready for review: " +

@@ -29,6 +29,7 @@ test("create publishes one port and turns on the host network group", async () =
       guestPort: 8080,
       cpus: 2,
       memoryMib: 1536,
+      rootDiskMib: 8192,
     }),
   )
   expect(calls[0]).toEqual([
@@ -40,6 +41,8 @@ test("create publishes one port and turns on the host network group", async () =
     "2",
     "-m",
     "1536M",
+    "--root-disk",
+    "8192M",
     "--port",
     "32100:8080",
     "--net",
@@ -60,6 +63,7 @@ test("char: a golden has no published port", async () => {
     }),
   )
   expect(calls[0]).not.toContain("--port")
+  expect(calls[0]).not.toContain("--root-disk")
 })
 
 test("create from a golden snapshot names the checkpoint", async () => {

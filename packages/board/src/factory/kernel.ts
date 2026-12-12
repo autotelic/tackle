@@ -1344,20 +1344,44 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
           msb.exec(record.bench.id, [
             "sh",
             "-lc",
-            "cd /repo && git fetch -q origin " +
-              shellQuote(record.branch) +
-              " && git reset -q --hard FETCH_HEAD",
+            "cd /repo && git fetch -q origin " + shellQuote(record.branch),
           ]),
         )
         if (sync.code !== 0)
           console.error(
             "factory: bench " +
               record.bench.id +
-              " could not fast-forward to origin/" +
+              " could not fetch origin/" +
               record.branch +
               ": " +
               sync.stderr.trim(),
           )
+        else {
+          // A codemode session can commit inside the bench. Those commits are not on the
+          // host and a reset would silently discard them, so refuse by name instead.
+          const ahead = await Effect.runPromise(
+            msb.exec(record.bench.id, [
+              "sh",
+              "-lc",
+              "cd /repo && git rev-list --count " +
+                shellQuote("origin/" + record.branch) +
+                "..HEAD",
+            ]),
+          )
+          if (ahead.code === 0 && Number(ahead.stdout.trim()) > 0)
+            throw new Error(
+              "bench " +
+                record.bench.id +
+                " has " +
+                ahead.stdout.trim() +
+                " commit(s) not in origin/" +
+                record.branch +
+                "; a pass would discard them. Push them, or reset /repo to origin.",
+            )
+          await Effect.runPromise(
+            msb.exec(record.bench.id, ["sh", "-lc", "cd /repo && git reset -q --hard FETCH_HEAD"]),
+          )
+        }
         // A stale proof from an earlier pass must not be read as this one's.
         await Effect.runPromise(
           msb.exec(record.bench.id, ["sh", "-lc", "rm -f /tmp/factory-compress-report.json"]),

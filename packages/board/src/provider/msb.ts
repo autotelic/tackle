@@ -113,6 +113,7 @@ export interface CreateInput {
   readonly guestPort: number
   readonly cpus: number
   readonly memoryMib: number
+  readonly rootDiskMib?: number | undefined
   readonly from?: { readonly name: string; readonly checkpoint: string } | undefined
 }
 
@@ -277,6 +278,7 @@ export const makeMsb = (input: {
           String(spec.cpus),
           "-m",
           spec.memoryMib + "M",
+          ...(spec.rootDiskMib === undefined ? [] : ["--root-disk", spec.rootDiskMib + "M"]),
           ...(spec.hostPort === undefined ? [] : ["--port", spec.hostPort + ":" + spec.guestPort]),
           "--net",
           "public,host",
