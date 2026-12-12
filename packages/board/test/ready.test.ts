@@ -104,6 +104,24 @@ test("a green landing gate moves to land and raises one ready desk", async () =>
   }
 })
 
+test("a trunk workstream's ready card names the branch, not an empty PR", async () => {
+  const f = await fixture("true")
+  process.env.GH_BIN = f.gh
+  try {
+    const record = (await readWorkstream({ id: "probe-1", home: f.home }))!
+    const { pr: _pr, ...trunk } = record
+    await writeWorkstream({ home: f.home, record: { ...trunk, delivery: "trunk" } })
+    const result = await runReady({ id: "probe-1", home: f.home, at: clock.iso(60000) })
+    expect(result.ok).toBe(true)
+    const title = (await listDesk({ home: f.home }))[0]?.title ?? ""
+    expect(title).toContain("Ready to land feature/probe")
+    expect(title).not.toContain("PR #")
+  } finally {
+    delete process.env.GH_BIN
+    rmSync(f.root, { recursive: true, force: true })
+  }
+})
+
 test("a red landing gate stays in build and queues a scoped fix task", async () => {
   const f = await fixture("exit 7")
   process.env.GH_BIN = f.gh
