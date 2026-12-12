@@ -1337,6 +1337,27 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
               " has uncommitted changes; commit or clean /repo before a pass:\n" +
               dirty.stdout,
           )
+        // The host ships and pushes each pass; without this the bench stays at the commit it
+        // was created from and the next diff applies against a stale base. The bench is
+        // clean here, so a hard reset only moves it.
+        const sync = await Effect.runPromise(
+          msb.exec(record.bench.id, [
+            "sh",
+            "-lc",
+            "cd /repo && git fetch -q origin " +
+              shellQuote(record.branch) +
+              " && git reset -q --hard FETCH_HEAD",
+          ]),
+        )
+        if (sync.code !== 0)
+          console.error(
+            "factory: bench " +
+              record.bench.id +
+              " could not fast-forward to origin/" +
+              record.branch +
+              ": " +
+              sync.stderr.trim(),
+          )
       }
       const outcome = await runHarness(
         kind,
