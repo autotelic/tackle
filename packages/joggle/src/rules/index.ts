@@ -42,6 +42,7 @@ import { factOrDerivation } from "./fact-or-derivation.ts"
 import { invariantHasAReconciler } from "./invariant-has-a-reconciler.ts"
 import { intentDrift } from "./intent-drift.ts"
 import { underusedPrimitive } from "./underused-primitive.ts"
+import { uiMotivation } from "./ui-motivation.ts"
 import { Context, Layer } from "effect"
 import type { PlannedRule, Rule } from "../rule.ts"
 
@@ -103,6 +104,7 @@ export const allRules: ReadonlyArray<Rule | PlannedRule> = [
   invariantHasAReconciler,
   intentDrift,
   underusedPrimitive,
+  uiMotivation,
 ]
 
 /**
