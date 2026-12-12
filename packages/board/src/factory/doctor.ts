@@ -141,7 +141,8 @@ export const doctor = async (input: {
     const present = availableAccounts(models).map((account) => account.id)
     checks.push({
       name: "models",
-      ok: models.ready && present.length > 0,
+      // `ready` is the deploy-time snapshot; a key exported after the deploy is still usable.
+      ok: present.length > 0,
       detail:
         models.id +
         " " +
@@ -149,7 +150,9 @@ export const doctor = async (input: {
         " · accounts " +
         models.accounts.map((account) => account.id).join(",") +
         " · keys present " +
-        (present.length === 0 ? "none" : present.join(",")),
+        (present.length === 0 ? "none" : present.join(",")) +
+        " · declared ready " +
+        String(models.ready),
     })
   }
 
