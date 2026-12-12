@@ -234,7 +234,9 @@ export const openCodeHarness = async (
     )
 
     const assistant = reply.messages.filter((message) => message.type === "assistant").length
-    const logPath = join(factoryHome(input.home), "logs", input.bench + "-opencode.jsonl")
+    // The kernel asks for one log per pass. Honouring it keeps a pass's transcript
+    // addressable; the bench-wide file kept only the last pass's.
+    const logPath = options.logPath
     await mkdir(dirname(logPath), { recursive: true })
     await writeFile(logPath, jsonl(reply.messages), "utf8")
 
