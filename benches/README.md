@@ -28,6 +28,16 @@ The stack names an image; msb boots from its own store. Build and load the Mac i
 scripts/bench-image-build.sh arm64 bench:shakti-node26
 ```
 
+Add `--smoke` to boot the loaded image once and run the base `bench-smoke` (the image alone, no
+repo) before the build is called good:
+
+```sh
+scripts/bench-image-build.sh arm64 bench:shakti-node26 --smoke
+```
+
+A failing base smoke fails the build (non-zero exit). Without `--smoke` the script only builds
+and loads; that is the default and is unchanged.
+
 Docker is the builder, not the runtime: the `Golden` resource creates the sandbox from the image
 once msb has it. Use `amd64` only for a remote host that requires it.
 
@@ -137,6 +147,9 @@ all? Run it after the repo's install, not during the build:
 ```sh
 msb exec <bench> -- bench-smoke /repo
 ```
+
+The base form (no `/repo`) is the image-only check; `scripts/bench-image-build.sh --smoke` runs
+it against the freshly loaded image so a broken image never reaches a stack.
 
 A missing optional tool (`jig`, `joggle`, `cutlist`) is a skip; a base tool that exists but
 crashes is a failure. The script also records the known guest caveat: a repo's `jsPlugins`
