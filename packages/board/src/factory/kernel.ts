@@ -1300,11 +1300,46 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
         },
         { bench: benchName },
       )
+      // A bench-bound harness edits `/repo`, not the host checkout the kernel ships. Bring the
+      // bench's staged diff back before the ship step; otherwise a completed pass reads as
+      // no-work because the host tree never changed. A committed-in-bench change is a later
+      // gap; this handles the dirty tree the harness is told to leave.
+      if (outcome.terminal === "completed" && record.bench !== undefined) {
+        const benchMsb = makeMsb({ runner: msbRunner() })
+        const bench = record.bench.id
+        const diff = await Effect.runPromise(
+          benchMsb.exec(bench, [
+            "sh",
+            "-lc",
+            "cd /repo && git add -A && git diff --cached --binary HEAD",
+          ]),
+        )
+        if (diff.code !== 0) throw new Error("bench diff: " + diff.stderr)
+        if (diff.stdout.trim() !== "") {
+          const applied = spawnSync("git", ["-C", cwd, "apply", "--binary", "--3way", "-"], {
+            input: diff.stdout,
+            encoding: "utf8",
+          })
+          if (applied.status !== 0)
+            throw new Error("bench apply: " + (applied.stderr || applied.stdout))
+        }
+        await Effect.runPromise(benchMsb.exec(bench, ["sh", "-lc", "cd /repo && git reset -q"]))
+      }
       result = {
         status:
           outcome.terminal === "completed" ? 0 : outcome.terminal === "blocked-on-human" ? 2 : 1,
         signal: null,
       }
+      // A failed harness otherwise reaches the operator as "worker exited 1" with no reason.
+      if (outcome.terminal !== "completed")
+        console.error(
+          "factory: harness " +
+            kind +
+            " " +
+            outcome.terminal +
+            ": " +
+            ("reason" in outcome && outcome.reason !== undefined ? outcome.reason : ""),
+        )
     } catch (error) {
       result = {
         status: 1,
@@ -1519,6 +1554,7 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   // the event is the same open issue, and its answer is the card, not another retry.
   const parked = await reportHolds({ id: record.id, home: input.home })
   const noWork =
+    result.status === 0 &&
     currentHead === startHead &&
     changed.length === 0 &&
     !(await producedDecision({ id: record.id, since: receipt.at, home: input.home }))
