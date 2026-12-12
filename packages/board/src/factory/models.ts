@@ -40,11 +40,13 @@ export const modelsFile = (id: string, home = factoryHome()): string =>
 export const modelsId = (env: Readonly<Record<string, string | undefined>> = process.env): string =>
   env["FACTORY_MODELS_ID"] ?? "opencode-go"
 
-export const readModels = async (input: {
-  readonly id?: string | undefined
-  readonly home?: string | undefined
-  readonly env?: Readonly<Record<string, string | undefined>>
-}): Promise<ModelsArtifact | undefined> => {
+export const readModels = async (
+  input: {
+    readonly id?: string | undefined
+    readonly home?: string | undefined
+    readonly env?: Readonly<Record<string, string | undefined>>
+  } = {},
+): Promise<ModelsArtifact | undefined> => {
   const id = input.id ?? modelsId(input.env)
   const text = await readFile(modelsFile(id, input.home ?? factoryHome()), "utf8").catch(
     () => undefined,

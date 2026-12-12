@@ -1322,15 +1322,25 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     if (value !== "") workerEnv.OPENCODE_API_KEY = value
   }
   // The control repo declares the endpoint and its accounts; the kernel resolves a name to a
-  // key in its own environment and records only the account id. No account declaration means
-  // the pass keeps the environment it has, which is how a fresh checkout still works.
+  // key in its own environment and records only the account id. The pass may have resolved a
+  // key the ambient environment did not (the pi login store), so offer that key to the
+  // declaration before choosing an account, or the account would look absent.
+  const modelEnv: Record<string, string | undefined> = { ...process.env }
+  if ((modelEnv["OPENCODE_API_KEY"] ?? "") === "" && (workerEnv["OPENCODE_API_KEY"] ?? "") !== "")
+    modelEnv["OPENCODE_API_KEY"] = workerEnv["OPENCODE_API_KEY"]
   const models = await readModels({ home: input.home })
-  const chosen = models === undefined ? undefined : await chooseAccount({ models })
+  const chosen = models === undefined ? undefined : await chooseAccount({ models, env: modelEnv })
   if (models !== undefined && chosen !== undefined) {
     workerEnv.OPENCODE_API_KEY = chosen.key
     workerEnv.FACTORY_MODELS_ID = models.id
     workerEnv.FACTORY_MODEL_ACCOUNT = chosen.account.id
   }
+  // A harness runs in this process, so it reads `process.env`, not `workerEnv`. Make the
+  // resolved key and endpoint visible there; a shell worker still gets `workerEnv` below.
+  if ((process.env["OPENCODE_API_KEY"] ?? "") === "" && (workerEnv.OPENCODE_API_KEY ?? "") !== "")
+    process.env["OPENCODE_API_KEY"] = workerEnv.OPENCODE_API_KEY
+  if (workerEnv.FACTORY_MODELS_ID !== undefined)
+    process.env["FACTORY_MODELS_ID"] = workerEnv.FACTORY_MODELS_ID
   const runOn: Partial<Receipt> = {
     ...(models?.model === undefined ? {} : { model: models.model }),
     ...(chosen === undefined ? {} : { account: chosen.account.id }),
