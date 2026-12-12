@@ -113,6 +113,25 @@ const jsonl = (messages: ReadonlyArray<unknown>): string =>
  */
 export const factoryTools = [AI.CodingTools, OpenCode.Subagent] as const
 
+/** The assistant text of a transcript slice: what the pass said, for the receipt. */
+const assistantTextOf = (messages: Reply["messages"]): string =>
+  messages
+    .flatMap((message) =>
+      message.type !== "assistant" || !Array.isArray(message["content"])
+        ? []
+        : (message["content"] as ReadonlyArray<{ type: string; text?: string }>)
+            .filter((content) => content.type === "text")
+            .map((content) => content.text ?? ""),
+    )
+    .join("\n")
+
+/** What a later prompt added, found by the first message of the first answer. */
+const sliceFrom = (messages: Reply["messages"], firstId: string | undefined): Reply["messages"] => {
+  if (firstId === undefined) return messages
+  const index = messages.findIndex((message) => message.id === firstId)
+  return index < 0 ? messages : messages.slice(index)
+}
+
 export const openCodeHarness = async (
   input: OpenCodeHarnessInput,
   options: RunSessionOptions,
@@ -186,8 +205,24 @@ export const openCodeHarness = async (
       cwd: configDir,
     })
     const session = harness.session("conversation")
-    const reply = yield* session.prompt(options.prompt)
-    return reply
+    let reply = yield* session.prompt(options.prompt)
+    // OpenCode's `subagent` always runs in the background: `prompt` returns at the parent's
+    // idle while the child is still working, and the child's result arrives later as a
+    // message. Without this wait a pass that delegated ends with no answer and reads as
+    // no-work. `wait` returns when the session has nothing left to run.
+    yield* session.wait
+    let all = yield* session.messages
+    const firstId = reply.messages[0]?.id
+    let tail = sliceFrom(all, firstId)
+    // A finished child posts an unanswered user message. If the session went idle with that
+    // message still unanswered, run one continuation so the result is actually used.
+    if (tail[tail.length - 1]?.type === "user") {
+      reply = yield* session.prompt("Continue: use the result you just received.")
+      yield* session.wait
+      all = yield* session.messages
+      tail = sliceFrom(all, firstId)
+    }
+    return { messages: tail, text: assistantTextOf(tail) }
   })
 
   try {

@@ -18,6 +18,7 @@ import {
   followUpEvent,
   passesUsed,
   producedDecision,
+  promptOf,
   readyForHuman,
   reportHolds,
   runPass,
@@ -112,6 +113,28 @@ const buildTask = (f: ReturnType<typeof fixture>) =>
       status: "pending",
     },
   })
+
+test("a bench pass is told /repo and carries the continuity note", async () => {
+  const f = fixture()
+  try {
+    await adoptIt(f)
+    const record = (await readWorkstream({ id: "permissions-1862", home: f.home }))!
+    const host = promptOf({ record, events: [] })
+    expect(host).toContain("Worktree: " + record.path)
+    expect(host).toContain("You run on the host")
+
+    // The bench has no mount of the host worktree; a prompt naming it sent a live pass
+    // hunting /Users/... inside the sandbox for several turns.
+    const bench = promptOf({ record, events: [], bench: true, continuity: "note from last pass" })
+    expect(bench).toContain("Worktree: /repo")
+    expect(bench).toContain("You run inside the bench")
+    expect(bench).toContain("note from last pass")
+    expect(bench).not.toContain(record.path)
+    expect(bench).not.toContain("Read `$FACTORY_CONTINUITY` first")
+  } finally {
+    rmSync(f.root, { recursive: true, force: true })
+  }
+})
 
 test("a pass consumes its events, checkpoints the worktree, and survives worker exit", async () => {
   const f = fixture()
