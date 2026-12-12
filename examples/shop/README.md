@@ -1,6 +1,6 @@
 # shop — the reference control repo
 
-This is what a control repo looks like: a private repo that depends on `@autotelic/stack`, names
+This is what a control repo looks like: a private repo that depends on `@autotelic/board/provider`, names
 one machine and two projects, and declares each project's golden, workstream and chief. It holds no
 application code, no checkout and no secret value.
 
@@ -23,7 +23,7 @@ examples/shop/
 Build the stack first; the example runs the workspace sources through the `development` export.
 
 ```sh
-pnpm --filter @autotelic/stack build
+pnpm --filter @autotelic/board/provider build
 node --conditions=development examples/shop/alchemy.run.ts
 ```
 
@@ -64,7 +64,7 @@ node --conditions=development examples/shop/smoke.ts --down
 ```
 
 It restores `bench-v1`, boots supervisor, publishes `:32100`, and writes the route the proxy reads.
-It is a direct `@autotelic/stack` call (`ensureBench` → `msb` → supervisor → front door → route
+It is a direct `@autotelic/board/provider` call (`ensureBench` → `msb` → supervisor → front door → route
 table), not an Alchemy deploy, so it works without the stack state.
 
 ## What it does not declare

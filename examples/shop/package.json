@@ -6,7 +6,6 @@
   "type": "module",
   "dependencies": {
     "@autotelic/board": "workspace:*",
-    "alchemy": "2.0.0-beta.87",
     "effect": "catalog:"
   }
 }

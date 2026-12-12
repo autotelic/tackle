@@ -5,10 +5,19 @@ import { Data } from "effect"
  * The harness the kernel runs a turn on.
  *
  * A conversation names its harness (`pi` or `opencode`); the kernel only knows the seam. Pi is
- * treadle's implementation. OpenCode's is `@alchemy.run/opencode` (sessions in its own storage,
- * coding tools in the session's sandbox); an unwired kind is a refusal, never a fallback to Pi.
+ * treadle's implementation. OpenCode is `@alchemy.run/opencode`'s harness, with the bench as
+ * its sandbox; an unwired kind is a refusal, never a fallback to Pi.
  */
 export type HarnessKind = "pi" | "opencode"
+
+/** What a harness needs beyond the turn itself. */
+export interface HarnessContext {
+  /**
+   * The bench OpenCode runs its tools in. Pi works on `cwd` directly, so it ignores this;
+   * OpenCode refuses without it rather than silently working on the host.
+   */
+  readonly bench?: string | undefined
+}
 
 export class HarnessUnavailable extends Data.TaggedError("HarnessUnavailable")<{
   readonly kind: HarnessKind
@@ -25,13 +34,18 @@ export const harnessKind = (worker: string): HarnessKind | undefined => {
 export const runHarness = (
   kind: HarnessKind,
   options: RunSessionOptions,
-): Promise<SessionOutcome> =>
-  kind === "pi"
-    ? treadleHarness().run(options)
-    : Promise.reject(
-        new HarnessUnavailable({
-          kind,
-          message:
-            "the OpenCode harness is provided by @alchemy.run/opencode; it is not wired into the kernel yet",
-        }),
-      )
+  context: HarnessContext = {},
+): Promise<SessionOutcome> => {
+  if (kind === "pi") return treadleHarness().run(options)
+  if (context.bench === undefined)
+    return Promise.reject(
+      new HarnessUnavailable({
+        kind,
+        message: "the OpenCode harness needs a bench; this pass named none",
+      }),
+    )
+  // Imported here: the Pi path must not load the OpenCode host, its SQLite or its model layer.
+  return import("./opencode.ts").then(({ openCodeHarness }) =>
+    openCodeHarness({ bench: context.bench as string }, options),
+  )
+}

@@ -107,14 +107,12 @@ test("two tabs hold different port blocks, preview URLs and databases", async ()
       id: "ws-alpha",
       home,
       host: "macbook-pro.tailbd1623.ts.net",
-      mint: async () => "tok-alpha",
       now: clock.iso(43200000),
     })
     const betaPreview = await createPreview({
       id: "ws-beta",
       home,
       host: "macbook-pro.tailbd1623.ts.net",
-      mint: async () => "tok-beta",
       now: clock.iso(43200000),
     })
 
@@ -122,10 +120,10 @@ test("two tabs hold different port blocks, preview URLs and databases", async ()
     expect(betaPreview.port).toBe(beta.workstream.ports!.ui)
     expect(alphaPreview.port).not.toBe(betaPreview.port)
     expect(alphaPreview.url).toBe(
-      `http://macbook-pro.tailbd1623.ts.net:${alpha.workstream.ports!.ui}/?token=tok-alpha`,
+      `https://macbook-pro.tailbd1623.ts.net:${alpha.workstream.ports!.ui}`,
     )
     expect(betaPreview.url).toBe(
-      `http://macbook-pro.tailbd1623.ts.net:${beta.workstream.ports!.ui}/?token=tok-beta`,
+      `https://macbook-pro.tailbd1623.ts.net:${beta.workstream.ports!.ui}`,
     )
     expect(alphaPreview.url).not.toBe(betaPreview.url)
 
@@ -152,7 +150,6 @@ test("touching one tab ages only that tab, and an idle tab keeps its block and U
       id: "ws-alpha",
       home,
       host: "host.ts.net",
-      mint: async () => "tok-alpha",
       now: at,
       idleTtlSeconds: 60,
     })
@@ -160,7 +157,6 @@ test("touching one tab ages only that tab, and an idle tab keeps its block and U
       id: "ws-beta",
       home,
       host: "host.ts.net",
-      mint: async () => "tok-beta",
       now: at,
       idleTtlSeconds: 60,
     })

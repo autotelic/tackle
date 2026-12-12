@@ -11,7 +11,7 @@ import {
   type CapabilityExec,
   type CapabilityRef,
   type ExecResult,
-} from "@autotelic/stack"
+} from "../provider/index.ts"
 import { factoryHome } from "./store.ts"
 
 /** The kinds of accounts a repository can declare. Kind is a hint for the setup card, not authority. */

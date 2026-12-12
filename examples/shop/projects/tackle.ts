@@ -7,7 +7,7 @@
  */
 
 import * as Effect from "effect/Effect"
-import { Bench, Conversation, Golden } from "@autotelic/stack"
+import { Bench, Conversation, Golden, leasePort } from "@autotelic/board/provider"
 
 const repo = {
   url: "github.com/autotelic/tackle",
@@ -17,8 +17,11 @@ const repo = {
 /** The gate order the workstream runs: lint, conformance, tests. */
 export const gates = ["oxlint", "jig check --offline", "pnpm test"] as const
 
-export const tackle = () =>
+export const tackle = (input: { readonly home: string }) =>
   Effect.gen(function* () {
+    const leased = yield* Effect.promise(() =>
+      leasePort({ home: input.home, id: "factory-wiring", range: { start: 32200, end: 32300 } }),
+    )
     const golden = yield* Golden("tackle", {
       id: "tackle-golden",
       backend: "local",
@@ -41,7 +44,7 @@ export const tackle = () =>
       repo,
       backend: "local",
       arch: "arm64",
-      hostPort: 32200,
+      hostPort: leased.port,
       resources: { cpus: 2, memoryMib: 1536 },
       snapshots: { maxFilesystemStateMib: 64 },
       boot: [],

@@ -6,7 +6,7 @@
  * Tailscale read because a machine without the CLI installed can still be addressed explicitly.
  */
 
-import { machine, tailnetAddress, type MacbookProps } from "@autotelic/stack"
+import { machine, tailnetAddress, type MacbookProps } from "@autotelic/board/provider"
 
 export const host = machine({
   host: "macbook-pro-2",

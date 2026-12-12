@@ -61,9 +61,7 @@ export interface BenchRunResult {
 export const runInBench = async (input: BenchRunInput): Promise<BenchRunResult> => {
   // `exactOptionalPropertyTypes` is on: omit `env` rather than pass `undefined`.
   const options =
-    input.env === undefined
-      ? { workdir: input.cwd }
-      : { workdir: input.cwd, env: input.env }
+    input.env === undefined ? { workdir: input.cwd } : { workdir: input.cwd, env: input.env }
   const result = await input.exec(["sh", "-lc", input.command], options)
   return {
     code: result.code,

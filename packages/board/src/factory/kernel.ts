@@ -1270,16 +1270,20 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
       process.env["FACTORY_HUMAN_CHANNEL"] as "terminal" | "telepi" | undefined,
     )
     try {
-      const outcome = await runHarness(kind, {
-        cwd,
-        prompt: workerEnv.FACTORY_PROMPT ?? "",
-        maxTurns: Number(process.env["FACTORY_MAX_TURNS"] ?? 200),
-        timeoutMs: wallMs,
-        askHumanTimeoutMs: 30 * 60_000,
-        askHuman: channel.askHuman,
-        logPath: join(factoryHome(), "logs", record.id + "-pass-" + pass + ".jsonl"),
-        onEvent: () => {},
-      })
+      const outcome = await runHarness(
+        kind,
+        {
+          cwd,
+          prompt: workerEnv.FACTORY_PROMPT ?? "",
+          maxTurns: Number(process.env["FACTORY_MAX_TURNS"] ?? 200),
+          timeoutMs: wallMs,
+          askHumanTimeoutMs: 30 * 60_000,
+          askHuman: channel.askHuman,
+          logPath: join(factoryHome(), "logs", record.id + "-pass-" + pass + ".jsonl"),
+          onEvent: () => {},
+        },
+        { bench: record.id },
+      )
       result = {
         status:
           outcome.terminal === "completed" ? 0 : outcome.terminal === "blocked-on-human" ? 2 : 1,

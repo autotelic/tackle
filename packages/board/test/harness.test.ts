@@ -10,11 +10,9 @@ test("a harness worker names its kind, and nothing else is one", () => {
   expect(harnessKind("node run-session.ts")).toBeUndefined()
 })
 
-test("an unwired harness is a named refusal, not a Pi fallback", async () => {
-  await expect(
-    runHarness("opencode", {} as RunSessionOptions),
-  ).rejects.toBeInstanceOf(HarnessUnavailable)
-  await expect(runHarness("opencode", {} as RunSessionOptions)).rejects.toThrow(
-    "@alchemy.run/opencode",
+test("OpenCode without a bench is a named refusal, not a host run", async () => {
+  await expect(runHarness("opencode", {} as RunSessionOptions)).rejects.toBeInstanceOf(
+    HarnessUnavailable,
   )
+  await expect(runHarness("opencode", {} as RunSessionOptions)).rejects.toThrow("needs a bench")
 })

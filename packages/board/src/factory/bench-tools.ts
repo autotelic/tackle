@@ -19,7 +19,13 @@ type HostFunction = ReturnType<typeof hostFn>
 export const benchGlobals = (
   msb: Msb,
   bench: string,
-): { readonly bench: { readonly exec: HostFunction; readonly read: HostFunction; readonly write: HostFunction } } => ({
+): {
+  readonly bench: {
+    readonly exec: HostFunction
+    readonly read: HostFunction
+    readonly write: HostFunction
+  }
+} => ({
   bench: {
     /** Run one shell line in the bench and return its code and output. */
     exec: hostFn(
@@ -54,8 +60,11 @@ export const benchGlobals = (
             "-lc",
             [
               "set -e",
-              "mkdir -p \"$(dirname -- " + JSON.stringify(String(path)) + ")\"",
-              "printf %s " + base64(String(text)) + " | base64 -d > " + JSON.stringify(String(path)),
+              'mkdir -p "$(dirname -- ' + JSON.stringify(String(path)) + ')"',
+              "printf %s " +
+                base64(String(text)) +
+                " | base64 -d > " +
+                JSON.stringify(String(path)),
             ].join(" && "),
           ]),
         ).then((result) => {

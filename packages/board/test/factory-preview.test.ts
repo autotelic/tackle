@@ -15,7 +15,7 @@ import {
   sweepIdlePreviews,
   touchPreview,
 } from "../src/factory/preview.ts"
-import { createRouteSink } from "../src/factory/route-sink.ts"
+import { readRoutes } from "../src/provider/routes.ts"
 import {
   environmentDir,
   environmentFile,
@@ -114,10 +114,10 @@ test("a preview uses the bench's domain and host port, and writes one route row"
     expect(await readPreview({ id: "one", home })).toEqual(preview)
     expect(await readFile(previewFile({ id: "one", home }), "utf8")).not.toContain("token")
 
-    const routes = createRouteSink({ home })
-    expect(await routes.list()).toEqual([
+    expect(await readRoutes(home)).toEqual([
       {
         id: "one",
+        backend: "local",
         host: "apps.test",
         port: 32100,
         url: "https://apps.test:32100",
@@ -148,7 +148,7 @@ test("a preview uses the bench's domain and host port, and writes one route row"
       },
     })
     await createPreview({ id: "one", home, now: clock.iso(43210000) })
-    expect((await routes.list()).map((row) => row.port)).toEqual([32200])
+    expect((await readRoutes(home)).map((row) => row.port)).toEqual([32200])
   } finally {
     await rm(home, { recursive: true, force: true })
   }
@@ -167,10 +167,10 @@ test("a record without placement falls back to the legacy ui block, and removePr
     expect(preview.host).toBe("host.ts.net")
     expect(preview.port).toBe(environment.ports.ui)
     expect(preview.url).toBe(`https://host.ts.net:${environment.ports.ui}`)
-    expect(await createRouteSink({ home }).list()).toHaveLength(1)
+    expect(await readRoutes(home)).toHaveLength(1)
 
     await removePreview({ id: "legacy", home })
-    expect(await createRouteSink({ home }).list()).toEqual([])
+    expect(await readRoutes(home)).toEqual([])
     expect(await readPreview({ id: "legacy", home })).toBeUndefined()
   } finally {
     await rm(home, { recursive: true, force: true })
@@ -291,7 +291,7 @@ test("the sweeper stops only expired, unpinned previews and removes exactly thei
       "idle",
       "pinned",
     ])
-    expect((await createRouteSink({ home }).list()).map((row) => row.id)).toEqual(["pinned"])
+    expect((await readRoutes(home)).map((row) => row.id)).toEqual(["pinned"])
   } finally {
     await rm(home, { recursive: true, force: true })
   }

@@ -46,6 +46,9 @@ catalog:
   # joggle's judgement model: Effect's AI surface plus the TypeSafe provider. On the
   # stable line with the rest of the workspace now that joggle's port landed.
   "@effect/ai-typesafe": "4.2.1"
+  # The OpenAI-compatible client behind board's OpenCode harness model layer. It must
+  # match Effect exactly; the harness reads OpenRouter through the same client.
+  "@effect/ai-openai": "4.2.1"
   # Typechecking and building run on TypeScript 7's native compiler, wearing
   # Effect's language service (@effect/tsgo) via the `prepare` patch. TypeScript 7
   # ships no programmatic API, so the `typescript` name stays aliased to the
@@ -153,6 +156,7 @@ minimumReleaseAgeExclude:
 # install expects its binary and a denial is not a decision pnpm can act on.
 allowBuilds:
   "@google/genai": false
+  '@parcel/watcher': true
   esbuild: true
   protobufjs: false
   workerd: true

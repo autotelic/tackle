@@ -26,7 +26,7 @@ import { mkdir, readFile, readdir, unlink, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { discoverTailnet } from "../tailnet.ts"
 import { hostPortOf } from "./ports.ts"
-import { createRouteSink } from "./route-sink.ts"
+import { readRoutes, removeRoute, upsertRoute } from "../provider/routes.ts"
 import {
   downHostServices,
   environmentDir,
@@ -215,13 +215,17 @@ export const createPreview = async (options: PreviewOptions): Promise<Preview> =
       expiresAt: pinned ? null : expiryOf({ lastActivityAt: now, idleTtlSeconds }),
     },
   })
-  await createRouteSink({ home: options.home }).upsert({
-    id: options.id,
-    host,
-    port,
-    url,
-    updatedAt: now,
-  })
+  await upsertRoute(
+    {
+      id: options.id,
+      host,
+      port,
+      url,
+      backend: workstream.bench?.backend ?? "local",
+      updatedAt: now,
+    },
+    options.home,
+  )
   return preview
 }
 
@@ -307,12 +311,11 @@ export const sweepIdlePreviews = async (input?: {
 }): Promise<ReadonlyArray<string>> => {
   const now = input?.now ?? new Date().toISOString()
   const down = input?.down ?? downHostServices
-  const routes = createRouteSink({ home: input?.home })
   const stopped: Array<string> = []
   for (const preview of await listPreviews({ home: input?.home })) {
     if (!isIdleExpired({ preview, now })) continue
     await down({ id: preview.workstream, home: input?.home })
-    await routes.remove(preview.workstream)
+    await removeRoute(preview.workstream, input?.home)
     stopped.push(preview.workstream)
   }
   return stopped
@@ -323,7 +326,7 @@ export const removePreviewRoute = async (input: {
   readonly id: string
   readonly home?: string | undefined
 }): Promise<void> => {
-  await createRouteSink({ home: input.home }).remove(input.id)
+  await removeRoute(input.id, input.home)
 }
 
 /** Remove both the route and the preview row, for a workstream that is going away. */

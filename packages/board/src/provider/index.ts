@@ -15,6 +15,7 @@ export * from "./e2b.ts"
 export * from "./errors.ts"
 export * from "./proxy.ts"
 export * from "./routes.ts"
+export * from "./stack.ts"
 export * from "./dns.ts"
 export * from "./macbook.ts"
 

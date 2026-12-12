@@ -35,8 +35,12 @@
     "board": "node --conditions=development src/cli.ts"
   },
   "dependencies": {
+    "@alchemy.run/ai": "2.0.0-beta.88",
     "@alchemy.run/cloudflare": "2.0.0-beta.88",
     "@alchemy.run/domain": "2.0.0-beta.88",
+    "@alchemy.run/opencode": "2.0.0-beta.88",
+    "@effect/ai-openai": "catalog:",
+    "@opencode/sdk": "2.3.2",
     "@autotelic/protocol": "workspace:*",
     "@autotelic/room": "workspace:*",
     "@autotelic/treadle": "workspace:*",

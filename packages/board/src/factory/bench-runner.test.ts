@@ -75,7 +75,7 @@ test("propagates an exec rejection unchanged", async () => {
     throw failure
   }
 
-  await expect(
-    runInBench({ bench: "bench-1", command: "true", cwd: "/work", exec }),
-  ).rejects.toBe(failure)
+  await expect(runInBench({ bench: "bench-1", command: "true", cwd: "/work", exec })).rejects.toBe(
+    failure,
+  )
 })

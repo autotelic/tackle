@@ -35,9 +35,6 @@ test("the shop plans the board Worker and its Room Durable Objects", async () =>
       binding.type === "durable_object_namespace" && binding.className.startsWith("RoomModel."),
   )
   const classNames = roomClasses.map((binding) => binding.className)
-  expect(classNames, "the plan names the Room aggregate").toContain("RoomModel.RoomAggregate")
-  expect(
-    classNames.some((name) => name.includes("RoomView")),
-    "the plan names the Room view",
-  ).toBe(true)
+  // beta.88 collapses the model's aggregate and view into one Domain durable object.
+  expect(classNames, "the plan names the Room domain").toContain("RoomModel.Domain")
 })
