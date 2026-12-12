@@ -407,7 +407,7 @@ export const resolveCredentialEnv = async (input: {
 /**
  * Mint a lease for one workstream. The lease names grants and broker references; the provider
  * resolves each value at use. `leaseOf` is called here to prove every ref resolves before the
- * lease is handed out, and its value is deliberately discarded.
+ * lease is handed out; it probes through the broker and never reads a value into this process.
  */
 export const leaseFor = async (input: {
   readonly home?: string | undefined

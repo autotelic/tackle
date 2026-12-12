@@ -66,10 +66,8 @@ export interface CapabilityInput {
   readonly ttlSeconds: number
 }
 
-/** A resolved lease is a runtime value with a grant: the record plus the value the sink receives. */
-export interface ResolvedLease extends LeaseRecord {
-  readonly value: string
-}
+/** A resolved lease is a grant with a runtime id and expiry; it never carries the value. */
+export type ResolvedLease = LeaseRecord
 
 export interface MachineSpec {
   readonly host: string

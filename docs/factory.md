@@ -287,11 +287,15 @@ ADR 0027.
 
 ## Capability
 
-`resolveCapability` turns a reference into a value; `sinkFor` picks where it goes: `egress` for local
-and Archil (HTTP header substitution), `env` for E2B. The lease record carries `{account, tier, via}`
-and the expiry; the value is never recorded. The rate-limit ledger holds observations only, never a
-capability value. The desk remains the only human gate; Deadbolt and Doppler may ask. E2B is built;
-Archil is a missing engine, not a stub that guesses an API.
+`resolveCapability` turns a reference into a value for the `env` sink (E2B, a host worker);
+`probeCapability` proves a lease's refs without returning a value. A lease carries `{account, tier,
+via}` and the expiry; the value is never recorded. Deadbolt's `run --broker` is a one-shot command
+wrapper whose `--route` needs an upstream URL a `deadbolt://` ref does not carry, so the generic
+broker form is `deadbolt run --env NAME=REF -- true`: the child gets the value, this process never
+does. `read` remains only on the env path, where a worker or guest cannot reach the host broker
+(ADR 0025). The rate-limit ledger holds observations only, never a capability value. The desk
+remains the only human gate; Deadbolt and Doppler may ask. E2B is built; Archil is a missing engine,
+not a stub that guesses an API.
 
 ## What is deliberately not a resource
 

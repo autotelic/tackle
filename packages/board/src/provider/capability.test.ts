@@ -66,7 +66,14 @@ test("env is the CI replay lane, and a missing variable is a refusal", async () 
   }
 })
 
-test("a lease carries a grant, its value and an expiry", async () => {
+test("a lease proves a deadbolt ref through the broker path and never carries the value", async () => {
+  const calls: Array<ReadonlyArray<string>> = []
+  const exec: CapabilityExec = async (argv) => {
+    calls.push([...argv])
+    // A child that echoes its environment must not be able to inject the value into the
+    // lease: the probe reads the code, never stdout.
+    return { code: 0, stdout: "secret-from-the-broker\n", stderr: "" }
+  }
   const lease = await run(
     leaseOf({
       entry: {
@@ -75,14 +82,42 @@ test("a lease carries a grant, its value and an expiry", async () => {
         via: "deadbolt",
         ref: "deadbolt://work/GitHub/token",
       },
-      exec: execWith({ deadbolt: { code: 0, stdout: "secret", stderr: "" } }),
+      exec,
       ttlSeconds: 900,
       now: Date.parse("2026-12-10T00:00:00.000Z"),
     }),
   )
-  expect(lease.value).toBe("secret")
+  expect(calls).toEqual([
+    ["deadbolt", "run", "--env", "DEADBOLT_PROBE=deadbolt://work/GitHub/token", "--", "true"],
+  ])
+  expect(JSON.stringify(lease)).not.toContain("secret")
+  expect("value" in lease).toBe(false)
   expect(lease.tier).toBe("use")
   expect(lease.expiresAt).toBe("2026-12-10T00:15:00.000Z")
+})
+
+test("a broker failure is a typed CapabilityError, not an env fallback", async () => {
+  process.env["GH_TOKEN"] = "from-env"
+  try {
+    const error = await run(
+      Effect.flip(
+        leaseOf({
+          entry: {
+            account: "github",
+            tier: "use",
+            via: "deadbolt",
+            ref: "deadbolt://work/GitHub/token",
+          },
+          exec: async () => ({ code: 4, stdout: "", stderr: "daemon refused" }),
+          ttlSeconds: 900,
+        }),
+      ),
+    )
+    expect(error._tag).toBe("CapabilityError")
+    expect(error.message).toContain("daemon refused")
+  } finally {
+    delete process.env["GH_TOKEN"]
+  }
 })
 
 test("HTTP-backed providers broker at egress; E2B gets the env", () => {
