@@ -103,6 +103,41 @@ test("an unknown id binds nothing", () =>
     expect(await readWorkstream({ id: "missing", home })).toBeUndefined()
   }))
 
+test("a bound bench survives a later stale pass write", () =>
+  withHome(async (home) => {
+    // A pass reads its start record, holds it for minutes, then writes it back. If an operator
+    // bound a bench in between, the pass's stale copy must merge the binding back, not clobber
+    // it: `bench` is operator-owned, so a write with no `control` keeps the file's placement.
+    const start = record("ws")
+    await writeWorkstream({ record: start, home })
+    const bench = {
+      id: "factory-wiring-bench",
+      backend: "local" as const,
+      arch: "arm64" as const,
+      hostPort: 8089,
+      domain: "wiring.test",
+    }
+    await bindBench({ id: "ws", bench, home, at: "2026-01-02T00:00:00.000Z" })
+
+    // The pass's copy predates the binding and carries no bench of its own. A non-control write
+    // is a pass write, so `updatedAt` is older than the file's and the stale-merge path runs.
+    await writeWorkstream({ record: start, home })
+
+    const reread = await readWorkstream({ id: "ws", home })
+    expect(reread?.bench).toEqual(bench)
+    expect(reread?.updatedAt).toBe(start.updatedAt)
+
+    // The binding is keyed by id: an unknown id binds to nothing rather than inventing a record.
+    expect(
+      await bindBench({
+        id: "missing",
+        bench,
+        home,
+        at: "2026-01-02T00:00:00.000Z",
+      }),
+    ).toBeUndefined()
+  }))
+
 test("an absent or malformed bench field still decodes as no bench", () =>
   withHome(async (home) => {
     const malformed: ReadonlyArray<unknown> = [
