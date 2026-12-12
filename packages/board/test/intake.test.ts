@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, test } from "vitest"
-import { parseBullets, queueTasks, slugOf } from "../src/factory/intake.ts"
+import { parseBullets, queueTasks, secondTickets, slugOf } from "../src/factory/intake.ts"
 import { readEvents } from "../src/factory/events.ts"
 import { testClock } from "./clock.ts"
 
@@ -98,6 +98,41 @@ test("a chat list queues each item once, with source and ref", async () => {
       evidence: "",
       key: "chat:halve-the-slow-query",
     })
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test("the first identifier is the work; the rest are references until they are not", () => {
+  expect(
+    secondTickets("Close AUT-524 and decide AUT-531 in the same sweep: both ceilings."),
+  ).toEqual(["AUT-531"])
+  expect(secondTickets("AUT-557 replaces the literal that AUT-556 left behind")).toEqual([])
+  // The verb is clause-scoped: a second clause names a second job.
+  expect(secondTickets("AUT-557 replaces the literal. Also close AUT-531.")).toEqual(["AUT-531"])
+  expect(secondTickets("AUT-557 drops the column (see AUT-556)")).toEqual([])
+  expect(secondTickets("AUT-557 supersedes AUT-556 in the limiter")).toEqual([])
+  expect(secondTickets("AUT-557 and `AUT-556` share a fixture")).toEqual([])
+  expect(secondTickets('AUT-557 rewrites the query "AUT-556" left alone')).toEqual([])
+  expect(secondTickets("AUT-557: AUT-557 needs its acceptance test")).toEqual([])
+  expect(secondTickets("no ticket named here")).toEqual([])
+})
+
+test("a bulleted brief is one event, because its bullets are prose", async () => {
+  const home = mkdtempSync(join(tmpdir(), "factory-intake-"))
+  try {
+    const brief = ["Ship AUT-545.", "", "- export the ceiling", "- retire the old flag"].join("\n")
+    const result = await queueTasks({
+      id: "ws",
+      home,
+      at: "2026-11-29T00:00:00.000Z",
+      items: [brief],
+      whole: true,
+    })
+    expect(result.queued).toHaveLength(1)
+    const events = await readEvents({ id: "ws", home })
+    expect(events).toHaveLength(1)
+    expect(events[0]?.payload).toMatchObject({ task: brief })
   } finally {
     rmSync(home, { recursive: true, force: true })
   }

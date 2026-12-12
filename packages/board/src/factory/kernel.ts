@@ -5,6 +5,9 @@ import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { alive } from "@autotelic/room/run"
 import { createHumanChannel } from "@autotelic/treadle"
+import { fixtureRefusal, portRefuses } from "./ports.ts"
+import { briefIsReportOnly } from "./intake.ts"
+import { snapshotJournal } from "./journal.ts"
 import { Match } from "effect"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -19,7 +22,28 @@ import { passHandoff, seedContinuity } from "./continuity.ts"
 import { listDesk, raiseDesk, readAnswer, readDesk } from "./desk.ts"
 import { newestDesk } from "./truth.ts"
 import { appendEvent, consumeEvents, readEvents, type Event } from "./events.ts"
-import { selectShipPaths, stageShipPaths, subjectFor } from "./commit.ts"
+import {
+  briefMatched,
+  changedPaths,
+  committedConflict,
+  declaresSelfTest,
+  dirtyRefusal,
+  authoredPaths,
+  foreignTouches,
+  isGenerated,
+  mergeBodyRefusal,
+  mergeFacts,
+  selfTestTargets,
+  stagedConflict,
+  subjectForDetailed,
+  selectShipPaths,
+  stageShipPaths,
+  subjectFor,
+  runnerFor,
+  testFilesOf,
+  testTargetsOf,
+  unexplainedPaths,
+} from "./commit.ts"
 import { baseWorkerEnv, prepareWorkstreamCredentials, resolveCredentialEnv } from "./executor.ts"
 import { observeUsage, recordObservation } from "./ledger.ts"
 import {
@@ -33,11 +57,12 @@ import { notifyPass, type Notice } from "./notify.ts"
 import { chooseAccount, readModels } from "./models.ts"
 import { listReports } from "./report.ts"
 import { resolveRoom } from "./room-binding.ts"
-import { steerAttribution, steerFile, type SteerNote } from "./steer.ts"
+import { scopeSteer, steerAttribution, steerFile, type SteerNote } from "./steer.ts"
 import { readUsage, type UsageResult } from "./usage.ts"
 import {
   factoryHome,
   landingLock,
+  listWorkstreams,
   readWorkstream,
   workstreamDir,
   writeWorkstream,
@@ -304,6 +329,67 @@ export interface Receipt {
   readonly durationMs?: number | undefined
   /** The pass produced no commit, diff, desk item or report; the event stays pending. */
   readonly noWork?: boolean | undefined
+  /** True when the commit body was generated because the pass supplied none. */
+  readonly bodyGenerated?: boolean | undefined
+  /** True when the daemon closed this receipt because its pass process was gone. */
+  readonly interrupted?: boolean | undefined
+  /**
+   * Why the pre-commit hook did not run. `skipped-merge` is not laziness: for a merge commit the
+   * hook's changed-set is the worktree against HEAD, so `lint-errors:changed` reports nothing while
+   * lint-staged flags the parent's whole backlog, and the merge can never conclude. A reader who
+   * sees this field should read it as a worktree-semantics exception, not a bypass.
+   *
+   * It stays until the parent's lint debt is retired, and that was measured rather than assumed:
+   * scoping the lint run to the first parent, to MERGE_HEAD, to the merge base or to the index all
+   * still include the parent's files, because our own merge-resolution commits carry parent content
+   * as our diff. No diff-based range separates 'our lint debt' from 'the parent's content we
+   * brought in' — only path ownership would, and that rule is declined for good reasons.
+   *
+   * This exception shrinks when the repository's own lint debt shrinks; the repository names its
+   * debts (its conventions, its baseline ticket), and the factory does not carry one repo's
+   * numbers in a field every repo reads.
+   */
+  readonly hook?: "skipped-merge" | undefined
+  /** True when every path the commit touched is factory-generated. */
+  readonly generatedOnly?: boolean | undefined
+  /** The Linear writes this pass reported, with the ids the API returned. */
+  readonly linearWrites?: ReadonlyArray<LinearWrite> | undefined
+  /** The commit subject, and whether it came from the pass's event, a path match, or the fallback. */
+  readonly subject?: string | undefined
+  readonly subjectSource?: "own-event" | "path-match" | "fallback" | undefined
+  readonly subjectTicket?: string | undefined
+  readonly eventTickets?: ReadonlyArray<string> | undefined
+  /** Paths this pass shipped that no event's contract text names. Visible, not refused. */
+  readonly unnamedPaths?: ReadonlyArray<string> | undefined
+  /** Test files this pass shipped, by path. Not a claim that they ran: the claim to check. */
+  readonly testsShipped?: ReadonlyArray<string> | undefined
+  /**
+   * The scoped test run of the files this pass changed: the check it owes its own edit.
+   *
+   * Never a gate — ship verifies nothing by Ted's rule — but a pass that left the spec it
+   * touched red says so here, and `red: true` is the one field a chief can read without the
+   * diff. Two passes shipped a red spec in a row before this existed.
+   */
+  /** committed / pushed / merged / tested, as facts on one line. */
+  readonly facts?: string | undefined
+  /** A pass whose brief was answered without a code change: the event is done, the report is the work. */
+  readonly consumed?: boolean | undefined
+  /** The pass committed work that touches nothing its brief named. Not a failure, a mismatch. */
+  readonly mismatched?: boolean | undefined
+  readonly selfCheck?:
+    | {
+        readonly files: ReadonlyArray<string>
+        readonly exit: number
+        /** Parsed from the runner: what passed, not what was shipped. */
+        readonly passing?: number | undefined
+        readonly failing?: number | undefined
+      }
+    | undefined
+  readonly red?: boolean | undefined
+  /** Every path this pass shipped. The explanation the next pass's dirty-tree guard reads. */
+  readonly filesTouched?: ReadonlyArray<string> | undefined
+  /** Paths already dirty when the pass started, whether explained or deliberately allowed. */
+  readonly dirtyAtStart?: ReadonlyArray<string> | undefined
   readonly pid?: number | undefined
   readonly quality?: {
     readonly before: Quality
@@ -319,6 +405,8 @@ export interface Receipt {
   readonly tokens?: number | undefined
   /** Dollar cost the harness reported; absent is unknown, not free. */
   readonly costUsd?: number | undefined
+  /** A snapshot of the pass journal, when the kernel recorded one. */
+  readonly journal?: string | undefined
   /**
    * The steering notes this pass worked under, quoted so a later review can say why a change
    * exists (`docs/factory-loop.md` §8). A steer is additive and unfenced, so it is never an
@@ -361,6 +449,55 @@ const receiptFile = (input: {
   readonly pass: number
   readonly home?: string | undefined
 }): string => join(receiptsDir(input), String(input.pass).padStart(4, "0") + ".json")
+
+/**
+ * The paths the previous pass shipped.
+ *
+ * Only a completed pass explains a dirty tree; a missing, malformed or older receipt explains
+ * nothing, so the guard refuses rather than guessing that the leftovers are the factory's.
+ */
+export type PriorReceipt = {
+  readonly pass: number
+  readonly status: string
+  readonly at: string
+  readonly filesTouched: ReadonlyArray<string>
+}
+
+export const priorReceipt = async (input: {
+  readonly id: string
+  readonly pass: number
+  readonly home?: string | undefined
+}): Promise<PriorReceipt | undefined> => {
+  const text = await readFile(receiptFile(input), "utf8").catch(() => undefined)
+  if (text === undefined) return undefined
+  // oxlint-disable-next-line plumb-effect/no-try-catch -- a stale receipt explains nothing
+  try {
+    const decoded: unknown = JSON.parse(text)
+    if (typeof decoded !== "object" || decoded === null) return undefined
+    const value = decoded as {
+      readonly pass?: unknown
+      readonly status?: unknown
+      readonly at?: unknown
+      readonly filesTouched?: unknown
+    }
+    if (
+      typeof value.pass !== "number" ||
+      typeof value.status !== "string" ||
+      typeof value.at !== "string"
+    )
+      return undefined
+    return {
+      pass: value.pass,
+      status: value.status,
+      at: value.at,
+      filesTouched: Array.isArray(value.filesTouched)
+        ? value.filesTouched.filter((path): path is string => typeof path === "string")
+        : [],
+    }
+  } catch {
+    return undefined
+  }
+}
 
 /**
  * Count the charged passes for a workstream from its receipts.
@@ -446,6 +583,15 @@ export const runningPass = async (input: {
   readonly id: string
   readonly home?: string | undefined
 }): Promise<number | undefined> => {
+  // The receipt records the RUNNER's pid, and the runner is the daemon: alive long after a worker
+  // died, so liveness alone called a 36-minute-dead pass "running" and a drain could never reach
+  // zero. The wrapper's wall stop bounds every pass, so a receipt older than the budget plus grace
+  // is not running, whatever pid it names.
+  const record = await readWorkstream({ id: input.id, home: input.home })
+  // The wrapper launches every pass with its own wall stop, so the smaller of the record budget
+  // and that stop is the real bound; grace covers the last write before the process goes.
+  const budgetMinutes = Math.min(record?.budgets.wallMinutesPerPass ?? 25, 25)
+  const ceilingMs = budgetMinutes * 60_000 + 5 * 60_000
   const names = (await readdir(receiptsDir(input)).catch(() => [])).filter((name) =>
     name.endsWith(".json"),
   )
@@ -454,11 +600,12 @@ export const runningPass = async (input: {
     if (text === undefined) continue
     const decoded = Schema.decodeResult(Schema.fromJsonString(RunningReceipt))(text)
     if (Result.isFailure(decoded) || decoded.success.status !== "running") continue
+    const receiptAt = Date.parse(decoded.success.at ?? "")
+    if (Number.isFinite(receiptAt) && Date.now() - receiptAt > ceilingMs) continue
     const pid = decoded.success.pid
     if (pid === undefined || !alive(pid)) continue
     // A recycled pid is alive but is not this pass. Compare the process start with the receipt:
     // a process that started well after the pass began cannot be its worker.
-    const receiptAt = Date.parse(decoded.success.at ?? "")
     const started = processStartedAt(pid)
     if (Number.isFinite(receiptAt) && started !== undefined && started > receiptAt + 120_000)
       continue
@@ -514,6 +661,116 @@ const PriorNoWork = Schema.Struct({
 })
 
 /** Whether the receipt for `pass` records a no-work pass; a missing one is no claim. */
+/**
+ * The Linear writes a pass reported, read from the file the factory names for it.
+ *
+ * The pass writes one JSON object per comment or state move, and the id is the one Linear
+ * returned — not the pass's own claim. A pass can lie about what it did; it cannot invent the
+ * identifier the API gave back. The receipt carries these, and the poller uses them to stop
+ * re-queueing our own echoes.
+ */
+export interface LinearWrite {
+  readonly at: string
+  /** The pass that reported it, so a drop can name the receipt that claimed the write. */
+  readonly pass?: number | undefined
+  readonly issue: string
+  readonly kind: "comment" | "state"
+  readonly from?: string | undefined
+  readonly to?: string | undefined
+  readonly id: string
+}
+
+export const readLinearWrites = async (path: string): Promise<ReadonlyArray<LinearWrite>> => {
+  const text = await readFile(path, "utf8").catch(() => undefined)
+  if (text === undefined) return []
+  const writes: Array<LinearWrite> = []
+  for (const line of text.split("\n")) {
+    if (line.trim() === "") continue
+    // oxlint-disable-next-line plumb-effect/no-try-catch -- a malformed line is not a write
+    try {
+      const value: unknown = JSON.parse(line)
+      if (typeof value !== "object" || value === null) continue
+      const entry = value as Record<string, unknown>
+      if (
+        typeof entry.at !== "string" ||
+        typeof entry.issue !== "string" ||
+        typeof entry.id !== "string" ||
+        (entry.kind !== "comment" && entry.kind !== "state")
+      )
+        continue
+      writes.push({
+        at: entry.at,
+        issue: entry.issue,
+        kind: entry.kind,
+        ...(typeof entry.from === "string" ? { from: entry.from } : {}),
+        ...(typeof entry.to === "string" ? { to: entry.to } : {}),
+        id: entry.id,
+      })
+    } catch {
+      continue
+    }
+  }
+  return writes
+}
+
+/** The writes the newest receipt for this workstream reported. */
+export const latestLinearWrites = async (input: {
+  readonly id: string
+  readonly home?: string | undefined
+}): Promise<ReadonlyArray<LinearWrite>> => {
+  const dir = receiptsDir(input)
+  const names = (await readdir(dir).catch(() => [] as Array<string>))
+    .filter((name) => name.endsWith(".json"))
+    .sort()
+  const last = names.at(-1)
+  if (last === undefined) return []
+  const text = await readFile(join(dir, last), "utf8").catch(() => undefined)
+  if (text === undefined) return []
+  // oxlint-disable-next-line plumb-effect/no-try-catch -- an old receipt is not a write
+  try {
+    const decoded: unknown = JSON.parse(text)
+    if (typeof decoded !== "object" || decoded === null) return []
+    const value = (decoded as { readonly linearWrites?: unknown }).linearWrites
+    const pass = (decoded as { readonly pass?: unknown }).pass
+    return Array.isArray(value)
+      ? (value as ReadonlyArray<LinearWrite>).map((write) => ({
+          ...write,
+          ...(typeof pass === "number" ? { pass } : {}),
+        }))
+      : []
+  } catch {
+    return []
+  }
+}
+
+/**
+ * How many consecutive passes ended with no work, newest first.
+ *
+ * A read-only pass is not a new update: the same event coming back with `noWork` on its receipt is
+ * a redelivery, and one enterprise event was dispatched 934 times while every ticket below it
+ * starved. Three is the trip: retire the event with its reason on the desk, where a human sees it.
+ */
+export const consecutiveNoWork = async (input: {
+  readonly id: string
+  readonly pass: number
+  readonly home?: string | undefined
+}): Promise<number> => {
+  let count = 0
+  for (let previous = input.pass - 1; previous >= 1; previous -= 1) {
+    const text = await readFile(
+      receiptFile({ id: input.id, pass: previous, home: input.home }),
+      "utf8",
+    ).catch(() => undefined)
+    if (text === undefined) break
+    const decoded = Schema.decodeResult(Schema.fromJsonString(PriorNoWork))(text)
+    // Any receipt that says noWork counts, whatever its status: a `done` receipt that created no
+    // commit is the same loop as a failed one, and counting only failures hid it from the cap.
+    if (Result.isFailure(decoded) || decoded.success.noWork !== true) break
+    count += 1
+  }
+  return count
+}
+
 const priorNoWork = async (input: {
   readonly id: string
   readonly pass: number
@@ -732,7 +989,19 @@ export const promptOf = (input: {
     (event) => event.kind === "review" || event.kind === "comment",
   )
   const ciFailurePending = input.events.some((event) => event.kind === "check-failed")
+  // A stream blocked by a base is blocked by an ORDER. The chain is a fact about the stack
+  // (#1862 → #1874 → #1921 carries a module and a seed the others need), so the pass is told
+  // rather than left to rediscover it — and told not to un-draft to make checks run.
+  const mergeOrder =
+    input.record.mergeAfter === undefined || input.record.mergeAfter.length === 0
+      ? []
+      : [
+          "This PR lands AFTER " +
+            input.record.mergeAfter.map((number) => "#" + String(number)).join(", ") +
+            ": those branches carry code this one needs. Do not merge, do not request a merge, and do not un-draft to make checks run. If the landing waits on them, say so in one line and stop.",
+        ]
   return [
+    ...mergeOrder,
     "Workstream " +
       input.record.id +
       " (" +
@@ -766,7 +1035,7 @@ export const promptOf = (input: {
       Match.when(
         "land",
         () =>
-          "This is a handoff writing pass: read the current PR body and the last receipt first. If the body already satisfies the #1862 shape and its visuals are attached or explicitly pending with a blocker, do not rewrite it; verify what is there and stop. Otherwise make the PR reviewable, delete the remaining branch-local ADRs/scripts, build the description in the #1862 shape (Summary, what users notice, the walkthrough, code-review details, how to see it), attach real captures from the running app, mark it ready for review, and stop. A thin or blank description blocks Ready. When editing the body, preserve existing reviewers and assignees: use `gh pr edit --body-file`, never rewrite metadata; add only with `--add-reviewer`/`--add-assignee`. Do not merge, edit the SOW, or open another PR; the human merge is a separate act outside the factory. " +
+          "This is a handoff writing pass: read the current PR body and the last receipt first. If the body already satisfies the #1862 shape and its visuals are attached or explicitly pending with a blocker, do not rewrite it; verify what is there and stop. Otherwise make the PR reviewable, delete the remaining branch-local ADRs/scripts, build the description in the #1862 shape (Summary, what users notice, the walkthrough, code-review details, how to see it), attach real captures from the running app, and stop. LEAVE IT A DRAFT: un-drafting is a merge-time act the human sequencing the landing performs, one PR at a time, and a pass that calls `gh pr ready` starts CI that Ted has decided to spend once. A thin or blank description blocks Ready. When editing the body, preserve existing reviewers and assignees: use `gh pr edit --body-file`, never rewrite metadata; add only with `--add-reviewer`/`--add-assignee`. Do not merge, edit the SOW, or open another PR; the human merge is a separate act outside the factory. " +
           "Choose each visual by the claim it proves, not by taking a gallery: a rule or boundary gets a diagram, a screen gets one still from a real tenant with a one-line caption, and a sequence or consequence gets an animated GIF that shows the cause and then the effect. One visual per claim. Use #1862 as the exemplar: rule diagram, catalogue still, role-permissions GIF. Use the browse MCP as brant.broome@example.com for the stills and GIFs. " +
           "Before recording a GIF, write a three-sentence storyboard: the state, the single action, and the consequence the reader must see. If the claim is a sequence, name the frame that proves it. Do not start recording until that storyboard is written. " +
           "Record an app GIF at the fixed app viewport 1280x830, full page, never a crop. A rule GIF gets its own purpose-built canvas (900x648 is the exemplar). At most three actions per GIF; trim pauses between actions, never the action itself; keep the cursor visible and move it only where it acts. 6–10 seconds, loop-safe first and last frame, under 2 MB. " +
@@ -798,13 +1067,27 @@ export const promptOf = (input: {
           "Run only static conformance lenses (jig, joggle, cutlist) in this pass. Bound every lens with `timeout 120` and scope it to the files the cut touched: a full-tree jig/joggle run can consume the whole pass. If a lens aborts inside the bench (plumb/oxlint has), record it in `ruleGaps` with the evidence and move on; do not retry it. Do not execute tests or wait for CI; landing runs them once. One coherent compression cut, then stop; the factory ships the dirty tree. If another cut is needed, it becomes the next event.",
         ]
       : [
+          "A pass produces code, tests and commits; the chief produces tickets, PR bodies, comments and decisions. If this brief's deliverable is a ticket, a PR body or a comment, stop and report that in one line instead of attempting it — no file change means no commit.",
           "One pass is one small ticket. WRITE FIRST: when THIS PASS names a file to create or edit, your first tool call must be that write. Do not run git, ls, find, grep, or open an exemplar before it; the continuity note carries the contract. After the write you may read at most two files. Then make the smallest coherent change and stop; the factory ships the dirty tree. If the ticket needs more, it becomes the next event, not a longer pass.",
+          "Name the invariant and its guard. State the single place the rule lives — the primitive, the domain constant, the one query — and require the guard to assert that SHAPE: one assertion at the primitive, not a per-file checklist. Measure layout and visual rules against the running app (reload first, assert the path, then the geometry); never add an e2e spec for a rule — e2e is for journeys. If the work needs verification the pass cannot finish inside its budget, it is two passes.",
           "Build: write the code, write the tests it needs (the ticket's acceptance test included). Leave the files in the worktree; the factory ships them. Do not run the tests, lint, tsc, jig, or joggle. Do not wait for anything. Never sleep, poll, re-check a log, or wait for CI; if the next action is waiting, stop and leave the event pending. Do not run gh in a build pass; a check-failed note carries the failing lines.",
           "A check-failed event names failing CI jobs at the current head. Fix those jobs and stop; the factory ships the tree. This event lifts the build-phase ban for its own repair: run the failing job's command and the repo's regeneration scripts (for example `pnpm lint:errors:baseline`, generated catalogues, policy snapshots), and leave the regenerated artifacts beside the fix. Do not poll or wait for CI, and do not re-queue the same job unless a new commit changes the failure.",
           "Landing (ready event only): run the ticket's acceptance tests, the rest suite, jig, joggle, spec-check, policy-snapshots, and read CI. Fix what is red, then re-run landing.",
+          "Measured, so do not assume otherwise: CI here triggers on `pull_request` and therefore runs on DRAFT PRs — `Lint & test` fired on every push to a draft branch tonight. A draft is not a way to save CI minutes; it marks the landing intent for the reviewer. `no checks reported` on a freshly pushed head is timing, not draft policy — wait for the run rather than reporting a defect, and never call `gh pr ready`: the un-draft is a merge-time act the human sequencing the landing takes.",
           "The landing gate owns shared external services. Bring the test database up once and leave it running for the whole landing; a suite must not stop a shared database in its afterAll while another request is in flight.",
           "A red test found during build costs a turn and a re-run; the same test at landing costs one turn for the whole PR. Building is the throughput phase; verification is a phase.",
           "Build may leave code that does not compile or fails its own test; the factory ships it, and that is expected. The first ready may be red. That is the gate working.",
+          "A desk card is a question a human answers: the title IS the question, the body carries the evidence and what each choice costs. Never raise a card to test the path, and never leave the title as a placeholder — a card titled `probe` spends a human decision and answers nothing.",
+          ...(input.record.fixture?.probe === undefined
+            ? []
+            : [
+                "Before the brief, run `" +
+                  input.record.fixture.probe +
+                  "` as the first command of this pass. It is the definition of this fixture being ready — not a liveness check. If it fails, report one line naming the command and the failure and stop; do not spend the pass discovering it later.",
+              ]),
+          "If your change touches a schema, a spec or generated output, BUILD BEFORE MEASURING: `test:rest:file` and its siblings run `dist`, not `src`, so a check without a build measures the code you replaced — a correct pass then reports a void result. And when a checker appears not to fire, confirm there is only one copy of it (a package can ship its checker twice, and a patch to one leaves the other running).",
+          "If a brief needs a tool you do not see, LIST the tools first and quote the list in `$FACTORY_COMMIT_BODY`; a capability is what the tool answers to, and a pass that reports one absent without printing the catalogue is guessing. The running app is reachable from a pass: `browse` is a global MCP server, connected, exposed through codemode. Its tools are `execute`, `status` and `tabs` under `mcp__browse__*` — there is no tool literally named `screenshot`, which is why a walk pass reported that none existed. Drive and capture through `mcp__browse__execute`, and if the server reports disconnected, say so in one line rather than reporting the capability as absent.",
+          "If the factory refuses to ship (`ShipPathRefused`, `DirtyWorktree`, `ConflictMarkers`, `ShipPathRefused` after a merge), DO NOT reset, checkout, clean or stash: the tree is staged and HEAD is untouched, and a reset throws away a merge you just made. Report the refusal in one line and stop; the next pass or a human continues from the tree you left.",
           "Do not stage, commit, or push. The factory stages tracked changes and new source files beside them at pass end. The worktree root is not a scratch pad: put probes and throwaway scripts in /tmp, never in the repository.",
           "Do not run recursive secret scans over /home or the filesystem root. To check tracked files for credentials, use `git ls-files -z | xargs -0 grep -l ...` from the checkout.",
           input.bench
@@ -824,6 +1107,12 @@ export const promptOf = (input: {
                 "The durable journal is the conversation; `$FACTORY_CONTINUITY` is the pass contract. Do not read /tmp pass dumps.",
                 "A human may append to `$FACTORY_STEER` while you work. The harness hands each new note to you before your next turn; obey it before your own plan. Do not use a slash command for steering, and do not wait for a new event.",
               ]),
+          "Never write `.factory-continuity.md` (or any `.factory*` file) into the worktree: the note lives at `$FACTORY_CONTINUITY`, outside it, and a copy in the tree is dirt the ship refuses and the next pass blames. Reading a stale one left by an earlier pass is fine; writing one is not.",
+          "If this pass's brief asks a question — does moving the calls change an error path, does this table stay empty — write one paragraph answering it to `$FACTORY_COMMIT_BODY` before you stop. The factory puts it in the commit body; a question answered only in the transcript is unanswered in the record.",
+          "If you resolved a merge conflict, write the conflicted paths — and which side you kept where it is knowable — to `$FACTORY_COMMIT_BODY`. The factory can record the parents and the changed files after the fact; once you have resolved the conflict it cannot see what collided.",
+          "If a step needs the container runtime and `docker info` fails, stop and report `ContainerRuntimeDown` in one line; do not retry and do not wait. The factory checks this before the pass on a workstream with a reserved database port, so a failure here is new — say it, do not work around it.",
+          "If this pass changes no file — a verify-and-close pass — write what you verified, and the ticket and state you moved, to `$FACTORY_COMMIT_BODY`. The factory cannot see a Linear transition: a pass with no file change and no body is recorded as no work, and three of those retire the event to a desk card.",
+          'When you comment on or move a Linear issue, append one line of JSON to `$FACTORY_LINEAR_WRITES`: {"at": ISO8601, "issue": "AUT-123", "kind": "comment" or "state", "from": "old state", "to": "new state", "id": "the id Linear returned"}. The id Linear returned, not your own claim: the receipt carries it, and the poller uses it to stop re-queueing our own echoes as new work.',
         ]),
     "If a commit is already pushed and a mechanical gate failed afterward, do not redo the work. Report the gate with the commit, and resolve the stale event explicitly instead of replaying the committed change.",
     "Handle only these events, then stop. The kernel writes the pass receipt; do not write one yourself.",
@@ -1070,11 +1359,87 @@ const acquirePassLock = async (input: {
   return process.pid
 }
 
+/**
+ * The tickets a pass's events named, for a card a human has to answer.
+ *
+ * A blocked workstream whose card reads 'Unblock pass #1500?' asks a question nobody can
+ * answer from the record. The identifier is the only part of the sentence a human needs.
+ */
+const ticketsOf = (events: ReadonlyArray<Event>, ids: ReadonlyArray<string>): string => {
+  const named = ids.flatMap((id) => {
+    const event = events.find((candidate) => candidate.id === id)
+    const payload = event?.payload
+    if (typeof payload !== "object" || payload === null) return []
+    const identifier = (payload as { readonly identifier?: unknown }).identifier
+    return typeof identifier === "string" && identifier !== "" ? [identifier] : []
+  })
+  return [...new Set(named)].join(", ")
+}
+
 const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   const record = await readWorkstream({ id: input.id, home: input.home })
+  // Declared here because the ship branch writes it and the receipt reads it: a check recorded
+  // only where it runs is a check the receipt cannot report.
+  let selfCheck:
+    | {
+        readonly files: ReadonlyArray<string>
+        readonly exit: number
+        readonly passing?: number | undefined
+        readonly failing?: number | undefined
+      }
+    | undefined
   if (record === undefined) return { ok: false, reason: "WorkstreamNotFound" }
   if (record.phase === "done") return { ok: false, reason: "WorkstreamDone" }
-  if (record.phase === "blocked") return { ok: false, reason: "WorkstreamBlocked" }
+  // The cheapest refusal in the harness: a pass that discovers its database is unreachable
+  // twenty minutes in has burned the pass, and colima's forward drops silently three times a
+  // night. Ask the port, name the command, spend a second.
+  // Only a DECLARED fixture is checked. A block is an allocation, not a fact about what the tests
+  // talk to: falling back to `ports.db` refused permissions on 21002 while its tests used 5433 and
+  // that port answered — the wrong-file red, arriving from the other side.
+  const fixture = record.fixture
+  if (
+    fixture !== undefined &&
+    (await portRefuses({ port: fixture.port, host: fixture.host ?? "127.0.0.1" }))
+  )
+    return { ok: false, reason: fixtureRefusal(fixture) }
+  // A declared probe is what readiness means here: the command the pass would run first. A port
+  // that answers and a `/health` that returns 200 both passed while this app could not decrypt a
+  // single row, so the fixture is ready only when its probe succeeds.
+  if (fixture?.probe !== undefined) {
+    const run = spawnSync("/bin/sh", ["-c", fixture.probe], {
+      cwd: record.path,
+      encoding: "utf8",
+      timeout: 180_000,
+    })
+    if ((run.status ?? -1) !== 0) {
+      const tail = ((run.stderr ?? "").trim() || (run.stdout ?? "").trim()).split("\n").slice(-2)
+      return {
+        ok: false,
+        reason:
+          "FixtureNotReady: `" +
+          fixture.probe +
+          "` failed (exit " +
+          String(run.status) +
+          ") — " +
+          tail.join(" ").slice(0, 200),
+      }
+    }
+  }
+  if (record.phase === "blocked") {
+    // A refusal that names the state and not the question is the failure every chief reported:
+    // "WorkstreamBlocked" is not an answer to "why can I not run this".
+    const open = newestDesk(
+      (await listDesk({ home: input.home })).filter((item) => item.workstream === record.id),
+    )
+    return {
+      ok: false,
+      reason:
+        "WorkstreamBlocked: " +
+        (open === null
+          ? "phase-blocked (no open question)"
+          : "awaiting-answer " + open.id + " — " + open.title),
+    }
+  }
   const landingText = await readFile(landingLock(input.home), "utf8").catch(() => undefined)
   let landingPid = NaN
   let landingWorkstream: string | undefined
@@ -1207,6 +1572,22 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   const worker = input.worker ?? record.worker
   if (worker === undefined)
     return { ok: false, reason: "NoWorker: set the workstream worker or pass --worker" }
+  // A recorded worker whose path does not exist is a fiction that survives until the first
+  // restart: refuse before the pass is charged, and name the path.
+  // Only a host pass resolves a host path. A room-bound record names the worker inside the
+  // guest (/opt/tackle/…), which does not exist here and must not be validated here.
+  if (!worker.startsWith("intercom:")) {
+    const missing = worker
+      .split(/\s+/u)
+      .filter((token) => token.includes("/") && !token.startsWith("-"))
+      .find((token) => !existsSync(token))
+    if (missing !== undefined)
+      return {
+        ok: false,
+        reason:
+          "NoWorker: " + missing + " does not exist on this host (record worker: " + worker + ")",
+      }
+  }
 
   // A repository credential manifest is authority, not advice: if it names an account the
   // executor cannot satisfy, the pass stops before it is charged and before a worker starts.
@@ -1231,6 +1612,105 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   }
 
   const pass = used + 1
+  // A pass starts on a clean tree or on the previous pass's own leftovers. A tree dirty by
+  // anything else is someone's uncommitted work, and shipping it under this pass's subject does
+  // not merely mislabel an edit: pass 4 swept a planted comment into a ticket's history while
+  // reporting it "left as found", and pass 5 committed a 30-file staged checkout of another
+  // branch's module into an open PR (+2550/-80, no ticket in the subject) where it would have
+  // merged looking like the workstream's own. Refuse, name the paths and the pass that left them,
+  // and leave FACTORY_ALLOW_DIRTY=1 as the deliberate override.
+  const dirtyAtStart = (() => {
+    const status = spawnSync("git", ["-C", record.path, "status", "--porcelain"], {
+      encoding: "utf8",
+    })
+    return status.status === 0 ? changedPaths(status.stdout ?? "") : []
+  })()
+  const prior =
+    pass > 1 ? await priorReceipt({ id: record.id, pass: pass - 1, home: input.home }) : undefined
+  // Generated output is not dirt a pass must explain: a single-file test run leaves build output
+  // behind, and refusing on it teaches workarounds. Gitignored paths never reach here at all
+  // (`git status` omits them); these are the families the factory itself regenerates.
+  const explainable = dirtyAtStart.filter((path) => !isGenerated(path))
+  const unexplained = unexplainedPaths(explainable, prior?.filesTouched ?? [])
+  // Strict by default; the daemon may run in observation mode for a fleet that still has
+  // unexplained dirt, and a workstream that has been swept sets its own strictness regardless.
+  const refuseDirty =
+    unexplained.length > 0 &&
+    (process.env["FACTORY_ALLOW_DIRTY"] !== "1" ||
+      process.env["FACTORY_STRICT_DIRTY"] === "1" ||
+      record.strictDirty === true)
+  const dirtyNote = workstreamDir(input.home) + "/" + record.id + ".dirty.json"
+  if (refuseDirty) {
+    const reason = dirtyRefusal({ unexplained, prior })
+    // A refusal that exists only in the daemon log is a refusal nobody can act on; `status --json`
+    // serves this as `dirty`.
+    await writeFile(dirtyNote, JSON.stringify({ at: input.at, paths: unexplained, reason }) + "\n")
+    // A refusal that preserves work is a different animal from one that hides it, and the
+    // difference is countable: EFS had a real `security: []` fix sitting as unexplained dirt when
+    // the guard refused. Say what was kept, in the log the operator already reads.
+    console.log(
+      "factory: " +
+        record.id +
+        " dirty refusal kept " +
+        String(unexplained.length) +
+        " path(s): " +
+        unexplained.slice(0, 3).join(", "),
+    )
+    return { ok: false, reason }
+  }
+  await rm(dirtyNote, { force: true }).catch(() => undefined)
+  // A merge commit is the one commit whose staged set is the parent's backlog: the hook's
+  // changed-set is the worktree against HEAD, so `lint-errors:changed` says nothing changed while
+  // lint-staged flags the parent's files, and the merge can never conclude. Skip the hook for a
+  // merge, and record that it was skipped rather than leaving a reader to guess.
+  // The wide half of the ownership rule, observed rather than enforced: every path the ship takes
+  // that no event's contract names, so a pass that wanders into another surface leaves a list
+  // rather than a surprise in `git log`. Refusing on it needs a per-workstream switch first — the
+  // fleet's chat-task passes legitimately create files their briefs do not enumerate.
+  let unnamedPaths: ReadonlyArray<string> = []
+  let bodyGenerated = true
+  let shippedFromCommit: ReadonlyArray<string> = []
+  let shippedSubject: import("./commit.ts").SubjectDetail | undefined
+  const merging = (() => {
+    const head = spawnSync("git", ["-C", record.path, "rev-parse", "--git-path", "MERGE_HEAD"], {
+      encoding: "utf8",
+    })
+    const path = (head.stdout ?? "").trim()
+    return (
+      head.status === 0 &&
+      path !== "" &&
+      existsSync(path.startsWith("/") ? path : join(record.path, path))
+    )
+  })()
+  // A workstream with a database port needs a container runtime. Discovering that twenty minutes
+  // into a pass burns the pass; saying it once, with the fix, costs a second.
+  if (record.ports?.db !== undefined && process.env["FACTORY_ALLOW_NO_DOCKER"] !== "1") {
+    const dockerEnv = { ...process.env }
+    delete dockerEnv.DOCKER_HOST
+    const docker = spawnSync("docker", ["info"], {
+      encoding: "utf8",
+      timeout: 5000,
+      env: dockerEnv,
+    })
+    if (docker.status !== 0)
+      return {
+        ok: false,
+        reason:
+          "ContainerRuntimeDown: docker info failed — run colima start (FACTORY_ALLOW_NO_DOCKER=1 skips this check)",
+      }
+  }
+  // Markers already in history: the ship guard only sees what it is about to commit, so a
+  // merge a worker or a human concluded by hand is invisible to it. One grep per pass.
+  const committed = committedConflict(record.path)
+  if (committed.length > 0)
+    return {
+      ok: false,
+      reason:
+        "CommittedConflictMarkers: " +
+        committed.slice(0, 5).join(", ") +
+        (committed.length > 5 ? " (+ " + (committed.length - 5) + " more)" : "") +
+        " — resolve them before a pass can build on that tree",
+    }
   const startHeadResult = spawnSync("git", ["-C", record.path, "rev-parse", "HEAD"], {
     encoding: "utf8",
   })
@@ -1275,6 +1755,31 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   const kind = harnessKind(worker)
   const benchPass = kind === "opencode" && record.bench !== undefined
   const continuityText = benchPass ? await readFile(continuity, "utf8").catch(() => "") : undefined
+  // Scoped steer: only the notes written since the previous pass ended. A note is instruction
+  // for the pass it was written under; replaying three-week-old notes into a new brief made a
+  // pass refuse work its own brief required.
+  const steerScope = await scopeSteer({
+    id: record.id,
+    pass,
+    since: prior?.at ?? "1970-01-01T00:00:00.000Z",
+    home: input.home,
+  })
+  if (steerScope.stale > 0)
+    console.log(
+      "factory: " +
+        record.id +
+        " pass " +
+        String(pass) +
+        " withheld " +
+        String(steerScope.stale) +
+        " stale steer note(s) from earlier passes",
+    )
+  const bodyFile = join(input.home ?? factoryHome(), "bodies", record.id + "-p" + pass + ".md")
+  const linearWritesFile = join(
+    input.home ?? factoryHome(),
+    "linear-writes",
+    record.id + "-p" + pass + ".json",
+  )
   const workerEnv: NodeJS.ProcessEnv = {
     ...workerBase,
     // The host worker starts with the daemon's environment, but a non-interactive shell can
@@ -1299,9 +1804,11 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
     FACTORY_EVENTS: JSON.stringify(events),
     FACTORY_REPORT_DIR: join(factoryHome(), "reports"),
     FACTORY_CONTINUITY: continuity,
-    FACTORY_STEER: steerFile({ id: record.id, home: input.home }),
-    // A bench has no mount of the host's ~/.factory; the proof is written inside the bench
-    // and copied back before the receipt is built.
+    // A bench has no mount of the host's ~/.factory; the proof and the pass body are written
+    // inside the bench and copied back before the receipt is built.
+    FACTORY_COMMIT_BODY: benchPass ? "/tmp/factory-commit-body.md" : bodyFile,
+    FACTORY_LINEAR_WRITES: benchPass ? "/tmp/factory-linear-writes.json" : linearWritesFile,
+    FACTORY_STEER: steerScope.path,
     FACTORY_COMPRESS_REPORT: benchPass ? "/tmp/factory-compress-report.json" : compressReport,
     FACTORY_PROMPT: promptOf({
       record,
@@ -1311,6 +1818,10 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
       continuity: continuityText,
     }),
   }
+  // This machine's shell exports DOCKER_HOST pointing at podman's socket, which is not running;
+  // colima is the runtime it actually uses. Inheriting the variable made `docker info` fail
+  // inside a pass that had a working runtime.
+  delete workerEnv.DOCKER_HOST
   // The worker may not have a Pi login store (a fresh bench, a daemon without a shell); the
   // host already knows the provider key, so put it in the pass environment once, without
   // printing it.
@@ -1558,7 +2069,11 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   // Steer attribution (`docs/factory-loop.md` §8): read after the worker exits, so a note a human
   // appended mid-pass is quoted too. Every receipt below is a spread of this one, and the running
   // receipt already on disk is replaced by the branch that ends the pass.
-  const steer = await steerAttribution({ id: record.id, home: input.home })
+  const steer = await steerAttribution({
+    id: record.id,
+    home: input.home,
+    path: steerScope.path,
+  })
   if (steer.length > 0) receipt = { ...receipt, steer }
 
   if (result.status === 2) {
@@ -1624,27 +2139,466 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
         id: record.id,
         status: dirty.stdout ?? "",
         repository: record.path,
+        preexisting: dirtyAtStart,
         home: input.home,
       })
+      unnamedPaths = selection.unnamed
+      if (selection.unnamed.length > 0)
+        console.log(
+          "factory: " +
+            record.id +
+            " shipped " +
+            selection.unnamed.length +
+            " path(s) no contract names: " +
+            selection.unnamed.slice(0, 6).join(", ") +
+            (selection.unnamed.length > 6 ? "…" : ""),
+        )
       for (const path of selection.scratch)
         console.log("factory: " + record.id + " left untracked and unnamed: " + path)
       if (selection.paths.length > 0) {
-        const subject = await subjectFor({
+        const detail = await subjectForDetailed({
           id: record.id,
           changed: selection.paths,
           pass,
+          events: receipt.events,
           home: input.home,
         })
+        const subject = detail.subject
+        shippedSubject = detail
+        // A subject inferred from paths while the pass's own events named another ticket is the
+        // disagreement a hub cannot see from `git log`. Say it at ship time; the receipt keeps it.
+        if (
+          detail.source === "path-match" &&
+          detail.eventTickets.length > 0 &&
+          detail.subjectTicket !== undefined &&
+          !detail.eventTickets.includes(detail.subjectTicket)
+        )
+          console.log(
+            "factory: " +
+              record.id +
+              " subject names " +
+              detail.subjectTicket +
+              " but the pass's events name " +
+              detail.eventTickets.join(", "),
+          )
         const added = stageShipPaths({ path: record.path, scratch: selection.scratch })
+        // The pass's own words, read once and used by both the emptiness check and the body.
+        const suppliedBody = await readFile(process.env["FACTORY_COMMIT_BODY"] ?? "", "utf8").catch(
+          () => undefined,
+        )
+        const answered = suppliedBody === undefined ? "" : suppliedBody.trim()
+        // Nothing staged is no work, not a failed commit. `git commit` would exit non-zero with
+        // 'nothing to commit', producing a failed receipt the no-work cap does not count — so a
+        // duplicate pass (its work already committed by the pass before) would loop invisibly.
+        const staged = spawnSync("git", ["-C", record.path, "diff", "--cached", "--quiet"])
+        if (added.status === 0 && staged.status === 0) {
+          const journal = await snapshotJournal({
+            id: record.id,
+            pass,
+            at: input.at,
+            status: "failed",
+            home: input.home,
+          })
+          // A pass that changes no file is not automatically no work: verifying a ticket and
+          // closing it is a delivery the factory cannot see in Linear. The evidence it CAN see is
+          // a body the pass wrote and a desk item or report it raised — the triple absence is the
+          // cap's signal, not a missing commit.
+          const wroteLinear =
+            (await readLinearWrites(process.env["FACTORY_LINEAR_WRITES"] ?? "")).length > 0
+          const reported =
+            answered !== "" ||
+            wroteLinear ||
+            (await producedDecision({ id: record.id, since: receipt.at, home: input.home }))
+          const shipped: Receipt = {
+            ...receipt,
+            status: "done",
+            exit: 0,
+            journal,
+            filesTouched: [],
+            testsShipped: [],
+            ...(reported ? {} : { noWork: true }),
+            ...(answered === "" ? {} : { bodyGenerated: false }),
+          }
+          await writeReceipt({ id: input.id, receipt: shipped, home: input.home })
+          return {
+            ok: false,
+            reason:
+              "NothingToCommit: the ship staged no change" +
+              (reported ? " (the pass reported what it did)" : " and the pass reported nothing"),
+            receipt: shipped,
+          }
+        }
         // Build may commit code that does not compile. The repo's pre-commit hook runs the whole
         // typecheck, so letting it fire here turns a correct in-progress edit into a lost pass.
         // Landing runs the gates; the build-phase ship is a checkpoint, not the gate.
-        const commitArgs =
-          record.phase === "build"
-            ? ["-C", record.path, "commit", "--no-verify", "-m", subject]
-            : ["-C", record.path, "commit", "-m", subject]
+        // A conflicted tree is a blocked tree: refusing here is cheaper than a red CI nobody can
+        // explain, and the refusal names the paths.
+        const conflicts = stagedConflict(record.path)
+        if (conflicts.length > 0) {
+          const journal = await snapshotJournal({
+            id: record.id,
+            pass,
+            at: input.at,
+            status: "failed",
+            home: input.home,
+          })
+          const failed: Receipt = {
+            ...receipt,
+            status: "failed",
+            exit: -1,
+            journal,
+            // The whole staged tree, not only the refused paths: a pass that stops on a refusal
+            // leaves the tree staged, and the next pass's `strictDirty` asks this receipt to
+            // explain it. Naming three of eighty would deadlock the pair.
+            filesTouched: selection.paths,
+          }
+          await writeReceipt({ id: input.id, receipt: failed, home: input.home })
+          return { ok: false, reason: "ConflictMarkers: " + conflicts.join(", "), receipt: failed }
+        }
+        // A resolution is not finished when it is staged; it is finished when it loads. Only for a
+        // merge, because that is the one commit where a conflict region can be staged after an edit
+        // that did not take — and then a suite reports the green it saw before the merge.
+        if (merging) {
+          const broken: Array<string> = []
+          for (const path of selection.paths.filter((file) => /\.(?:js|mjs|cjs)$/u.test(file))) {
+            const check = spawnSync(process.execPath, ["--check", join(record.path, path)], {
+              encoding: "utf8",
+            })
+            if (check.status === 0) continue
+            const detail =
+              (check.stderr ?? "").split("\n").find((line) => line.includes("SyntaxError")) ??
+              "does not parse"
+            broken.push(path + ": " + detail.trim())
+          }
+          if (broken.length > 0) {
+            const journal = await snapshotJournal({
+              id: record.id,
+              pass,
+              at: input.at,
+              status: "failed",
+              home: input.home,
+            })
+            const failed: Receipt = {
+              ...receipt,
+              status: "failed",
+              exit: -1,
+              journal,
+              filesTouched: selection.paths,
+            }
+            await writeReceipt({ id: input.id, receipt: failed, home: input.home })
+            return {
+              ok: false,
+              reason: "MergeResolutionBroken: " + broken.join("; "),
+              receipt: failed,
+            }
+          }
+        }
+        // A script the pass touched runs its own self-test before ship: seconds, scoped, and the
+        // only check that would have caught a self-test whose cases could never pass. A script that
+        // does not declare one is skipped and said so once, rather than executed blind.
+        const selfTests = selfTestTargets(selection.paths)
+        const skippedSelfTests: Array<string> = []
+        const failedSelfTests: Array<string> = []
+        for (const path of selfTests) {
+          const source = await readFile(join(record.path, path), "utf8").catch(() => "")
+          if (!declaresSelfTest(source)) {
+            skippedSelfTests.push(path)
+            continue
+          }
+          const run = spawnSync(process.execPath, [join(record.path, path), "--self-test"], {
+            cwd: record.path,
+            encoding: "utf8",
+            timeout: 60_000,
+          })
+          if (run.status === 0) continue
+          const detail =
+            (run.stderr ?? "").trim() || (run.stdout ?? "").trim() || "exit " + String(run.status)
+          failedSelfTests.push(path + ": " + detail.split("\n").slice(-2).join(" ").slice(0, 240))
+        }
+        if (skippedSelfTests.length > 0)
+          console.log("factory: " + record.id + " no --self-test in " + skippedSelfTests.join(", "))
+        if (failedSelfTests.length > 0) {
+          const journal = await snapshotJournal({
+            id: record.id,
+            pass,
+            at: input.at,
+            status: "failed",
+            home: input.home,
+          })
+          const failed: Receipt = {
+            ...receipt,
+            status: "failed",
+            exit: -1,
+            journal,
+            filesTouched: selection.paths,
+          }
+          await writeReceipt({ id: input.id, receipt: failed, home: input.home })
+          return {
+            ok: false,
+            reason: "SelfTestFailed: " + failedSelfTests.join("; "),
+            receipt: failed,
+          }
+        }
+        // Ownership by observation: what the other LIVE workstreams touched in their last few
+        // passes. A path another stream wrote is refused with its owner's name, because a pass
+        // that reaches across a boundary is a review finding deciding it belongs to the reviewer.
+        const others = (await listWorkstreams({ home: input.home })).filter(
+          (candidate) => candidate.id !== record.id,
+        )
+        const live = new Set(
+          (
+            await Promise.all(
+              others.map(async (candidate) =>
+                (await runningPass({ id: candidate.id, home: input.home })) !== undefined ||
+                (await readEvents({ id: candidate.id, home: input.home })).some(
+                  (event) => event.status === "pending",
+                )
+                  ? candidate.id
+                  : undefined,
+              ),
+            )
+          ).filter((id): id is string => id !== undefined),
+        )
+        const owned: Array<{ id: string; paths: ReadonlyArray<string> }> = []
+        for (const candidate of others) {
+          if (!live.has(candidate.id)) continue
+          const dir = receiptsDir({ id: candidate.id, home: input.home })
+          const recent = (await readdir(dir).catch(() => [] as Array<string>))
+            .filter((name) => name.endsWith(".json"))
+            .sort()
+            .slice(-3)
+          const paths: Array<string> = []
+          for (const name of recent) {
+            const text = await readFile(join(dir, name), "utf8").catch(() => undefined)
+            if (text === undefined) continue
+            // oxlint-disable-next-line plumb-effect/no-try-catch -- an old receipt is not a claim
+            try {
+              const receipt: unknown = JSON.parse(text)
+              if (typeof receipt !== "object" || receipt === null) continue
+              const touched = (receipt as { readonly filesTouched?: unknown }).filesTouched
+              if (Array.isArray(touched))
+                for (const path of touched) if (typeof path === "string") paths.push(path)
+            } catch {
+              continue
+            }
+          }
+          owned.push({ id: candidate.id, paths })
+        }
+        const authored = authoredPaths({
+          cwd: record.path,
+          baseSha: record.baseSha,
+          base: record.base,
+        })
+        // A merge commit necessarily stages the parent's files: `git diff --cached` against HEAD
+        // shows them, and the foreign guard read that as this pass writing another stream's work.
+        // A path IDENTICAL to the incoming parent is inherited, not authored — the pass is not
+        // touching it, the merge is carrying it. Refusing it trains everyone to set
+        // FACTORY_ALLOW_FOREIGN=1, which disables the guard for real foreign edits too.
+        const inherited = (path: string): boolean =>
+          merging &&
+          spawnSync(
+            "git",
+            ["-C", record.path, "diff", "--cached", "--quiet", "MERGE_HEAD", "--", path],
+            { encoding: "utf8" },
+          ).status === 0
+        const foreign = foreignTouches({
+          paths: selection.paths,
+          owned: owned,
+          authored,
+          allowed: record.allowForeignPaths,
+        }).filter((entry) => !inherited(entry.path))
+        if (foreign.length > 0 && process.env["FACTORY_ALLOW_FOREIGN"] !== "1") {
+          const journal = await snapshotJournal({
+            id: record.id,
+            pass,
+            at: input.at,
+            status: "failed",
+            home: input.home,
+          })
+          const failed: Receipt = {
+            ...receipt,
+            status: "failed",
+            exit: -1,
+            journal,
+            // The whole staged tree, for the same reason: the refusal stops the pass with the
+            // tree staged, and the next pass must find every path explained here.
+            filesTouched: selection.paths,
+          }
+          await writeReceipt({ id: input.id, receipt: failed, home: input.home })
+          return {
+            ok: false,
+            reason:
+              "ShipPathRefused: " +
+              foreign
+                .slice(0, 5)
+                .map((entry) => entry.path + " (" + entry.owner + ")")
+                .join(", ") +
+              (foreign.length > 5 ? " (+ " + (foreign.length - 5) + " more)" : "") +
+              " — another live workstream wrote these; FACTORY_ALLOW_FOREIGN=1 ships anyway",
+            receipt: failed,
+          }
+        }
+        const skipHook = record.phase === "build" || merging
+        // An empty body is a field that exists and says nothing: a reviewer cannot tell 'nothing
+        // changed' from 'not checked'. A pass that answers its brief's question writes that answer
+        // here; otherwise the factory writes what the receipt knows and marks it as generated —
+        // never refusing over prose.
+        const shippedTests = testFilesOf(selection.paths)
+        // Mandatory for a merge: the conflict list exists only in the pass's memory once resolved.
+        const needed = mergeBodyRefusal({ merging, answered })
+        if (needed !== undefined) {
+          const journal = await snapshotJournal({
+            id: record.id,
+            pass,
+            at: input.at,
+            status: "failed",
+            home: input.home,
+          })
+          const failed: Receipt = {
+            ...receipt,
+            status: "failed",
+            exit: -1,
+            journal,
+            filesTouched: selection.paths,
+            bodyGenerated: true,
+          }
+          await writeReceipt({ id: input.id, receipt: failed, home: input.home })
+          return { ok: false, reason: needed, receipt: failed }
+        }
+        const generated = answered === ""
+        bodyGenerated = generated
+        // One call: the merge's parents and staged delta, or nothing when this is not a merge.
+        const merge = merging ? mergeFacts(record.path) : undefined
+        // The file a pass just changed with a test beside it is the cheapest check in the harness:
+        // a scoped runner, seconds, and the only thing that would have caught two passes shipping
+        // a red spec without noticing. It never blocks the ship (Ted's rule is about suites and
+        // replays); it makes the pass say what it saw, in the commit body and on the receipt.
+        const testFiles = testTargetsOf(selection.paths)
+        let unrunnable: string | undefined
+        if (testFiles.length > 0) {
+          // Group by the package that owns each file: one runner per group, cwd at that package.
+          const groups = new Map<string, { command: string; files: Array<string> }>()
+          for (const file of testFiles) {
+            const runner = runnerFor({ root: record.path, file })
+            if (runner === undefined) {
+              unrunnable = file
+              continue
+            }
+            const group = groups.get(runner.dir) ?? { command: runner.command, files: [] }
+            group.files.push(file)
+            groups.set(runner.dir, group)
+          }
+          let passing = 0
+          let failing = 0
+          let exit = 0
+          for (const [dir, group] of groups) {
+            const vitest = group.command.endsWith("vitest")
+            const run = spawnSync(
+              group.command,
+              vitest ? ["run", "--reporter=basic", ...group.files] : [...group.files],
+              { cwd: dir, encoding: "utf8", timeout: 180_000 },
+            )
+            const output = (run.stdout ?? "") + "\n" + (run.stderr ?? "")
+            const passed = /Tests\s+(?:\d+ failed \| )?(\d+) passed/u.exec(output)
+            const failed = /Tests\s+(\d+) failed/u.exec(output)
+            if (passed !== null) passing += Number(passed[1])
+            if (failed !== null) failing += Number(failed[1])
+            if ((run.status ?? -1) !== 0) exit = run.status ?? -1
+          }
+          // A test file named in a receipt that never ran is the same shape as `committed` without
+          // `pushed`: a word that reads as a verdict. Name the package instead of shipping anyway.
+          if (unrunnable !== undefined) {
+            const failedReceipt: Receipt = {
+              ...receipt,
+              status: "failed",
+              exit: -1,
+              noWork: true,
+            }
+            await writeReceipt({ id: input.id, receipt: failedReceipt, home: input.home })
+            return {
+              ok: false,
+              reason:
+                "NoTestRunner: " +
+                unrunnable +
+                " is a test file and no runner exists in its package — name the package's test script instead of shipping a test nothing ran",
+              receipt: failedReceipt,
+            }
+          }
+          if (groups.size > 0) selfCheck = { files: testFiles, exit, ...{ passing, failing } }
+        }
+        const body = [
+          ...(generated
+            ? ["generated by the factory: the pass supplied no body"]
+            : [answered, "", "----", "the factory appended:"]),
+          "event: " + (receipt.events.length === 0 ? "none" : receipt.events.join(", ")),
+          "ticket: " + (detail.subjectTicket ?? "none"),
+          "tests: " +
+            (shippedTests.length === 0
+              ? "none"
+              : shippedTests.length +
+                " file(s)" +
+                (selfCheck === undefined
+                  ? ", not run (no runner in this tree)"
+                  : ", " +
+                    String(selfCheck.passing ?? 0) +
+                    " passing" +
+                    (selfCheck.failing === undefined || selfCheck.failing === 0
+                      ? ""
+                      : ", " + String(selfCheck.failing) + " FAILING") +
+                    " — " +
+                    shippedTests.slice(0, 3).join(", "))),
+          "files touched: " + selection.paths.length,
+          ...(selfCheck === undefined
+            ? []
+            : [
+                "self-check: " +
+                  (selfCheck.exit === 0 ? "green" : "RED") +
+                  " — " +
+                  selfCheck.files.slice(0, 3).join(", "),
+              ]),
+          ...(merge === undefined
+            ? []
+            : [
+                "merge: " + merge.from + " into " + merge.into,
+                "the merge changes: " +
+                  merge.paths.length +
+                  " file(s)" +
+                  (merge.paths.length === 0 ? "" : " — " + merge.paths.slice(0, 5).join(", ")),
+              ]),
+        ].join("\n")
+        console.log(
+          "factory: " +
+            record.id +
+            (generated
+              ? " shipped with a generated body (the pass supplied none)"
+              : " shipped with the pass's body (" + answered.length + " chars)"),
+        )
+        const commitArgs = [
+          "-C",
+          record.path,
+          "commit",
+          ...(skipHook ? ["--no-verify"] : []),
+          "-m",
+          subject,
+          "-m",
+          body,
+        ]
         const committed =
           added.status === 0 ? spawnSync("git", commitArgs, { encoding: "utf8" }) : added
+        if (committed.status === 0) {
+          // What the commit contains is the only honest scope: `git status` includes dirt the ship
+          // left behind (scratch, another pass's leftovers) and reported it as this pass's work.
+          const head = spawnSync("git", ["-C", record.path, "rev-parse", "HEAD"], {
+            encoding: "utf8",
+          })
+          const sha = (head.stdout ?? "").trim()
+          const show = spawnSync(
+            "git",
+            ["-C", record.path, "show", "--name-only", "--format=", sha],
+            { encoding: "utf8" },
+          )
+          shippedFromCommit = (show.stdout ?? "").split("\n").filter(Boolean)
+        }
         if (committed.status !== 0) {
           const failed: Receipt = { ...receipt, status: "failed", exit: -1 }
           await writeReceipt({ id: input.id, receipt: failed, home: input.home })
@@ -1697,7 +2651,10 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
   const remote = spawnSync("git", ["-C", record.path, "rev-parse", "origin/" + record.branch], {
     encoding: "utf8",
   })
-  const pushed = remote.status === 0 && remote.stdout.trim() === currentHead
+  // A pass that created no commit pushed nothing, even when HEAD already equals origin — the
+  // equality is the branch's state, not this pass's act.
+  const pushed =
+    currentHead !== startHead && remote.status === 0 && remote.stdout.trim() === currentHead
   const changed = (() => {
     const diff = spawnSync(
       "git",
@@ -1747,9 +2704,36 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
       status: "failed",
       exit: 0,
       noWork: true,
+      // A failed pass still ships nothing, but recording that fact is what lets a reader tell
+      // "no work" from "not recorded".
+      filesTouched: changed,
     }
     await writeReceipt({ id: record.id, receipt: failed, home: input.home })
     if (parked) {
+      // A card parks its own event, not the stream: a credential question about one ticket has no
+      // business stopping the other twenty. Blocking is the exception, for a tree or a protected
+      // change, and it is recorded with its reason.
+      const BLOCKING = ["strict-tree", "protected-change"]
+      const card = newestDesk(
+        (await listDesk({ home: input.home })).filter((item) => item.workstream === record.id),
+      )
+      const held = receipt.events[0]
+      if (card !== null && !BLOCKING.includes(card.kind) && held !== undefined) {
+        await writeWorkstream({
+          record: {
+            ...record,
+            ignore: {
+              kind: held,
+              reason: "card " + card.id + " (" + card.kind + "): awaiting answer",
+              by: record.id,
+              at: input.at,
+            },
+            updatedAt: input.at,
+          },
+          home: input.home,
+        })
+        return { ok: false, reason: "blocked-on-desk", receipt: failed }
+      }
       // Do not stack a no-work card on the hold that already explains the silence.
       await writeWorkstream({
         record: { ...record, phase: "blocked", updatedAt: input.at },
@@ -1757,13 +2741,65 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
       })
       return { ok: false, reason: "blocked-on-desk", receipt: failed }
     }
+    // A pass that reported an answer has done its job even with no diff: a tour writes evidence,
+    // not code, and 'no code' is not 'no answer'. Leaving the event pending started the same walk
+    // three times (#38–#40) until a human retired it — a loop the harness can see and refuse.
+    const reportedBody = await readFile(process.env["FACTORY_COMMIT_BODY"] ?? "", "utf8").catch(
+      () => "",
+    )
+    // "Presence" must mean "the pass wrote it", not "a file exists": measured today, no harness
+    // code writes this path — the runner generates a body for the COMMIT and leaves the file alone,
+    // and the two live files are walk reports — so presence is the pass. The marker check below is
+    // cheap insurance against a future writer making presence ambiguous, which is the only way this
+    // rule could quietly become "the runner said something on the pass behalf".
+    const answeredNoWork =
+      reportedBody.trim() !== "" && !reportedBody.includes("generated by the factory")
+    // A brief that ASKED for no change is not a pass that failed to change: recording it failed
+    // left the event pending and re-dispatched it forever. The brief is the evidence of the ask.
+    const askedToReport = events.some((event) => {
+      const payload = event.payload as
+        | { readonly task?: unknown; readonly body?: unknown }
+        | undefined
+      const text = [payload?.task, payload?.body]
+        .filter((value): value is string => typeof value === "string")
+        .join(" ")
+      return briefIsReportOnly(text)
+    })
+    const reportOnly = answeredNoWork || askedToReport
+    if (reportOnly) {
+      await consumeEvents({ id: record.id, ids: receipt.events, home: input.home })
+      const reportedReceipt: Receipt = {
+        ...failed,
+        consumed: true,
+        // Not a productive pass by the commit definition, and not silent either: the report is
+        // the artefact, and the receipt says which kind of answer this was.
+        noWork: true,
+      }
+      await writeReceipt({ id: input.id, receipt: reportedReceipt, home: input.home })
+      return {
+        ok: false,
+        reason: answeredNoWork
+          ? "reported-no-code: answer written to the body, event consumed"
+          : "reported-no-code: the brief asked for a report and got one; event consumed",
+        receipt: reportedReceipt,
+      }
+    }
     const stalled = await priorNoWork({ id: record.id, pass: pass - 1, home: input.home })
+    // Three read-only passes on the same event is a loop, not a queue: stop offering it.
+    const attempts = 1 + (await consecutiveNoWork({ id: record.id, pass, home: input.home }))
     await raiseDesk({
       item: {
         id: "desk-" + record.id + "-no-work",
         workstream: record.id,
         kind: "decision",
-        title: stalled ? "Two passes produced no work" : "Pass #" + pass + " produced no work",
+        title:
+          (attempts > 1
+            ? attempts + " passes produced no work"
+            : "Pass #" + pass + " produced no work") +
+          (ticketsOf(events, receipt.events) === ""
+            ? ""
+            : " (" + ticketsOf(events, receipt.events) + ")") +
+          (attempts > 1 ? ", passes " + (pass - attempts + 1) + "–" + pass : ""),
         body: stalled
           ? "Passes #" +
             (pass - 1) +
@@ -1826,7 +2862,13 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
         id: "desk-" + record.id + "-gate-" + pass,
         workstream: record.id,
         kind: "decision",
-        title: "Unblock pass #" + pass + "?",
+        title:
+          "Unblock pass #" +
+          pass +
+          (ticketsOf(events, receipt.events) === ""
+            ? ""
+            : " (" + ticketsOf(events, receipt.events) + ")") +
+          "?",
         body:
           "The pass touched protected paths: " +
           protectedTouched.join(", ") +
@@ -1866,19 +2908,108 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
           report: compressReport,
         })
       : undefined
+  const linearWrites = await readLinearWrites(
+    join(input.home ?? factoryHome(), "linear-writes", record.id + "-p" + pass + ".json"),
+  )
+  const briefText = events
+    .map((event) => {
+      const payload = event.payload as
+        | { readonly task?: unknown; readonly body?: unknown }
+        | undefined
+      return [payload?.task, payload?.body]
+        .filter((value): value is string => typeof value === "string")
+        .join(" ")
+    })
+    .join("\n")
+  const matched = briefMatched({
+    brief: briefText,
+    changed: shippedFromCommit.length > 0 ? shippedFromCommit : changed,
+  })
   const done: Receipt = {
     ...receipt,
     status: "done",
     exit: 0,
     checkpoint: captured.value.sha,
-    commit: currentHead,
-    commitAt,
+    // The sha THIS pass created, or nothing. `currentHead` is HEAD at receipt time, so a pass
+    // that changed nothing inherited the previous pass's sha and read as productive.
+    ...(currentHead !== startHead ? { commit: currentHead, commitAt } : { noWork: true as const }),
+    ...(merging ? { hook: "skipped-merge" as const } : {}),
     pushed,
     pushedAt: pushed ? commitAt : undefined,
+    // The four inventory words in one place, each as a fact rather than a conclusion: committed,
+    // pushed, merged, tested. Every one of them read as a verdict tonight — 'committed' without
+    // push, 'merged' without green, 'shipped' without passing — and a single line is the only
+    // place where a reader cannot take the first three as the fourth.
+    facts:
+      "committed " +
+      (currentHead !== startHead ? currentHead.slice(0, 8) : "none") +
+      " | pushed " +
+      (pushed ? currentHead.slice(0, 8) : "no") +
+      " | merged " +
+      // The base is already local after the pass's own fetch, so the ancestor check is a ref
+      // comparison, not a round trip — and it answers "did the base come into this branch", which
+      // a merge command completing does not. A stale `origin/<base>` yields a false "no", which is
+      // the honest direction: a stale base is worth knowing before a pass claims it merged.
+      (spawnSync(
+        "git",
+        ["-C", record.path, "merge-base", "--is-ancestor", "origin/" + record.base, "HEAD"],
+        { encoding: "utf8" },
+      ).status === 0
+        ? "yes"
+        : "no") +
+      " | tested " +
+      (selfCheck === undefined
+        ? "not run"
+        : String(selfCheck.files.length) +
+          " file(s), " +
+          String(selfCheck.passing ?? 0) +
+          " passing" +
+          (selfCheck.failing === undefined || selfCheck.failing === 0
+            ? ""
+            : ", " + String(selfCheck.failing) + " FAILING")),
     quality: { before, after, regressed },
+    ...(linearWrites.length === 0 ? {} : { linearWrites }),
+    // From the commit the receipt names, not the tree: a receipt whose files are the working
+    // tree reports work the commit does not contain, and every reader takes it as scope.
+    filesTouched: shippedFromCommit.length > 0 ? shippedFromCommit : changed,
+    // Done means a commit and a commit means changes; an empty list here is an invariant break, so
+    // it is recorded as no work rather than as a productive pass.
+    ...(currentHead !== startHead && shippedFromCommit.length === 0
+      ? { noWork: true as const }
+      : {}),
+    generatedOnly:
+      shippedFromCommit.length > 0 && shippedFromCommit.every((path) => isGenerated(path)),
+    bodyGenerated,
+    ...(shippedSubject === undefined
+      ? {}
+      : {
+          subject: shippedSubject.subject,
+          subjectSource: shippedSubject.source,
+          ...(shippedSubject.subjectTicket === undefined
+            ? {}
+            : { subjectTicket: shippedSubject.subjectTicket }),
+          eventTickets: shippedSubject.eventTickets,
+        }),
+    ...(unnamedPaths.length === 0 ? {} : { unnamedPaths }),
+    testsShipped: testFilesOf(shippedFromCommit.length > 0 ? shippedFromCommit : changed),
+    // "The receipt says something the work did not": three passes consumed a brief and shipped
+    // unrelated work, all recorded done. Not failed — the work may be good — but named.
+    ...(matched === false ? { mismatched: true } : {}),
+    ...(selfCheck === undefined ? {} : { selfCheck, red: selfCheck.exit !== 0 }),
+    ...(dirtyAtStart.length === 0 ? {} : { dirtyAtStart }),
     ...(compress === undefined ? {} : { compress }),
   }
   await writeReceipt({ id: record.id, receipt: done, home: input.home })
+  if (done.facts !== undefined) console.log("factory: " + record.id + " " + done.facts)
+  if (done.mismatched === true)
+    console.log(
+      "factory: " +
+        record.id +
+        " pass " +
+        String(pass) +
+        " did not touch the files its brief named — the work may be good, but it is not what was asked",
+    )
+  await consumeEvents({ id: record.id, ids: receipt.events, home: input.home })
   // The record must describe the branch the receipt just pushed, not the adopt-time snapshot.
   // A successful branch push makes the current head the PR head; a failed push must not move it.
   const nextPrHead = pushed ? currentHead : record.prHead
@@ -1957,21 +3088,63 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
  * @param input - the workstream id, the worker, the instant the pass started, and its budget.
  * @returns the pass outcome, or a refusal when a live pass already holds the lock.
  */
+/**
+ * Say when the local head moved and the remote did not.
+ *
+ * A merge was committed and never pushed: the receipt looked finished, the checkpoint advanced, and
+ * origin still showed yesterday's head. The report cannot prove delivery, so the comparison is the
+ * proof — the same shape as the fixture probe: assert from the thing, not from the report.
+ */
+const reportPushDrift = async (input: {
+  readonly id: string
+  readonly home?: string | undefined
+}): Promise<void> => {
+  const record = await readWorkstream({ id: input.id, home: input.home })
+  if (record === undefined) return
+  const local = spawnSync("git", ["-C", record.path, "rev-parse", "HEAD"], { encoding: "utf8" })
+  if (local.status !== 0) return
+  const head = local.stdout.trim()
+  const remote = spawnSync("git", ["-C", record.path, "ls-remote", "origin", record.branch], {
+    encoding: "utf8",
+    timeout: 15_000,
+  })
+  if (remote.status !== 0) return
+  const shown = ((remote.stdout ?? "").trim().split("\n")[0] ?? "").split(/\s+/u)[0] ?? ""
+  if (shown === head) return
+  console.log(
+    "factory: " +
+      record.id +
+      " checkpoint moved, remote did not (local " +
+      head.slice(0, 8) +
+      ", remote " +
+      (shown === "" ? "none" : shown.slice(0, 8)) +
+      ") — the ship reported the work, not the delivery",
+  )
+}
 export const runPass = async (input: RunPassInput): Promise<PassOutcome> => {
   const held = await acquirePassLock({ id: input.id, home: input.home })
   if (held !== undefined) return { ok: false, reason: "PassRunning: lock held by " + held }
   // The per-workstream lock stops the same pass twice; this one stops fourteen workstreams
   // from starting fourteen passes at once. A full fleet is a deferral, not a failure: the
   // event stays pending and the daemon's next tick tries again.
-  const slot = await acquireFleetSlot({ home: input.home ?? factoryHome() })
-  if (slot === null)
-    return { ok: false, reason: "FleetBusy: " + fleetLimit() + " passes already running" }
-  // SAFETY: the lock is a file a second process reads, so it must go on the throwing path too.
-  // Nothing is caught here: the pass's failure travels on, and only the release is guaranteed.
+  // SAFETY: the lock is a file a second process reads, so it must go on EVERY path, including
+  // the one that never started a pass. The fleet-full return used to sit above this try and left
+  // the pass lock behind with the DAEMON's pid in it: `PassRunning: lock held by <daemon>`, which
+  // is unfalsifiable because the daemon is alive by definition. Five slots under a limit of four
+  // made that return common, and every such refusal wedged its stream for the lock's 35 minutes.
   try {
-    return await notified({ outcome: await runPassInner(input), home: input.home })
+    const slot = await acquireFleetSlot({ home: input.home ?? factoryHome() })
+    if (slot === null)
+      return { ok: false, reason: "FleetBusy: " + fleetLimit() + " passes already running" }
+    try {
+      const outcome = await notified({ outcome: await runPassInner(input), home: input.home })
+      // Delivery is a fact about the remote, not about the receipt: compare them.
+      if (outcome.ok) await reportPushDrift({ id: input.id, home: input.home })
+      return outcome
+    } finally {
+      await releaseFleetSlot(slot)
+    }
   } finally {
-    await releaseFleetSlot(slot)
     await rm(passLock(input), { force: true })
   }
 }

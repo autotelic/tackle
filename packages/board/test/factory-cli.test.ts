@@ -9,6 +9,8 @@ import { testClock } from "./clock.ts"
 
 const clock = testClock()
 
+import { appendEvent } from "../src/factory/events.ts"
+
 const cli = fileURLToPath(new URL("../src/factory/cli.ts", import.meta.url))
 
 const record = {
@@ -183,38 +185,210 @@ test("a phase card raised with custom choices advances on its own acceptance wor
   }
 })
 
-test("queue takes a chat bullet list in one action and re-runs clean", () => {
+/** Run `factory queue` against a scratch home and return its stdout. */
+const runQueue = (home: string, args: ReadonlyArray<string>): string =>
+  execFileSync(
+    process.execPath,
+    ["--conditions=development", cli, "queue", "--id", record.id, ...args],
+    { encoding: "utf8", env: { ...process.env, FACTORY_HOME: home } },
+  )
+
+const queuedIds = (home: string): ReadonlyArray<string> =>
+  readFileSync(join(home, "workstreams", record.id + ".events.jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line) as { readonly id: string })
+    .map((event) => event.id)
+
+test("queue takes a bulleted brief as one event and re-runs clean", () => {
   const root = mkdtempSync(join(tmpdir(), "factory-queue-"))
   try {
     const home = join(root, "home")
     mkdirSync(join(home, "workstreams"), { recursive: true })
-    const run = () =>
-      execFileSync(
-        process.execPath,
-        [
-          "--conditions=development",
-          cli,
-          "queue",
-          "--id",
-          record.id,
-          // A chat list usually starts with "- "; effect/cli reads a leading dash as an
-          // option unless the value is attached with `=`.
-          "--text=- halve the slow query\n- fix the retry backoff\n",
-        ],
-        { encoding: "utf8", env: { ...process.env, FACTORY_HOME: home } },
-      )
-    expect(run()).toContain("queued 2 of 2 item(s)")
-    expect(run()).toContain("already queued")
+    // A brief usually starts with "- "; effect/cli reads a leading dash as an option
+    // unless the value is attached with `=`. Its bullets are the brief's prose, not eight
+    // jobs: one ticket queued as eight events was eight passes of wall clock.
+    const brief = "--text=- halve the slow query\n- fix the retry backoff\n"
+    expect(runQueue(home, [brief])).toContain("queued 1 of 1 item(s)")
+    expect(runQueue(home, [brief])).toContain("already queued")
+    expect(queuedIds(home)).toEqual(["chat:halve-the-slow-query-fix-the-retry-backoff"])
     const events = readFileSync(join(home, "workstreams", record.id + ".events.jsonl"), "utf8")
       .trim()
       .split("\n")
       .map((line) => JSON.parse(line))
-    expect(events.map((event: { id: string }) => event.id)).toEqual([
-      "chat:halve-the-slow-query",
-      "chat:fix-the-retry-backoff",
-    ])
     expect(events[0].kind).toBe("task")
     expect(events[0].provenance.source).toBe("chat")
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("--split is the explicit way back to one event per bullet", () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-split-"))
+  try {
+    const home = join(root, "home")
+    mkdirSync(join(home, "workstreams"), { recursive: true })
+    const output = runQueue(home, [
+      "--split",
+      "--text=- halve the slow query\n- fix the retry backoff\n",
+    ])
+    expect(output).toContain("queued 2 of 2 item(s)")
+    expect(queuedIds(home)).toEqual(["chat:halve-the-slow-query", "chat:fix-the-retry-backoff"])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("ignore records why a kind is suppressed, and --off clears it", () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-ignore-"))
+  try {
+    const home = join(root, "home")
+    mkdirSync(join(home, "workstreams"), { recursive: true })
+    const file = join(home, "workstreams", record.id + ".json")
+    writeFileSync(file, JSON.stringify(record, null, 2) + "\n")
+    const run = (args: ReadonlyArray<string>) =>
+      execFileSync(process.execPath, ["--conditions=development", cli, ...args], {
+        encoding: "utf8",
+        env: { ...process.env, FACTORY_HOME: home },
+      })
+    expect(
+      run([
+        "ignore",
+        "--id",
+        record.id,
+        "--kind",
+        "linear:issue:*",
+        "--reason",
+        "a third of the queue was ours",
+        "--by",
+        "permissions-1862",
+      ]),
+    ).toContain("suppresses linear:issue:*")
+    const set = JSON.parse(readFileSync(file, "utf8"))
+    expect(set.ignore).toMatchObject({
+      kind: "linear:issue:*",
+      reason: "a third of the queue was ours",
+      by: "permissions-1862",
+    })
+    expect(typeof set.ignore.at).toBe("string")
+    expect(run(["ignore", "--id", record.id, "--off"])).toContain("ignore cleared")
+    expect(JSON.parse(readFileSync(file, "utf8")).ignore).toBeUndefined()
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("an ignored kind is not runnable, and says so instead of running", async () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-ignore-run-"))
+  try {
+    const home = join(root, "home")
+    mkdirSync(join(home, "workstreams"), { recursive: true })
+    const file = join(home, "workstreams", record.id + ".json")
+    writeFileSync(file, JSON.stringify(record, null, 2) + "\n")
+    const cliAt = (args: ReadonlyArray<string>) =>
+      spawnSync(process.execPath, ["--conditions=development", cli, ...args], {
+        encoding: "utf8",
+        env: { ...process.env, FACTORY_HOME: home },
+      })
+    cliAt([
+      "event",
+      "--id",
+      record.id,
+      "--kind",
+      "task",
+      "--source",
+      "linear",
+      "--ref",
+      "AUT-900",
+      "--title",
+      "a linear echo",
+    ])
+    cliAt(["ignore", "--id", record.id, "--kind", "linear:issue:*"])
+    // The queued event is a task with a linear provenance, not a linear:issue id — so the
+    // ignore does not match it and the run proceeds. The matching case is asserted below.
+    const ignored = cliAt([
+      "ignore",
+      "--id",
+      record.id,
+      "--kind",
+      "task-*",
+      "--reason",
+      "testing the dispatch filter",
+    ])
+    expect(ignored.status).toBe(0)
+    const run = cliAt(["run", "--id", record.id, "--worker", "/bin/true"])
+    expect(run.status).not.toBe(0)
+    expect(run.stderr).toContain("Ignored:")
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("a brief naming two tickets is refused before it becomes two passes", () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-brief-"))
+  try {
+    const home = join(root, "home")
+    mkdirSync(join(home, "workstreams"), { recursive: true })
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--conditions=development",
+        cli,
+        "queue",
+        "--id",
+        record.id,
+        "--text",
+        "Close AUT-524 and decide AUT-531 in the same sweep: both ceilings.",
+      ],
+      { encoding: "utf8", env: { ...process.env, FACTORY_HOME: home } },
+    )
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain(
+      "A brief names one ticket. This one names AUT-524, AUT-531; split it before queueing.",
+    )
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("retiring a Linear event advances that cursor, so the poll cannot re-emit it", async () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-retire-event-"))
+  try {
+    const home = join(root, "home")
+    mkdirSync(join(home, "workstreams"), { recursive: true })
+    const file = join(home, "workstreams", record.id + ".json")
+    writeFileSync(file, JSON.stringify(record, null, 2) + "\n")
+    const at = "2026-11-29T06:00:00.000Z"
+    await appendEvent({
+      id: record.id,
+      home,
+      event: {
+        id: "linear:issue:uuid-a",
+        kind: "issue",
+        at,
+        payload: { identifier: "AUT-545", title: "AUT-545 export the ceiling" },
+        status: "pending",
+      },
+    })
+    const output = execFileSync(
+      process.execPath,
+      [
+        "--conditions=development",
+        cli,
+        "event",
+        "retire",
+        "--id",
+        record.id,
+        "--event",
+        "linear:issue:uuid-a",
+        "--reason",
+        "echo of our own write",
+      ],
+      { encoding: "utf8", env: { ...process.env, FACTORY_HOME: home } },
+    )
+    expect(output).toContain("linear cursor at " + at)
+    const after = JSON.parse(readFileSync(file, "utf8"))
+    expect(after.cursors.linear).toBe(at)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -408,6 +582,9 @@ test("status serves a running pass, the queue, and the open question beside the 
       status: "running",
       at: startedAt,
       checkpoint: null,
+      commit: null,
+      filesTouched: [],
+      testsShipped: [],
     })
 
     // Text has no fact the JSON lacks: a blocked record cannot read as idle here.

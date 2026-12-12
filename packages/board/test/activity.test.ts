@@ -124,7 +124,9 @@ const withRunningPass = async (pid: number) => {
     JSON.stringify({
       workstream: "tackle-factory",
       pass: 1,
-      at: new Date(now - 60_000).toISOString(),
+      // A live pass's receipt is minutes old; a fixed date here made the fixture itself stale
+      // once the ceiling existed, which is the defect the ceiling describes.
+      at: new Date().toISOString(),
       status: "running",
       phase: "land",
       events: [],

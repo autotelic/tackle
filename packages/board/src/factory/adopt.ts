@@ -342,6 +342,7 @@ export const adopt = async (input: AdoptInput): Promise<Outcome<Workstream>> => 
       checkpoint: captured.value,
     },
   })
-  await writeWorkstream({ record, home: input.home })
+  // Adoption is an operator act: it may set bench/room, which a stale pass must not undo.
+  await writeWorkstream({ record, home: input.home, control: true })
   return ok(record)
 }

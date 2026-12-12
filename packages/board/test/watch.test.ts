@@ -12,6 +12,7 @@ import {
   deskEvents,
   githubEvents,
   linearEvents,
+  linearIssueClosed,
   queueOpenSet,
   reopenFor,
   resumesHold,
@@ -198,18 +199,21 @@ test("a passed check at the current checkpoint is consumed without a pass", asyn
   try {
     const record = { ...base(), phase: "build" as const }
     await writeWorkstream({ record, home: root })
+    const seeded: ReadonlyArray<WatchEvent> = [
+      {
+        id: "check-1",
+        kind: "check",
+        at: clock.iso(237600000),
+        payload: { state: "passed", headRefOid: record.checkpoint.sha },
+      },
+    ]
+    for (const event of seeded)
+      await appendEvent({ id: record.id, home: root, event: { ...event, status: "pending" } })
     const outcome = await watchOnce({
       id: record.id,
       home: root,
       at: clock.iso(237600000),
-      events: [
-        {
-          id: "check-1",
-          kind: "check",
-          at: clock.iso(237600000),
-          payload: { state: "passed", headRefOid: record.checkpoint.sha },
-        },
-      ],
+      events: seeded,
       runGh: githubChecks([]),
     })
     expect(outcome.passes).toEqual([])
@@ -224,18 +228,21 @@ test("a failed check at the current head queues a CI-fix task in landing", async
   try {
     const record = { ...base(), phase: "land" as const }
     await writeWorkstream({ record, home: root })
+    const seeded: ReadonlyArray<WatchEvent> = [
+      {
+        id: "check-failed-1",
+        kind: "check",
+        at: clock.iso(237600000),
+        payload: { state: "failed", headRefOid: record.head },
+      },
+    ]
+    for (const event of seeded)
+      await appendEvent({ id: record.id, home: root, event: { ...event, status: "pending" } })
     const outcome = await watchOnce({
       id: record.id,
       home: root,
       at: clock.iso(237600000),
-      events: [
-        {
-          id: "check-failed-1",
-          kind: "check",
-          at: clock.iso(237600000),
-          payload: { state: "failed", headRefOid: record.head },
-        },
-      ],
+      events: seeded,
       runGh: githubChecks([]),
     })
     expect(outcome.passes).toHaveLength(1)
@@ -254,24 +261,27 @@ test("a build pass ignores CI checks and retires a stale check-failed task", asy
   try {
     const record = { ...base(), phase: "build" as const }
     await writeWorkstream({ record, home: root })
+    const seeded: ReadonlyArray<WatchEvent> = [
+      {
+        id: "check-1",
+        kind: "check",
+        at: clock.iso(237600000),
+        payload: { state: "failed", headRefOid: record.head },
+      },
+      {
+        id: "check-failed-stale",
+        kind: "check-failed",
+        at: clock.iso(237600000),
+        payload: { task: "fix CI" },
+      },
+    ]
+    for (const event of seeded)
+      await appendEvent({ id: record.id, home: root, event: { ...event, status: "pending" } })
     const outcome = await watchOnce({
       id: record.id,
       home: root,
       at: clock.iso(237600000),
-      events: [
-        {
-          id: "check-1",
-          kind: "check",
-          at: clock.iso(237600000),
-          payload: { state: "failed", headRefOid: record.head },
-        },
-        {
-          id: "check-failed-stale",
-          kind: "check-failed",
-          at: clock.iso(237600000),
-          payload: { task: "fix CI" },
-        },
-      ],
+      events: seeded,
       runGh: githubChecks([]),
     })
     expect(outcome.passes).toHaveLength(0)
@@ -609,7 +619,12 @@ test("Linear polling queues the project's open issues, never a closed one", () =
     "linear:issue:i5",
     "linear:issue:i6",
   ])
-  expect(events[0]?.payload).toEqual({ identifier: "AUT-1", title: "Issue AUT-1", priority: 0 })
+  expect(events[0]?.payload).toEqual({
+    identifier: "AUT-1",
+    title: "Issue AUT-1",
+    priority: 0,
+    updatedAt: clock.iso(7200000),
+  })
   // Every Linear issue carries where it came from, keyed by the issue id the event id uses.
   expect(events[0]?.provenance).toEqual({
     source: "linear",
@@ -707,10 +722,55 @@ test("a consumed open issue is re-armed by the open-set driver", async () => {
           ]),
         ),
     })
-    expect(appended).toEqual([eventId])
+    expect(appended.queued).toEqual([eventId])
+    expect(appended.suppressed).toBe(0)
     const [rearmed] = await readEvents({ id: record.id, home: root })
     expect(rearmed?.status).toBe("pending")
     expect(rearmed?.payload).toMatchObject({ description: "write the context file" })
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("a duplicate is closed by name and by type, like done", () => {
+  // Work that exists elsewhere: dispatching it either re-does it or rediscovers the original.
+  expect(linearIssueClosed({ name: "Duplicate" })).toBe(true)
+  expect(linearIssueClosed({ name: "Dup", type: "duplicate" })).toBe(true)
+  expect(linearIssueClosed({ name: "In Review", type: "started" })).toBe(false)
+})
+
+test("an ignored kind is suppressed, counted, and named", async () => {
+  const root = mkdtempSync(join(tmpdir(), "factory-linear-ignore-"))
+  try {
+    const record = {
+      ...linearProjectRecord(),
+      phase: "build" as const,
+      ignore: {
+        kind: "linear:issue:*",
+        reason: "the queue was a third our own writes",
+        by: "permissions-1862",
+        at: "2026-11-21T08:30:00.000Z",
+      },
+    }
+    await writeWorkstream({ record, home: root })
+    const outcome = await queueOpenSet({
+      id: record.id,
+      home: root,
+      at: "2026-11-21T09:00:00.000Z",
+      runLinear: () =>
+        Result.succeed(
+          JSON.stringify([
+            openIssue("i1", "AUT-1", "2026-11-21T08:00:00.000Z"),
+            openIssue("i2", "AUT-2", "2026-11-21T06:00:00.000Z"),
+          ]),
+        ),
+    })
+    expect(outcome.queued).toEqual([])
+    expect(outcome.suppressed).toBe(2)
+    expect(outcome.kind).toBe("linear:issue:*")
+    // Suppressed is not deleted: the events were never written, so clearing the pattern
+    // queues them on the next poll rather than losing them.
+    expect(await readEvents({ id: record.id, home: root })).toEqual([])
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

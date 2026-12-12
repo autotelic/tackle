@@ -1,6 +1,8 @@
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { readdir, readFile } from "node:fs/promises"
+import { hostname } from "node:os"
+import { rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { parseArgs } from "node:util"
@@ -23,13 +25,22 @@ import { branchGuard } from "./branch.ts"
 import { servedStatus, waitForAttention, type Served } from "./attention.ts"
 import {
   appendEvent,
+  claimEvent,
+  amendEvent,
   consumeEvents,
   isSource,
   provenanceOf,
   readEvents,
   type Provenance,
 } from "./events.ts"
-import { parseBullets, queueTasks } from "./intake.ts"
+import {
+  briefNeedsGates,
+  briefNotCodeShaped,
+  namedTickets,
+  parseBullets,
+  queueTasks,
+  secondTickets,
+} from "./intake.ts"
 import { heldBy, type WorkstreamTruth } from "./truth.ts"
 import { runPass } from "./kernel.ts"
 import {
@@ -45,6 +56,7 @@ import {
   type Workstream,
 } from "./store.ts"
 import { attentionText, sendSession } from "./notify.ts"
+import { factoryHome } from "./store.ts"
 import { deliverReport, fingerprintOf, ReportKind, writeReport, type Report } from "./report.ts"
 import {
   answerDesk,
@@ -55,7 +67,7 @@ import {
   withdrawDesk,
   type DeskItem,
 } from "./desk.ts"
-import { appendSteer, readSteer, steerDir } from "./steer.ts"
+import { appendSteer, readSteer, steerDir, steerFile, steerNotes } from "./steer.ts"
 import {
   CandidateEnvironmentRefused,
   createCandidateEnvironment,
@@ -85,7 +97,7 @@ import {
   sweepIdlePreviews,
   touchPreview,
 } from "./preview.ts"
-import { watchOnce } from "./watch.ts"
+import { ignoredBy, watchOnce } from "./watch.ts"
 
 const usage = [
   "factory — adopt in-flight work as durable workstreams",
@@ -107,11 +119,14 @@ const usage = [
   "  factory usage [--json]",
   "  factory fleet [--json]",
   "  factory event --id <id> --kind <kind> [--payload <json>] [--at <iso>] [--source linear|chat|signal --ref <ref> --title <text> --evidence <passage>]",
-  "  factory queue --id <id> [--text <bullet list> | --file <path>] [--source chat|signal] [--at <iso>]",
+  "  factory queue --id <id> [--text <brief> | --text - (stdin) | --file <path>] [--split] [--source chat|signal] [--at <iso>]",
   "  factory event retire --id <id> --event <event-id>",
+  "  factory event amend --id <id> --event <event-id|prefix> (--text <t> | --text - | --file <path>)",
+  "  factory fixture --id <id> --port <n> [--host <h>] [--start <command>] | --clear",
+  "  factory merge-after --id <id> --after <pr> [--after <pr> …]   (empty clears: merges any time)",
   "  factory event resolve --id <id> --event <event-id> --reason <text>",
   "  factory adopt-commits --id <id> --from <ref> --commits <sha,sha> [--policy keep-parent|prefer-source] --expected-head <sha>",
-  "  factory run --id <id> --worker <command> [--at <iso>]",
+  "  factory run --id <id> --worker <command> [--event <event-id>] [--at <iso>]",
   "  factory watch --id <id> --worker <command> [--once] [--interval <ms>]",
   "  factory report --workstream <id> --kind <kind> --command <cmd> --expected <text> --actual <text> [--output <text>] [--blocked] [--deliver <session>]",
   "  factory phase --id <id> --set reconcile|build|compress|land|blocked|done [--answer <desk-answer.json>]",
@@ -120,9 +135,12 @@ const usage = [
   "  factory gates --id <id> --file <gates.json>",
   "  factory notify --id <id> --session <session> [--outcomes done,blocked,gate,failed] [--transport intercom|board]",
   "  factory notify --id <id> --clear",
-  "  factory attention --id <id> [--session <session>] [--once] [--heartbeat] [--interval <ms>] [--max-interval <ms>]",
+  "  factory attention --id <id> [--id <id> ...] [--session <session>] [--once] [--heartbeat] [--heartbeat-for <id>] [--interval <ms>] [--max-interval <ms>]",
   "  factory conventions --id <id> [--path AGENTS.md]",
   "  factory retire --id <id> [--close-pr]",
+  "  factory ignore --id <id> [--kind linear:issue:*] [--reason <text>] [--by <who>] [--off]",
+  "  factory dirty --id <id> [--observe]",
+  "      suppressed events are not deleted: --off queues them on the next poll",
   "  factory daemon start --worker <command> [--interval <ms>]",
   "  factory daemon run --worker <command> [--interval <ms>]",
   "  factory daemon stop",
@@ -138,6 +156,7 @@ const usage = [
   "  factory desk raise --workstream <id> --title <text> [--body <text>] [--choices <a,b>] [--route live|github|slack]",
   "  factory desk withdraw --item <id> --by <did-or-name> --reason <text>",
   "  factory steer --id <id> --text <text> [--by <did-or-name>] [--json]",
+  "  factory steer show --id <id> | steer clear --id <id> [--before <iso>]",
   "  factory steer show --id <id>",
   "  factory steer list",
   "  factory candidate new --workstream <id> [--label <text>] [--root .room]",
@@ -189,6 +208,19 @@ const lastCompressAt = async (id: string): Promise<string | undefined> => {
     return decoded.success.commit
   }
   return undefined
+}
+
+const writeOperator = async (input: {
+  readonly record: Workstream
+  readonly home?: string | undefined
+  readonly control?: true | undefined
+}): Promise<void> => writeWorkstream({ ...input, control: true })
+
+/** Read a brief piped on stdin, so a shell never interprets its text. */
+const readStdin = async (): Promise<string> => {
+  const chunks: Array<Buffer> = []
+  for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk as Uint8Array))
+  return Buffer.concat(chunks).toString("utf8")
 }
 
 const fail = (message: string): never => {
@@ -675,6 +707,51 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     return fail("candidate needs one of new, register, list, promote, drop")
   }
 
+  if (command === "event" && argv[1] === "amend") {
+    const parsed = parseArgs({
+      args: argv.slice(2),
+      options: {
+        id: { type: "string" },
+        event: { type: "string" },
+        text: { type: "string" },
+        file: { type: "string" },
+        by: { type: "string", default: process.env.USER ?? "chief" },
+      },
+      allowPositionals: false,
+    })
+    if (parsed.values.id === undefined || parsed.values.event === undefined)
+      return fail("event amend needs --id and --event")
+    let text =
+      parsed.values.text ??
+      (parsed.values.file === undefined ? "" : await readFile(parsed.values.file, "utf8"))
+    if (text.trim() === "-") text = await readStdin()
+    if (text.trim() === "")
+      return fail("event amend needs the new text in --text, --text - or --file")
+    const log = await readEvents({ id: parsed.values.id })
+    const wanted = parsed.values.event
+    const exact = log.find((event) => event.id === wanted)
+    const prefixed = exact === undefined ? log.filter((event) => event.id.startsWith(wanted)) : []
+    if (exact === undefined && prefixed.length > 1)
+      return fail(
+        "AmbiguousEvent: " + wanted + " matches " + prefixed.map((event) => event.id).join(", "),
+      )
+    const target = exact ?? prefixed[0]
+    if (target === undefined) return fail("EventNotFound: " + wanted)
+    await amendEvent({
+      id: parsed.values.id,
+      eventId: target.id,
+      text,
+      by: parsed.values.by,
+    })
+    console.log(
+      "factory: amended " +
+        target.id +
+        " (" +
+        String(text.length) +
+        " chars) — id and position kept",
+    )
+    return
+  }
   if (command === "event" && (argv[1] === "retire" || argv[1] === "resolve")) {
     const parsed = parseArgs({
       args: argv.slice(2),
@@ -687,7 +764,57 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     })
     if (parsed.values.id === undefined || parsed.values.event === undefined)
       return fail("event " + argv[1] + " needs --id and --event")
-    await consumeEvents({ id: parsed.values.id, ids: [parsed.values.event] })
+    // Read before writing: a retire that names nothing must refuse rather than print success. A
+    // long chat slug is easy to truncate, and "retired" over an event that never matched is the
+    // worst of both — the chief believes the queue moved and the poll re-offers it.
+    const log = await readEvents({ id: parsed.values.id })
+    const wanted = parsed.values.event
+    // A chat slug is long and a terminal truncates it. An exact id wins; otherwise a UNIQUE prefix
+    // resolves — and an ambiguous one lists its candidates instead of guessing, because retiring the
+    // wrong event is silent and a truncated id that matches nothing used to read like 'already done'.
+    const exact = log.find((event) => event.id === wanted)
+    const prefixed = exact === undefined ? log.filter((event) => event.id.startsWith(wanted)) : []
+    if (exact === undefined && prefixed.length > 1)
+      return fail(
+        "AmbiguousEvent: " + wanted + " matches " + prefixed.map((event) => event.id).join(", "),
+      )
+    const before = exact ?? prefixed[0]
+    if (before === undefined) return fail("EventNotFound: " + wanted)
+    if (before.status === "consumed")
+      return fail("EventAlreadyConsumed: " + parsed.values.event + " at " + before.at)
+    await consumeEvents({
+      id: parsed.values.id,
+      ids: [before.id],
+      // A retire by hand is an instruction; `resolve` is the answer to a question and may be
+      // re-armed by the next update. Both stamp the time the human decided.
+      retire: {
+        at: new Date().toISOString(),
+        ...(parsed.values.reason === undefined ? {} : { reason: parsed.values.reason }),
+      },
+    })
+    // Retiring a Linear event without moving the cursor is how it comes back: the next poll reads
+    // the cursor, the issue is still open, and the same id is offered again. Advance that kind's
+    // cursor to the event's own time, so a re-poll cannot re-emit what a human already dismissed.
+    const record = await readWorkstream({ id: parsed.values.id })
+    const retired =
+      record === undefined
+        ? undefined
+        : (await readEvents({ id: parsed.values.id })).find(
+            (event) => event.id === parsed.values.event,
+          )
+    const advanced =
+      record !== undefined &&
+      retired !== undefined &&
+      retired.id.startsWith("linear:") &&
+      Date.parse(retired.at) > Date.parse(record.cursors.linear || "1970-01-01T00:00:00.000Z")
+    if (advanced && record !== undefined && retired !== undefined) {
+      await writeOperator({
+        record: { ...record, cursors: { ...record.cursors, linear: retired.at } },
+        // An operator write: without it a pass merge copies `current` back over the cursor and the
+        // retired issue returns on the next poll — the same revert as the guards and the ignore.
+        control: true,
+      })
+    }
     console.log(
       "factory: event " +
         parsed.values.event +
@@ -695,6 +822,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
         (argv[1] === "resolve" ? "resolved" : "retired") +
         " for " +
         parsed.values.id +
+        (advanced && retired !== undefined ? " (linear cursor at " + retired.at + ")" : "") +
         (parsed.values.reason === undefined ? "" : " — " + parsed.values.reason),
     )
     return
@@ -706,7 +834,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       options: {
         id: { type: "string" },
         kind: { type: "string" },
-        payload: { type: "string", default: "{}" },
+        payload: { type: "string" },
         at: { type: "string" },
         source: { type: "string" },
         ref: { type: "string" },
@@ -724,6 +852,24 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       return fail("--source needs --ref, so the same item queues once")
     const at = parsed.values.at ?? new Date().toISOString()
     const id = parsed.values.kind + "-" + Date.parse(at)
+    // A source names the item and its title is the contract the pass reads. An empty payload is
+    // an event with no work in it: the runner consumes it, the pass has nothing to do, and the
+    // work disappears into a "done". `--payload` still wins when a caller has a richer shape.
+    const payload = (() => {
+      if (parsed.values.payload !== undefined) {
+        // oxlint-disable-next-line plumb-effect/no-try-catch -- a bad payload is a refusal
+        try {
+          return JSON.parse(parsed.values.payload) as unknown
+        } catch {
+          return fail("--payload is not JSON")
+        }
+      }
+      if (parsed.values.title === undefined) return {}
+      return {
+        task: parsed.values.title,
+        ...(parsed.values.evidence === undefined ? {} : { evidence: parsed.values.evidence }),
+      }
+    })()
     const provenance: Provenance | undefined =
       source === undefined
         ? undefined
@@ -739,7 +885,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
         id,
         kind: parsed.values.kind,
         at,
-        payload: JSON.parse(parsed.values.payload),
+        payload,
         status: "pending",
         ...(provenance === undefined ? {} : { provenance }),
       },
@@ -762,21 +908,59 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
         text: { type: "string" },
         file: { type: "string" },
         source: { type: "string", default: "chat" },
+        split: { type: "boolean", default: false },
         at: { type: "string" },
       },
       allowPositionals: false,
     })
     if (parsed.values.id === undefined) return fail("queue needs --id")
     if (!isSource(parsed.values.source)) return fail("--source must be linear, chat or signal")
-    const text =
+    let text =
       parsed.values.text ??
       (parsed.values.file === undefined ? "" : await readFile(parsed.values.file, "utf8"))
-    // A file is a brief: one event whose text is the whole file. A bullet list in --text still
-    // means one event per item. The old behavior split an eleven-line brief into eleven tasks,
-    // and the driver picked a prose line with no work in it.
-    const whole = parsed.values.file !== undefined && parsed.values.text === undefined
+    // A brief is one event. Splitting was the default once, and it turned a bulleted brief into
+    // eight queued passes from one ticket (AUT-555: eight events, some hours of queue) while a
+    // prose line with no work in it became a pass of its own. `--split` is the explicit way back
+    // to one event per bullet, for the case where the list really is several jobs.
+    const whole = parsed.values.split !== true
+    // A gate brief in build cannot run: the phase forbids tests, lint, jig and joggle, so the pass
+    // no-works and the slot is lost. Name the phase at queue time — a human can act on that.
+    if (whole && briefNeedsGates(text)) {
+      const target = await readWorkstream({ id: parsed.values.id })
+      if (target?.phase === "build")
+        console.log(
+          "factory: warning: BriefWrongPhase — this brief runs gates, and " +
+            target.id +
+            " is in build, where the pass may not run them. Move it to compress, or make it a ready/check-failed brief, or the pass will record no work.",
+        )
+    }
+    if (text.trim() === "-") {
+      // Inline code in a brief is ordinary prose, and `--text "…`cp`x`…"` runs the shell before the
+      // factory sees it. `-` reads stdin, so a caller can pipe or heredoc-quote and no substitution
+      // can happen anywhere in the path.
+      text = await readStdin()
+    }
+    if (text.trim() === "") return fail("queue needs a brief in --text or --file")
+    // Two tickets in one brief is two passes' worth of work in one pass's budget: the pass re-derives
+    // both, commits neither, and the wall clock is spent. Refuse it where the brief enters, and name
+    // the ids so the author can split without reading the event log.
+    if (whole) {
+      const refused = secondTickets(text)
+      if (refused.length > 0)
+        return fail(
+          "A brief names one ticket. This one names " +
+            namedTickets(text).join(", ") +
+            "; split it before queueing.",
+        )
+    }
     const items = whole ? [text] : parseBullets(text)
-    if (items.length === 0) return fail("queue needs a bullet list in --text or --file")
+    if (items.length === 0) return fail("queue needs a bullet list when --split is given")
+    // A brief asking for tickets or PR prose spends a slot to learn what the roles say. Warn,
+    // never block: the chief may mean it.
+    if (whole && briefNotCodeShaped(text))
+      console.log(
+        "factory: warning: BriefNotCodeShaped — this brief asks for tickets, comments or PR prose, which a pass cannot produce (it edits files and commits). Queue it if you mean it.",
+      )
     const at = parsed.values.at ?? new Date().toISOString()
     const { queued, known } = await queueTasks({
       id: parsed.values.id,
@@ -785,6 +969,13 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       whole,
       source: parsed.values.source,
     })
+    // A queue command that cannot confirm its own write is a promise, not an action: the log is
+    // rewritten by the poller and by shipping passes, and an unverified append can vanish.
+    if (queued.length > 0) {
+      const present = new Set((await readEvents({ id: parsed.values.id })).map((event) => event.id))
+      const missing = queued.filter((id) => !present.has(id))
+      if (missing.length > 0) return fail("QueueNotPersisted: " + missing.join(", "))
+    }
     console.log(
       "factory: queued " +
         queued.length +
@@ -845,6 +1036,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       options: {
         id: { type: "string" },
         worker: { type: "string" },
+        event: { type: "string" },
         at: { type: "string" },
       },
       allowPositionals: false,
@@ -853,9 +1045,71 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     const at = parsed.values.at ?? new Date().toISOString()
     // One manual pass works one event. Selecting no eventIds lets runPass consume the whole
     // pending queue, which is how eight Linear tickets disappeared into one durable answer.
-    const [next] = (await readEvents({ id: parsed.values.id })).filter(
-      (event) => event.status === "pending",
+    const log = await readEvents({ id: parsed.values.id })
+    // An ignore is a statement about what is work, so it holds here too — an explicit
+    // `--event <id>` is the way to run one anyway.
+    const record = await readWorkstream({ id: parsed.values.id })
+    const pending = log.filter(
+      (event) =>
+        event.status === "pending" && (record === undefined || !ignoredBy(record, event.id)),
     )
+    const chosen =
+      parsed.values.event === undefined
+        ? pending
+        : pending.filter((event) => event.id === parsed.values.event)
+    const [next] = chosen
+    // Nothing runnable but something suppressed: say so, rather than letting an empty selection
+    // fall through to `runPass` with no eventIds (which consumes the whole pending queue).
+    if (next === undefined && parsed.values.event === undefined) {
+      const suppressed = log.filter(
+        (event) =>
+          event.status === "pending" && record !== undefined && ignoredBy(record, event.id),
+      )
+      if (suppressed.length > 0)
+        return fail(
+          "Ignored: " +
+            suppressed.length +
+            " pending " +
+            (suppressed.length === 1 ? "event matches" : "events match") +
+            " the workstream ignore (" +
+            (record?.ignore?.kind ?? "") +
+            "); pass --event <id> to run one, or clear the ignore",
+        )
+    }
+    // The daemon scans every minute, so queueing an event and starting it by hand is a race the
+    // human loses silently. A claim makes the window explicit: the pass takes the event by name,
+    // and a stolen one says so instead of reading like a mistake.
+    if (parsed.values.event !== undefined && next === undefined) {
+      const prior = log.find((event) => event.id === parsed.values.event)
+      const suppressed = prior !== undefined && record !== undefined && ignoredBy(record, prior.id)
+      if (suppressed)
+        return fail(
+          "Ignored: " +
+            prior.id +
+            " matches the workstream ignore (" +
+            (record?.ignore?.kind ?? "") +
+            "); pass --event " +
+            prior.id +
+            " or clear the ignore",
+        )
+      return fail(
+        "NoPendingEvents: " +
+          parsed.values.event +
+          " is " +
+          (prior === undefined ? "not in this workstream's log" : prior.status) +
+          " — a poll or another runner took it; `factory status` lists what is pending",
+      )
+    }
+    if (next !== undefined) {
+      const claimed = await claimEvent({
+        id: parsed.values.id,
+        eventId: next.id,
+        by: "manual",
+        at,
+      })
+      if (claimed === "live-claim")
+        return fail("Claimed: " + next.id + " is claimed by another runner")
+    }
     const result = await runPass({
       id: parsed.values.id,
       worker: parsed.values.worker,
@@ -925,7 +1179,18 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       const item = await readDesk({ id: parsed.values.item })
       if (item !== undefined) {
         const record = await readWorkstream({ id: item.workstream })
-        if (record !== undefined) await writeWorkstream({ record: { ...record, updatedAt: at } })
+        if (record !== undefined) {
+          // The card held one event, not the stream: answering it releases that event and leaves
+          // every other pending event runnable. Anything else in `ignore` was set for another reason.
+          const held =
+            record.ignore !== undefined && record.ignore.reason.startsWith("card " + item.id)
+              ? undefined
+              : record.ignore
+          await writeOperator({
+            record: { ...record, ...(held === undefined ? {} : { ignore: held }), updatedAt: at },
+            control: true,
+          })
+        }
       }
       console.log("factory: answered " + parsed.values.item + " = " + parsed.values.choice)
       return
@@ -1005,6 +1270,45 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
         console.log(name.slice(0, -3))
       return
     }
+    if (sub === "clear") {
+      const parsed = parseArgs({
+        args: argv.slice(2),
+        options: { id: { type: "string" }, before: { type: "string" } },
+        allowPositionals: false,
+      })
+      const id = parsed.values.id
+      if (id === undefined) return fail("steer clear needs --id")
+      const text = await readSteer({ id })
+      if (text === undefined) {
+        console.log("factory: no steering for " + id)
+        return
+      }
+      const notes = steerNotes(text)
+      // Keep what the human did not ask to drop; `--before` is the surgical form, no flag clears all.
+      const keep =
+        parsed.values.before === undefined
+          ? []
+          : notes.filter((note) => Date.parse(note.at) >= Date.parse(parsed.values.before ?? ""))
+      const header = "# Steering — " + id + "\n"
+      const body = keep
+        .map((note) => "\n## " + note.at + " — " + note.by + "\n\n" + note.text.trim() + "\n")
+        .join("")
+      await writeFile(steerFile({ id }), header + body)
+      // The scoped copies are derived; a cleared note must not survive in one of them.
+      const scopes = await readdir(steerDir()).catch(() => [] as Array<string>)
+      for (const name of scopes)
+        if (name.startsWith(id + "-p")) await rm(join(steerDir(), name), { force: true })
+      console.log(
+        "factory: " +
+          id +
+          " steering cleared (" +
+          String(notes.length - keep.length) +
+          " note(s) removed, " +
+          String(keep.length) +
+          " kept)",
+      )
+      return
+    }
     if (sub === "show") {
       const parsed = parseArgs({
         args: argv.slice(2),
@@ -1074,7 +1378,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       return fail("room needs --id, --room and --room-root")
     const record = await readWorkstream({ id })
     if (record === undefined) return fail("WorkstreamNotFound")
-    await writeWorkstream({
+    await writeOperator({
       record: { ...record, room: { id: room, root }, updatedAt: new Date().toISOString() },
       control: true,
     })
@@ -1131,7 +1435,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     if (id === undefined || worker === undefined) return fail("worker needs --id and --worker")
     const record = await readWorkstream({ id })
     if (record === undefined) return fail("WorkstreamNotFound")
-    await writeWorkstream({
+    await writeOperator({
       record: { ...record, worker, updatedAt: new Date().toISOString() },
     })
     console.log("factory: " + record.id + " worker set")
@@ -1151,7 +1455,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       return fail("--linear-url must start with https://linear.app/")
     const record = await readWorkstream({ id })
     if (record === undefined) return fail("WorkstreamNotFound")
-    await writeWorkstream({
+    await writeOperator({
       record: { ...record, linearUrl: url, updatedAt: new Date().toISOString() },
     })
     console.log("factory: " + record.id + " linear link set")
@@ -1171,7 +1475,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     if (parsed.values.id === undefined) return fail("cursor needs --id")
     const record = await readWorkstream({ id: parsed.values.id })
     if (record === undefined) return fail("WorkstreamNotFound")
-    await writeWorkstream({
+    await writeOperator({
       record: {
         ...record,
         cursors: {
@@ -1185,6 +1489,77 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     return
   }
 
+  if (command === "merge-after") {
+    const parsed = parseArgs({
+      args: argv.slice(1),
+      options: { id: { type: "string" }, after: { type: "string", multiple: true } },
+      allowPositionals: false,
+    })
+    if (parsed.values.id === undefined) return fail("merge-after needs --id and --after")
+    const numbers = (parsed.values.after ?? []).map((value) => Number(value))
+    if (numbers.some((number) => !Number.isInteger(number) || number <= 0))
+      return fail("--after takes PR numbers")
+    const record = await readWorkstream({ id: parsed.values.id })
+    if (record === undefined) return fail("WorkstreamNotFound")
+    await writeOperator({
+      record: {
+        ...record,
+        mergeAfter: numbers,
+        updatedAt: new Date().toISOString(),
+      },
+      control: true,
+    })
+    console.log(
+      "factory: " +
+        record.id +
+        (numbers.length === 0
+          ? " merges any time"
+          : " merges after " + numbers.map((n) => "#" + String(n)).join(", ")),
+    )
+    return
+  }
+  if (command === "fixture") {
+    const parsed = parseArgs({
+      args: argv.slice(1),
+      options: {
+        id: { type: "string" },
+        port: { type: "string" },
+        host: { type: "string" },
+        start: { type: "string" },
+        probe: { type: "string" },
+        clear: { type: "boolean" },
+      },
+      allowPositionals: false,
+    })
+    if (parsed.values.id === undefined) return fail("fixture needs --id")
+    const record = await readWorkstream({ id: parsed.values.id })
+    if (record === undefined) return fail("WorkstreamNotFound")
+    if (parsed.values.clear === true) {
+      await writeOperator({
+        record: { ...record, fixture: undefined, updatedAt: new Date().toISOString() },
+        control: true,
+      })
+      console.log("factory: " + record.id + " fixture cleared")
+      return
+    }
+    const port = Number(parsed.values.port)
+    if (!Number.isInteger(port) || port <= 0) return fail("fixture needs --port <number>")
+    await writeOperator({
+      record: {
+        ...record,
+        fixture: {
+          port,
+          ...(parsed.values.host === undefined ? {} : { host: parsed.values.host }),
+          ...(parsed.values.start === undefined ? {} : { start: parsed.values.start }),
+          ...(parsed.values.probe === undefined ? {} : { probe: parsed.values.probe }),
+        },
+        updatedAt: new Date().toISOString(),
+      },
+      control: true,
+    })
+    console.log("factory: " + record.id + " fixture at 127.0.0.1:" + String(port))
+    return
+  }
   if (command === "priority") {
     const parsed = parseArgs({
       args: argv.slice(1),
@@ -1195,11 +1570,12 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     const priority = parsed.values.priority
     if (id === undefined || priority === undefined)
       return fail("priority needs --id and --priority")
-    if (priority !== "normal" && priority !== "high")
-      return fail("--priority must be normal or high")
+    // The rank knows three classes; the lever must accept every one it ranks.
+    if (priority !== "normal" && priority !== "high" && priority !== "critical")
+      return fail("--priority must be normal, high or critical")
     const record = await readWorkstream({ id })
     if (record === undefined) return fail("WorkstreamNotFound")
-    await writeWorkstream({
+    await writeOperator({
       record: { ...record, schedulingPriority: priority, updatedAt: new Date().toISOString() },
       control: true,
     })
@@ -1210,10 +1586,28 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
   if (command === "daemon") {
     const sub = argv[1]
     if (sub === "stop") {
+      if (argv.includes("--drain")) {
+        // Drain AND stop: a command that returns success without stopping made `stop --drain ||
+        // stop` a no-op, and the marker it left could silence dispatch for as long as the caller
+        // took to notice. Now the wait is the command's.
+        await writeFile(join(factoryHome(), "drain"), new Date().toISOString())
+        console.log("factory: daemon draining (no new passes; live passes finish)")
+        for (let waited = 0; waited < 240; waited += 1) {
+          const active = await servedStatus()
+          const live = active.rows.filter((row) => row.truth.running !== null).length
+          if (live === 0) break
+          await new Promise((resolve) => setTimeout(resolve, 15_000))
+        }
+        console.log("factory: daemon " + (await stopDaemon()))
+        await rm(join(factoryHome(), "drain"), { force: true })
+        return
+      }
       console.log("factory: daemon " + (await stopDaemon()))
       return
     }
     if (sub !== "start" && sub !== "run") return fail("daemon needs start, run or stop")
+    // A fresh daemon takes new work; the marker existed only to reach the lull.
+    await rm(join(factoryHome(), "drain"), { force: true })
     const parsed = parseArgs({
       args: argv.slice(2),
       options: {
@@ -1254,7 +1648,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       if (closed.status !== 0)
         return fail("gh pr close failed: " + (closed.stderr || closed.stdout).trim())
     }
-    await writeWorkstream({
+    await writeOperator({
       record: { ...record, phase: "done", updatedAt: new Date().toISOString() },
     })
     console.log(
@@ -1263,6 +1657,75 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
         " retired" +
         (record.pr === undefined ? "" : " (PR #" + record.pr + ")"),
     )
+    return
+  }
+
+  if (command === "ignore") {
+    const parsed = parseArgs({
+      args: argv.slice(1),
+      options: {
+        id: { type: "string" },
+        kind: { type: "string", multiple: true },
+        reason: { type: "string" },
+        by: { type: "string" },
+        off: { type: "boolean", default: false },
+      },
+      allowPositionals: false,
+    })
+    if (parsed.values.id === undefined) return fail("ignore needs --id")
+    const record = await readWorkstream({ id: parsed.values.id })
+    if (record === undefined) return fail("WorkstreamNotFound")
+    if (parsed.values.off) {
+      const { ignore: _cleared, ...rest } = record
+      await writeOperator({ record: rest })
+      console.log("factory: " + record.id + " ignore cleared")
+      return
+    }
+    const kinds = parsed.values.kind ?? []
+    if (kinds.length === 0)
+      return fail(
+        "ignore needs --kind: a pattern (linear:issue:*) or an exact event id, repeated for a set",
+      )
+    if (parsed.values.reason === undefined)
+      return fail("ignore needs --reason, so the next reader knows why")
+    const ignore = {
+      // One pattern keeps the old shape; several become a list, which is how a hold is scoped to
+      // an event set instead of parking the whole workstream.
+      ...(kinds.length === 1 ? { kind: kinds[0] } : { kinds }),
+      reason: parsed.values.reason,
+      // A holder with no name is not a holder. The session env is not visible to a shell, so the
+      // last resort is the person and the machine, which is at least a name to ask.
+      by:
+        parsed.values.by ??
+        process.env["EXECUTOR_WORKSTREAM"] ??
+        process.env["PI_SESSION_ID"] ??
+        (process.env["USER"] ?? "user") + "@" + hostname(),
+      at: new Date().toISOString(),
+    }
+    await writeOperator({ record: { ...record, ignore } })
+    console.log(
+      "factory: " + record.id + " suppresses " + kinds.join(", ") + " (" + ignore.reason + ")",
+    )
+    return
+  }
+
+  if (command === "dirty") {
+    const parsed = parseArgs({
+      args: argv.slice(1),
+      options: { id: { type: "string" }, observe: { type: "boolean", default: false } },
+      allowPositionals: false,
+    })
+    if (parsed.values.id === undefined) return fail("dirty needs --id")
+    const record = await readWorkstream({ id: parsed.values.id })
+    if (record === undefined) return fail("WorkstreamNotFound")
+    if (parsed.values.observe) {
+      const { strictDirty: _cleared, ...rest } = record
+      await writeOperator({ record: rest })
+      console.log("factory: " + record.id + " dirty-tree guard observes")
+      return
+    }
+    await writeOperator({ record: { ...record, strictDirty: true } })
+    console.log("factory: " + record.id + " dirty-tree guard refuses unexplained paths")
     return
   }
 
@@ -1280,7 +1743,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     if (text === undefined) return fail("conventions file not found: " + path)
     const at = new Date().toISOString()
     const sha = createHash("sha256").update(text).digest("hex")
-    await writeWorkstream({
+    await writeOperator({
       record: { ...record, conventions: { path, sha, at }, updatedAt: at },
       control: true,
     })
@@ -1292,21 +1755,23 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     const parsed = parseArgs({
       args: argv.slice(1),
       options: {
-        id: { type: "string" },
+        id: { type: "string", multiple: true },
         session: { type: "string" },
         once: { type: "boolean", default: false },
         heartbeat: { type: "boolean", default: false },
+        "heartbeat-for": { type: "string", multiple: true },
         interval: { type: "string" },
         "max-interval": { type: "string" },
       },
       allowPositionals: false,
     })
-    if (parsed.values.id === undefined) return fail("attention needs --id")
-    const record = await readWorkstream({ id: parsed.values.id })
-    if (record === undefined) return fail("WorkstreamNotFound")
-    const session = parsed.values.session ?? record.notify?.session
+    const ids = parsed.values.id ?? []
+    if (ids.length === 0) return fail("attention needs --id (repeat it to watch several)")
+    const session =
+      parsed.values.session ??
+      (ids.length === 1 ? (await readWorkstream({ id: ids[0]! }))?.notify?.session : undefined)
     if (session === undefined)
-      return fail("attention needs --session or a workstream notify target")
+      return fail("attention needs --session when it watches more than one workstream")
     const number = (
       value: string | undefined,
       fallback: number,
@@ -1323,67 +1788,172 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     const maximum = number(parsed.values["max-interval"], 1_800_000, "--max-interval")
     if (typeof maximum === "string") return fail(maximum)
     if (initial > maximum) return fail("--interval must not exceed --max-interval")
-
     const heartbeat = parsed.values.heartbeat === true
+    // A stream can ask for a beat only while it is busy: the critical path wants a fixed cadence
+    // during a pass and adaptive silence once it is idle.
+    const beatFor = new Set(parsed.values["heartbeat-for"] ?? [])
+    // What origin holds now, read per tick. A failed read is 'unknown', never a stale sha: the
+    // record's head is the last ship's observation and five commits can land after it.
+    // A read that fails once is not evidence the branch is gone, and a bare `unknown` twice in a row
+    // makes the heartbeat worth less than the status call it replaced. Retry once, then carry the
+    // error class: `unknown` alone cannot tell a timeout from an auth prompt or a missing remote.
+    const remoteRead = (record: Workstream): { sha: string } | { failure: string } => {
+      let last: { failure: string } = { failure: "unknown" }
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const result = spawnSync("git", ["-C", record.path, "ls-remote", "origin", record.branch], {
+          encoding: "utf8",
+          timeout: 8000,
+        })
+        if (result.status === 0) {
+          const sha = ((result.stdout ?? "").trim().split("\n")[0] ?? "").split(/\s+/u)[0] ?? ""
+          if (/^[0-9a-f]{7,40}$/u.test(sha)) return { sha }
+          last = { failure: "no-ref" }
+          continue
+        }
+        const error = (result.error as { code?: string } | undefined)?.code
+        const stderr = (result.stderr ?? "").toLowerCase()
+        last =
+          error === "ETIMEDOUT" || result.signal === "SIGTERM"
+            ? { failure: "timeout" }
+            : stderr.includes("permission denied") || stderr.includes("could not read username")
+              ? { failure: "auth" }
+              : { failure: "exit " + String(result.status) }
+      }
+      return last
+    }
+    const remoteHead = (record: Workstream): string => {
+      const read = remoteRead(record)
+      return "sha" in read ? read.sha : "unknown (" + read.failure + ")"
+    }
+    // Known reds: what the last readiness record failed, plus check-failed events still pending.
+    const redsOf = (row: {
+      readonly record: Workstream
+      readonly truth: WorkstreamTruth
+    }): number =>
+      (row.record.readiness?.checks?.filter((check) => check.exit !== 0).length ?? 0) +
+      row.truth.pending.filter((event) => event.kind === "check-failed").length
+    // The fleet fraction is the daemon's, from its lock: the limit lives in the daemon's
+    // environment, so a reader that consults its own env reports a different shop.
+    const shopLock = await readFile(join(factoryHome(), "shop.lock"), "utf8")
+      .then((text) => JSON.parse(text) as { readonly limit?: number })
+      .catch(() => ({}) as { readonly limit?: number })
+
+    // A stream with feature work that is not running is either cooling down or starved; the
+    // reader should not have to ask which. Ten minutes is the cooldown plus one poll.
+    const starvedOf = (row: {
+      readonly record: Workstream
+      readonly truth: WorkstreamTruth
+    }): string | null => {
+      const features = row.truth.pending.filter((event) =>
+        ["task", "issue", "review", "comment", "parent", "merge-conflict"].includes(event.kind),
+      ).length
+      if (features === 0 || row.truth.running !== null) return null
+      if (row.record.phase === "done" || row.record.phase === "blocked") return null
+      const last =
+        row.truth.lastReceipt?.at === undefined ? 0 : Date.parse(row.truth.lastReceipt.at)
+      const age = last === 0 ? Infinity : (Date.now() - last) / 60_000
+      // The fraction says whether it is waiting for a slot or simply not being picked.
+      const fleet =
+        (shopLock.limit ?? 0) === 0
+          ? ""
+          : " fleet " + String(heldNowValue) + "/" + String(shopLock.limit)
+      return age >= 10 ? Math.round(age) + "m" + fleet : null
+    }
+    const lineOf = (row: {
+      readonly record: Workstream
+      readonly truth: WorkstreamTruth
+    }): string =>
+      [
+        row.record.id,
+        row.record.phase,
+        "running " + (row.truth.running === null ? "none" : "#" + row.truth.running.pass),
+        "pending " + row.truth.pendingEvents,
+        "next " + (row.truth.nextEvent?.id ?? "none"),
+        row.truth.held === null
+          ? "desk " + (row.truth.openDesk?.id ?? "none")
+          : "held " +
+            row.truth.held.reason +
+            (row.truth.held.deskId === null ? "" : " (" + row.truth.held.deskId + ")"),
+        "checkpoint " + row.record.checkpoint.sha.slice(0, 8),
+        "lastPassSha " + row.record.head.slice(0, 8),
+        "remote " + remoteHead(row.record),
+        "reds " + redsOf(row),
+        ...(starvedOf(row) === null ? [] : ["STARVED " + starvedOf(row)]),
+      ].join("  ")
     let lastText: string | null = null
-    const sendAttention = async (
-      force: boolean,
-    ): Promise<"sent" | "same" | "failed" | "stopped"> => {
+    let heldNowValue = 0
+    const tick = async (force: boolean): Promise<"sent" | "same" | "failed" | "stopped"> => {
       const served = await servedStatus()
-      const row = served.rows.find((entry) => entry.record.id === record.id)
-      if (row === undefined) {
-        console.log("factory: " + record.id + " attention stopped: workstream not found")
+      heldNowValue = served.rows.filter((row) => row.truth.running !== null).length
+      const rows = ids.flatMap((id) => served.rows.filter((entry) => entry.record.id === id))
+      if (rows.length === 0) {
+        console.log("factory: attention stopped: none of " + ids.join(", ") + " exists")
         return "stopped"
       }
-      const text = attentionText({
-        id: row.record.id,
-        phase: row.record.phase,
-        runningPass: row.truth.running?.pass ?? null,
-        pendingEvents: row.truth.pendingEvents,
-        nextEvent: row.truth.nextEvent?.id ?? null,
-        desk: row.truth.openDesk?.id ?? null,
-        held: row.truth.held?.reason ?? null,
-        checkpoint: row.record.checkpoint.sha ?? null,
-        commit: row.record.head ?? null,
-        lastPass: row.truth.lastReceipt?.pass ?? null,
-      })
-      // A running pass writes receipts and touches its record while its printed truth stays
-      // the same. The line, not the signature, is what a chief reads; do not send it twice.
-      // A plain start is also not news: seed the baseline instead of sending it. `--once`
-      // asks for that first line explicitly, and `--heartbeat` asks for every interval.
-      if (lastText === null && !force && !heartbeat) {
+      const single = rows.length === 1 ? rows[0]! : undefined
+      const text =
+        single === undefined
+          ? [
+              "factory attention — " +
+                rows.length +
+                " workstreams · observed " +
+                new Date().toISOString(),
+              ...rows.map(lineOf),
+            ].join("\n")
+          : attentionText({
+              id: single.record.id,
+              phase: single.record.phase,
+              runningPass: single.truth.running?.pass ?? null,
+              pendingEvents: single.truth.pendingEvents,
+              nextEvent: single.truth.nextEvent?.id ?? null,
+              desk: single.truth.openDesk?.id ?? null,
+              held: single.truth.held?.reason ?? null,
+              checkpoint: single.record.checkpoint.sha ?? null,
+              commit: single.record.head ?? null,
+              lastPass: single.truth.lastReceipt?.pass ?? null,
+              remote: remoteHead(single.record),
+              reds: redsOf(single),
+              observedAt: new Date().toISOString(),
+            })
+      const beating = rows.some((row) => beatFor.has(row.record.id) && row.truth.running !== null)
+      const allDone = rows.every((row) => row.record.phase === "done")
+      if (lastText === null && !force && !heartbeat && !beating) {
         lastText = text
-        console.log("factory: " + record.id + " attention baseline")
-        return row.record.phase === "done" ? "stopped" : "same"
+        console.log("factory: attention baseline")
+        return allDone ? "stopped" : "same"
       }
-      if (!force && !heartbeat && text === lastText) {
-        console.log("factory: " + record.id + " attention unchanged")
-        return "same"
+      if (!force && !heartbeat && !beating && text === lastText) {
+        console.log("factory: attention unchanged")
+        return allDone ? "stopped" : "same"
       }
       const answer = sendSession({ session, text })
       if (answer.sent) lastText = text
       console.log(
-        "factory: " +
-          record.id +
-          " attention " +
+        "factory: attention " +
           (answer.sent ? "sent" : "not sent: " + (answer.detail ?? "unknown")),
       )
-      if (row.record.phase === "done") return "stopped"
+      if (allDone) return "stopped"
       return answer.sent ? "sent" : "failed"
     }
 
     let interval = initial
-    const initialSend = await sendAttention(parsed.values.once)
+    const initialSend = await tick(parsed.values.once)
     if (parsed.values.once || initialSend === "stopped") return
     for (;;) {
-      const waited = await waitForAttention({
-        seconds: Math.ceil(interval / 1000),
-        id: record.id,
-      })
-      const sent = await sendAttention(false)
+      const seconds = Math.ceil(interval / 1000)
+      // The wait is unconditional. A send used to skip it, so a `--heartbeat-for` stream with a
+      // live pass sent six identical messages inside one second — a cadence that floods costs the
+      // attention it was built to protect.
+      const changed =
+        ids.length === 1
+          ? (await waitForAttention({ seconds, id: ids[0]! })).changed
+          : await new Promise<boolean>((resolve) => {
+              setTimeout(() => resolve(false), seconds * 1000)
+            })
+      const sent = await tick(false)
       if (sent === "stopped") return
       if (sent === "sent") interval = initial
-      else if (!waited.changed) interval = Math.min(interval * 2, maximum)
+      else if (!changed) interval = Math.min(interval * 2, maximum)
     }
   }
 
@@ -1432,7 +2002,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
                 ),
               }),
         }
-    await writeWorkstream({
+    await writeOperator({
       record: { ...record, notify, updatedAt: new Date().toISOString() },
       control: true,
     })
@@ -1461,7 +2031,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
     if (text === undefined) return fail("gates file not found: " + parsed.values.file)
     const decoded = Schema.decodeResult(Schema.fromJsonString(Gates))(text)
     if (Result.isFailure(decoded)) return fail("gates file does not decode")
-    await writeWorkstream({
+    await writeOperator({
       record: { ...record, gates: decoded.success, updatedAt: new Date().toISOString() },
       control: true,
     })
@@ -1516,7 +2086,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
           " and the head has not moved. Land the branch, or commit the work that would give a cut something to read",
       )
     const at = new Date().toISOString()
-    await writeWorkstream({
+    await writeOperator({
       record: { ...record, phase: "compress", updatedAt: at },
       control: true,
     })
@@ -1622,7 +2192,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
         )
     }
 
-    await writeWorkstream({
+    await writeOperator({
       record: { ...record, phase: parsed.values.set, updatedAt: new Date().toISOString() },
       control: true,
     })
@@ -1661,7 +2231,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       return fail("--wall-minutes must be zero or a positive number")
     const record = await readWorkstream({ id })
     if (record === undefined) return fail("unknown workstream " + id)
-    await writeWorkstream({
+    await writeOperator({
       record: {
         ...record,
         budgets: {
@@ -2087,7 +2657,9 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
       "  project    " + record.project,
       "  path       " + record.path,
       "  room       " +
-        (record.room === undefined ? "unbound" : record.room.id + " (" + record.room.root + ")"),
+        (record.room === undefined
+          ? "unbound — landing will need `factory room --id " + record.id + " …`"
+          : record.room.id + " (" + record.room.root + ")"),
       "  notify     " +
         (record.notify === undefined
           ? "none"

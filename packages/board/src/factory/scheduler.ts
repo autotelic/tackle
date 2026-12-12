@@ -1,5 +1,5 @@
 import { join } from "node:path"
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { humanLaneHold } from "./ledger.ts"
@@ -31,8 +31,24 @@ export const cooldownMs = (
   return Number.isInteger(value) && value >= 0 ? value : DEFAULT_COOLDOWN_MS
 }
 
-/** High priority sorts before normal; age only breaks ties inside a priority class. */
-export const priorityRank = (priority: SchedulingPriority): number => (priority === "high" ? 0 : 1)
+/** Critical sorts before high, high before normal; age only breaks ties inside a class. */
+export const priorityRank = (priority: SchedulingPriority): number =>
+  priority === "critical" ? 0 : priority === "high" ? 1 : 2
+
+/**
+ * A starving stream is promoted ONE class, not to the top.
+ *
+ * The absolute jump let any starved normal stream beat every high-priority one — measured as a
+ * normal stream taking the only free slot while a high stream with queued briefs waited. One
+ * class keeps the anti-starvation guarantee (a normal stream still out-ages a younger high one
+ * at the same class) without letting age alone decide the shop's focus. `critical` is the
+ * human's override, and starvation cannot outrank it.
+ */
+export const effectiveRank = (input: {
+  readonly priority: SchedulingPriority
+  readonly starved: boolean
+}): number =>
+  input.starved ? Math.max(0, priorityRank(input.priority) - 1) : priorityRank(input.priority)
 
 /** One pending event as the scheduler sees it: an id, when it arrived, and what it is. */
 export interface PendingWork {
@@ -81,16 +97,43 @@ export const eligibleWorkstream = (workstream: SchedulerWorkstream): boolean => 
 }
 
 /** The oldest pending event for a workstream, or null when it has none. */
+/**
+ * Feature work outranks the fleet's bookkeeping.
+ *
+ * A report is information a chief reads, a check-failed event asks for CI chasing, and an issue
+ * may be waiting on a human. A directive from the operator (2026-12-03) was explicit: stop
+ * spending passes on verification, ship features. The rank decides which event a workstream
+ * offers first; it never drops one — every kind still queues.
+ */
+const FEATURE_RANK: Readonly<Record<string, number>> = {
+  task: 0,
+  review: 0,
+  comment: 1,
+  "merge-conflict": 1,
+  parent: 1,
+  issue: 2,
+  report: 3,
+  "check-failed": 4,
+}
+
+export const eventRank = (kind: string): number => FEATURE_RANK[kind] ?? 2
+
 export const oldestPending = (workstream: SchedulerWorkstream): PendingWork | null => {
-  let oldest: PendingWork | null = null
+  let best: PendingWork | null = null
   for (const event of workstream.pending) {
     const at = Date.parse(event.at)
     if (!Number.isFinite(at)) continue
-    if (oldest === null || at < Date.parse(oldest.at)) oldest = event
+    if (best === null) {
+      best = event
+      continue
+    }
+    const rank = eventRank(event.kind ?? "")
+    const bestRank = eventRank(best.kind ?? "")
+    if (rank < bestRank || (rank === bestRank && at < Date.parse(best.at))) best = event
   }
   // A log whose timestamps are all unreadable still has work; fall back to its first entry so
   // the queue is late rather than silently absent.
-  return oldest ?? workstream.pending[0] ?? null
+  return best ?? workstream.pending[0] ?? null
 }
 
 export interface ScheduleChoice {
@@ -152,20 +195,19 @@ export const choosePass = (input: ScheduleInput): ScheduleChoice | null => {
     if (Number.isFinite(started) && input.now - started < cooldown) continue
     const at = Date.parse(event.at)
     const when = Number.isFinite(at) ? at : Number.MAX_SAFE_INTEGER
+    // A long wait is itself a reason to run. Without this, a steady high-priority feed can keep
+    // every normal workstream queued forever; the promotion is one class, and age breaks the tie.
+    const starved = input.now - when >= STARVATION_MS
     candidates.push({
       workstream,
       event,
-      rank: priorityRank(workstream.priority),
+      starved,
+      rank: effectiveRank({ priority: workstream.priority, starved }),
       at: when,
-      // A long wait is itself a reason to run. Without this, a steady high-priority feed can
-      // keep every normal workstream queued forever; a starved event joins the top rank and
-      // is then served oldest-first.
-      starved: input.now - when >= STARVATION_MS,
     })
   }
   candidates.sort(
     (left, right) =>
-      Number(right.starved) - Number(left.starved) ||
       left.rank - right.rank ||
       left.at - right.at ||
       left.workstream.id.localeCompare(right.workstream.id),
@@ -201,19 +243,54 @@ export const readScheduleState = async (input?: {
   return Result.isSuccess(decoded) ? decoded.success : EMPTY
 }
 
+/**
+ * One writer at a time on the schedule.
+ *
+ * Its own lost update, seen in the daemon log as `ENOENT rename schedule.json.tmp`: two starters
+ * each wrote the same temporary and renamed it, so one renamed nothing and one stamp vanished.
+ * The temporary is per process now, and the read-merge-write holds the lock.
+ */
+const withScheduleLock = async <A>(home: string | undefined, run: () => Promise<A>): Promise<A> => {
+  const dir = join(home ?? factoryHome(), "fleet")
+  const path = join(dir, "schedule.lock")
+  await mkdir(dir, { recursive: true })
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    const claimed = await writeFile(path, String(process.pid), { flag: "wx" }).then(
+      () => true,
+      () => false,
+    )
+    if (claimed) {
+      // oxlint-disable-next-line plumb-effect/no-try-catch -- the lock must be released
+      try {
+        return await run()
+      } finally {
+        await rm(path, { force: true }).catch(() => undefined)
+      }
+    }
+    const stale = await stat(path)
+      .then((info) => Date.now() - info.mtimeMs > 30_000)
+      .catch(() => true)
+    if (stale) await rm(path, { force: true })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  throw new Error("schedule is locked: " + path)
+}
+
 /** Record that a workstream started a pass now, merging with the other workstreams' stamps. */
 export const recordPassStart = async (input: {
   readonly id: string
   readonly at: string
   readonly home?: string | undefined
 }): Promise<void> => {
-  const state = await readScheduleState({ home: input.home })
-  const path = scheduleStateFile(input.home)
-  await mkdir(join(input.home ?? factoryHome(), "fleet"), { recursive: true })
-  const temporary = path + ".tmp"
-  await writeFile(
-    temporary,
-    JSON.stringify({ lastStarted: { ...state.lastStarted, [input.id]: input.at } }, null, 2) + "\n",
-  )
-  await rename(temporary, path)
+  await withScheduleLock(input.home, async () => {
+    const state = await readScheduleState({ home: input.home })
+    const path = scheduleStateFile(input.home)
+    const temporary = path + "." + String(process.pid) + ".tmp"
+    await writeFile(
+      temporary,
+      JSON.stringify({ lastStarted: { ...state.lastStarted, [input.id]: input.at } }, null, 2) +
+        "\n",
+    )
+    await rename(temporary, path)
+  })
 }

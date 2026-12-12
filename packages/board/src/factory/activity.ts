@@ -26,6 +26,10 @@ const StoredPass = Schema.Struct({
   pid: Schema.optional(Schema.Finite),
   checkpoint: Schema.optional(Schema.String),
   exit: Schema.optional(Schema.Finite),
+  commit: Schema.optional(Schema.String),
+  // What the pass shipped, so `factory status` can say what to check without reading receipts.
+  filesTouched: Schema.optional(Schema.Array(Schema.String)),
+  testsShipped: Schema.optional(Schema.Array(Schema.String)),
   quality: Schema.optional(
     Schema.Struct({ before: Quality, after: Quality, regressed: Schema.Boolean }),
   ),
@@ -95,6 +99,14 @@ export const progressOfPasses = (passes: ReadonlyArray<ActivityPass>): Progress 
 export interface Activity {
   readonly workstream: string
   readonly lastPass: ActivityPass | null
+  /**
+   * The newest pass that has finished, beside `lastPass` which may still be running.
+   *
+   * A running receipt has no commit and no files yet, so a reader that shows only the newest
+   * receipt reports the pass in flight as `commit: null, filesTouched: 0` — a shipped ticket
+   * read as noWork, which is the quiet version of the over-reporting bug.
+   */
+  readonly lastSettled?: ActivityPass | null
   readonly pending: ReadonlyArray<{
     readonly id: string
     readonly kind: string
@@ -148,15 +160,23 @@ export const activityOf = async (input: {
       pid: decoded.success.pid,
       checkpoint: decoded.success.checkpoint,
       exit: decoded.success.exit,
+      commit: decoded.success.commit,
+      filesTouched: decoded.success.filesTouched,
+      testsShipped: decoded.success.testsShipped,
     }
     passes.push(
       decoded.success.quality === undefined ? base : { ...base, quality: decoded.success.quality },
     )
   }
   const lastPass = passes.at(-1) ?? null
+  const lastSettled = [...passes].reverse().find((pass) => pass.status !== "running") ?? null
   const events = await readEvents({ id: input.record.id, home: input.home }).catch(() => [])
+  // Oldest first, because that is what the dispatcher picks (`oldestPending`) and what
+  // `nextEvent` claims. The log's own order is append order, so a re-queued brief with an old `at`
+  // could sit below a newer one and the status line named a different event than the pass ran.
   const pending = events
     .filter((event) => event.status === "pending")
+    .sort((left, right) => Date.parse(left.at) - Date.parse(right.at))
     .map((event) => ({
       id: event.id,
       kind: event.kind,
@@ -187,6 +207,7 @@ export const activityOf = async (input: {
   return {
     workstream: input.record.id,
     lastPass,
+    lastSettled,
     pending,
     lastEvent:
       latestEvent === undefined

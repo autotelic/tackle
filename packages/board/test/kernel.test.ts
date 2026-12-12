@@ -428,7 +428,7 @@ test("two consecutive no-work passes raise a stall card and keep the workstream 
     // The workstream is not parked: only a desk answer or the pass ceiling stops it.
     expect((await readWorkstream({ id: "permissions-1862", home: f.home }))?.phase).toBe("build")
     const desk = await listDesk({ home: f.home })
-    const stall = desk.find((item) => item.title === "Two passes produced no work")
+    const stall = desk.find((item) => item.id === "desk-permissions-1862-no-work")
     expect(stall?.choices).toContain("done")
     expect(stall?.id).toBe("desk-permissions-1862-no-work")
     expect((await readEvents({ id: "permissions-1862", home: f.home }))[0]?.status).toBe("pending")
@@ -448,6 +448,7 @@ test("a resumed gate retires the events its pass recorded instead of replaying t
     await writeWorkstream({
       record: { ...adopted, protectedPaths: ["docs/**"] },
       home: f.home,
+      control: true,
     })
     const worker = join(f.root, "gated.sh")
     writeFileSync(
@@ -518,6 +519,7 @@ test("a deferred gate keeps the event pending", async () => {
     await writeWorkstream({
       record: { ...adopted, protectedPaths: ["docs/**"] },
       home: f.home,
+      control: true,
     })
     const worker = join(f.root, "gated.sh")
     writeFileSync(

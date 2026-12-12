@@ -126,7 +126,7 @@ export const generationOf = (value: unknown): string | undefined =>
  * children whose branches rebase onto it, so one of its passes is worth more than an ordinary
  * repo's turn. Absent is `normal` — every record written before this field.
  */
-export const SchedulingPriority = Schema.Literals(["normal", "high"])
+export const SchedulingPriority = Schema.Literals(["normal", "high", "critical"])
 export type SchedulingPriority = typeof SchedulingPriority.Type
 
 /** The record's priority, with an unwritten field read as `normal`. */
@@ -146,12 +146,33 @@ export const Workstream = Schema.Struct({
   /** The reserved {ui, rest, db, proxy} block; absent is a workstream with no stack yet. */
   ports: Schema.optional(PortBlock),
   /**
+  /**
    * The bench placement. Unknown rather than a Struct here because placement is read
    * defensively below: one bad field must not make the whole workstream unreadable.
    */
   bench: Schema.optional(Schema.Unknown),
   /** The generation a conversation or bench is pinned to; malformed is absent. */
   generation: Schema.optional(Schema.Unknown),
+  /**
+   * The fixture a pass needs before it can do anything: a port that must answer, and the command
+   * that makes it. A block is an allocation; this is a fact about the repository, declared by
+   * whoever knows it — which is why it is not inferred from a convention.
+   */
+  fixture: Schema.optional(
+    Schema.Struct({
+      host: Schema.optional(Schema.String),
+      port: Schema.Finite,
+      /** The command that brings it back; named in the refusal so the error is the fix. */
+      start: Schema.optional(Schema.String),
+      /**
+       * The command that DEFINES readiness: the first thing a pass would do with the fixture
+       * (`dev:generate-token <persona>`, the tour's opening query). Not a liveness check — a probe
+       * that answers "is the process up" is exactly the check that passed while the app was
+       * unusable. Absent means unknown, never ready.
+       */
+      probe: Schema.optional(Schema.String),
+    }),
+  ),
   /** The session a finished pass reports to; absent is a workstream nobody is told about. */
   notify: Schema.optional(Notify),
   label: Schema.String,
@@ -163,6 +184,14 @@ export const Workstream = Schema.Struct({
   pr: Schema.optional(Schema.Finite),
   base: Schema.String,
   baseSha: Schema.String,
+  /**
+   * The head the factory last *observed*, not what origin holds now.
+   *
+   * `head` is the local worktree sha at the last pass; `prHead` is the sha the last ship saw on
+   * the branch. A session that pushes outside the factory is invisible here, and `factory status`
+   * must not hit the network for 36 workstreams to find out. Read both beside `updatedAt`, and
+   * never state a push gap without the `git ls-remote` line next to it.
+   */
   prHead: Schema.String,
   diverged: Schema.Boolean,
   phase: Phase,
@@ -195,12 +224,23 @@ export const Workstream = Schema.Struct({
     Schema.Struct({
       at: Schema.String,
       ok: Schema.Boolean,
+      /** True when the gates were suspended by directive: ready, but nothing was verified. */
+      skipped: Schema.optional(Schema.Boolean),
+      reason: Schema.optional(Schema.String),
       head: Schema.optional(Schema.String),
       checks: Schema.Array(
         Schema.Struct({
           name: Schema.String,
           command: Schema.String,
+          /**
+           * Where the check ran. `ready` over CI evidence and `ready` over a local run are not
+           * the same claim: a path-filtered workflow never runs the suite, so 'ready' on such a
+           * branch means a human ran it, and the record must say which.
+           */
+          source: Schema.optional(Schema.Literals(["ci", "local"])),
           exit: Schema.Finite,
+          /** The worktree head the gate ran at: the instant this verdict describes. */
+          head: Schema.optional(Schema.String),
           durationMs: Schema.Finite,
           output: Schema.String,
           failure: Schema.optional(Schema.String),
@@ -220,6 +260,48 @@ export const Workstream = Schema.Struct({
     Schema.Array(Schema.Struct({ kind: Schema.Literal("reports"), dir: Schema.String })),
   ),
   protectedPaths: Schema.optional(Schema.Array(Schema.String)),
+  /**
+   * Kinds whose events are not queued for this workstream, with the reason and who set it.
+   *
+   * A workstream whose queue was a third its own Linear writes needs this. It is a pattern, not a
+   * mute: the suppression is counted and reported at every poll, and the record carries why.
+   */
+  /**
+   * Refuse a pass whose dirty paths no earlier receipt explains, even when the daemon is running
+   * in observation mode. A workstream that has been swept three times wants the guard, not the
+   * fleet's default.
+   */
+  strictDirty: Schema.optional(Schema.Boolean),
+  /**
+   * Paths this stream may ship even though another live workstream touched them. A shared handler
+   * named once, with a reason, beats `FACTORY_ALLOW_FOREIGN=1`, which disables the guard for every
+   * path in the pass.
+   */
+  allowForeignPaths: Schema.optional(Schema.Array(Schema.String)),
+  /**
+   * PR numbers that must land before this one.
+   *
+   * Not the same as `base`. A branch can sit several hops down the stack — project-creation's PR
+   * is based on projects-list, which is based on permissions — so what a human sequences is the
+   * TRANSITIVE order (#1862 → #1875 → #1943), and the immediate base names only one hop of it.
+   *
+   * A stream blocked by a base is blocked by an order, not by work. The field exists so that
+   * order is readable from the record instead of rediscovered by every pass.
+   *
+   * And `no checks reported` is a human reading, not an event: an empty rollup emits nothing, so
+   * a draft cannot manufacture a red check to chase.
+   */
+  mergeAfter: Schema.optional(Schema.Array(Schema.Number)),
+  ignore: Schema.optional(
+    Schema.Struct({
+      /** One pattern, or an exact event id. `kinds` is a list of the same patterns. */
+      kind: Schema.optional(Schema.String),
+      kinds: Schema.optional(Schema.Array(Schema.String)),
+      reason: Schema.String,
+      by: Schema.String,
+      at: Schema.String,
+    }),
+  ),
   checkpoint: Schema.Struct({
     sha: Schema.String,
     ref: Schema.String,
@@ -380,11 +462,57 @@ export const bindBench = async (input: {
     bench: input.bench,
     updatedAt: input.at ?? new Date().toISOString(),
   }
-  await writeWorkstream({ record: next, home: input.home })
+  // Binding is an operator write: a pass's stale copy must not restore the old placement.
+  await writeWorkstream({ record: next, home: input.home, control: true })
   return next
 }
 
 /** Write atomically: a crash never leaves a half record. */
+/**
+ * The fields an operator owns, not a pass.
+ *
+ * A pass holds its record for minutes; anything a human sets in that window must survive the
+ * pass's stale write. This list is the mechanism: `ignore`, `strictDirty`, `worker`, the
+ * Linear link and `deps` were missing from it, so a policy set mid-pass vanished while the CLI
+ * had already printed success. A field that is not listed here is a field a pass may clobber.
+ */
+export const OPERATOR_OWNED = [
+  "budgets",
+  "room",
+  "bench",
+  "generation",
+  "fixture",
+  "notify",
+  "conventions",
+  "readiness",
+  "autonomy",
+  "schedulingPriority",
+  "protectedPaths",
+  "ignore",
+  "strictDirty",
+  "worker",
+  "linearProjectId",
+  "linearUrl",
+  "deps",
+] as const satisfies ReadonlyArray<keyof Workstream>
+
+/**
+ * Fields a pass owns, so a stale write may move them and a fresh one may advance them.
+ *
+ * These are merged only when the pass's copy is older than the file. `phase` is here because a
+ * pass blocks and unblocks by writing it; `cursors` because a ship advances them. Everything in
+ * OPERATOR_OWNED is merged unconditionally instead: a pass stamps `updatedAt` with its own clock
+ * while carrying a copy taken at pass start, so "newer timestamp" does not mean "later read",
+ * and a control set during the pass was being clobbered by a pass that claimed to be newer.
+ */
+export const PASS_OWNED = [
+  "ports",
+  "desk",
+  "phase",
+  "cursors",
+  "gates",
+] as const satisfies ReadonlyArray<keyof Workstream>
+
 export const writeWorkstream = async (input: {
   readonly record: Workstream
   readonly home?: string | undefined
@@ -400,31 +528,31 @@ export const writeWorkstream = async (input: {
     input.control !== true &&
     current !== undefined &&
     Date.parse(current.updatedAt) > Date.parse(input.record.updatedAt)
-  const record: Workstream = stale
-    ? {
-        ...input.record,
-        budgets: current.budgets,
-        // The binding is an operator control written by adopt, like the budgets: a pass that
-        // started before a rebind must not write its stale copy back over the new one.
-        room: current.room,
-        // A block is allocated once. A pass that started before the allocation must not
-        // publish a record without one, and one that started after must not move it.
-        ports: current.ports ?? input.record.ports,
-        bench: current.bench ?? input.record.bench,
-        generation: current.generation ?? input.record.generation,
-        notify: current.notify,
-        desk: current.desk,
-        phase: current.phase,
-        cursors: current.cursors,
-        gates: current.gates,
-        conventions: current.conventions,
-        readiness: current.readiness,
-        autonomy: current.autonomy,
-        schedulingPriority: current.schedulingPriority,
-        protectedPaths: current.protectedPaths,
-        updatedAt: current.updatedAt,
-      }
-    : input.record
+  // Merged from the list, not written field by field: a new operator control added to
+  // OPERATOR_OWNED is protected by construction, and a test asserts the list has a fixture for
+  // every key, so the next field fails a test instead of vanishing during a pass.
+  const operator: Partial<Workstream> =
+    current === undefined || input.control === true
+      ? {}
+      : (Object.fromEntries(
+          OPERATOR_OWNED.map((key) => [key, current[key]]),
+        ) as Partial<Workstream>)
+  const passOwned: Partial<Workstream> =
+    stale && current !== undefined
+      ? (Object.fromEntries(PASS_OWNED.map((key) => [key, current[key]])) as Partial<Workstream>)
+      : {}
+  const record: Workstream =
+    current === undefined || input.control === true
+      ? input.record
+      : {
+          ...input.record,
+          ...operator,
+          ...passOwned,
+          // A block is allocated once: a pass that started before the allocation must not publish
+          // a record without one, so the operator's absence does not erase it.
+          ports: current.ports ?? input.record.ports,
+          updatedAt: input.record.updatedAt,
+        }
   const path = workstreamFile({ id: record.id, home: input.home })
   const temporary = path + ".tmp"
   await writeFile(temporary, JSON.stringify(record, null, 2) + "\n")
@@ -521,7 +649,12 @@ export const reservePortBlock = async (input: {
     input.record.ports === undefined
       ? allocatePortBlock(others)
       : claimPortBlock(input.record.ports, others)
-  const record: Workstream = { ...input.record, ports }
+  // A declared fixture wins; otherwise the block's db port is the fact the record now knows.
+  const record: Workstream = {
+    ...input.record,
+    ports,
+    ...(input.record.fixture === undefined ? { fixture: { port: ports.db } } : {}),
+  }
   await writeWorkstream({ record, home: input.home })
   return record
 }

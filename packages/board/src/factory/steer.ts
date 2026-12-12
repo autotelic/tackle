@@ -12,7 +12,7 @@
  * guest cannot see the host factory home; `appendSteer` writes the room projection in the same
  * act, so both paths name the same note.
  */
-import { appendFile, mkdir, readFile } from "node:fs/promises"
+import { appendFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { factoryHome, type RoomBinding } from "./store.ts"
 
@@ -91,6 +91,14 @@ export const appendSteer = async (input: {
     id: input.id,
     note: input.note,
   })
+  // A pass reads a SCOPED file (see scopeSteer). A steer written while that pass runs must reach
+  // it, or steering would only work before the pass starts — which is when nobody knows enough.
+  const directory = join(input.home ?? factoryHome(), "steer")
+  const scopes = await readdir(directory).catch(() => [] as Array<string>)
+  for (const name of scopes) {
+    if (!name.startsWith(input.id + "-p") || !name.endsWith(".md")) continue
+    await appendTo({ path: join(directory, name), id: input.id, note: input.note })
+  }
   if (input.room !== undefined)
     await appendTo({
       path: roomSteerFile({ id: input.id, room: input.room }),
@@ -148,6 +156,41 @@ export const steerNotes = (text: string): ReadonlyArray<SteerNote> => {
   return notes
 }
 
+/** The file one pass reads: the canonical note's fresh sections, and nothing older. */
+export const steerPassFile = (input: {
+  readonly id: string
+  readonly pass: number
+  readonly home?: string | undefined
+}): string =>
+  join(input.home ?? factoryHome(), "steer", input.id + "-p" + String(input.pass) + ".md")
+
+/**
+ * Write the steer a pass is allowed to see.
+ *
+ * A steer used to be replayed into every later pass: three notes from 2026-11-29 — "This pass:
+ * AUT-496 … ONLY", "do not read tools/ui-catalog" — were handed to a December pass whose brief
+ * needed exactly those files, and the pass could not be executed. A note is instruction for the
+ * pass it was written under, so the scoped file carries only sections appended since the previous
+ * pass ended, and the count of what was withheld is reported rather than hidden.
+ */
+export const scopeSteer = async (input: {
+  readonly id: string
+  readonly pass: number
+  readonly since: string
+  readonly home?: string | undefined
+}): Promise<{ readonly path: string; readonly kept: number; readonly stale: number }> => {
+  const text = await readSteer(input)
+  const notes = text === undefined ? [] : steerNotes(text)
+  const fresh = notes.filter((note) => Date.parse(note.at) >= Date.parse(input.since))
+  const path = steerPassFile(input)
+  if (text === undefined || notes.length === 0) return { path: steerFile(input), kept: 0, stale: 0 }
+  const heading = "# Steering — " + input.id + " (pass " + String(input.pass) + ")\n"
+  const body = fresh.map((note) => noteText({ id: input.id, note, fresh: false })).join("")
+  await mkdir(dirname(path), { recursive: true, mode: 0o700 })
+  await writeFile(path, (fresh.length === 0 ? heading : "") + body)
+  return { path, kept: fresh.length, stale: notes.length - fresh.length }
+}
+
 /** How many notes a receipt quotes, and how much of each; a receipt stays small. */
 const attributedNotes = 5
 const attributedChars = 500
@@ -166,8 +209,13 @@ const attributedChars = 500
 export const steerAttribution = async (input: {
   readonly id: string
   readonly home?: string | undefined
+  /** The scoped file the pass was given, when it differs from the workstream's note. */
+  readonly path?: string | undefined
 }): Promise<ReadonlyArray<SteerNote>> => {
-  const text = await readSteer(input)
+  const text =
+    input.path === undefined
+      ? await readSteer(input)
+      : await readFile(input.path, "utf8").catch(() => undefined)
   if (text === undefined) return []
   return steerNotes(text)
     .slice(-attributedNotes)

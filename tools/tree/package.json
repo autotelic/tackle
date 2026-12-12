@@ -1,0 +1,21 @@
+{
+  "name": "@autotelic/tree",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The tree-filing linter: the shape a filed ticket keeps, checked mechanically. Outside packages/ on purpose — it is a planning instrument, not a fifth tool.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test src/*.test.ts",
+    "tree": "node src/main.ts"
+  },
+  "devDependencies": {
+    "@effect/tsgo": "catalog:",
+    "@types/node": "catalog:",
+    "@typescript/native": "catalog:"
+  },
+  "engines": {
+    "node": ">=24.18.0"
+  }
+}

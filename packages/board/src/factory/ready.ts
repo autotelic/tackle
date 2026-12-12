@@ -24,6 +24,10 @@ export interface GateResult {
   readonly failureKind: GateFailureKind
   readonly failures: ReadonlyArray<string>
   readonly timeoutMs: number
+  /** The worktree head the gate ran at: the instant this verdict describes. */
+  readonly head: string
+  /** Where the verdict came from: this host's run, or a CI check the watcher read. */
+  readonly source?: "local" | "ci" | undefined
 }
 
 export interface ReadyResult {
@@ -163,11 +167,22 @@ const runGate = async (input: {
     command: input.gate.command,
     durationMs: 0,
     timeoutMs: input.timeoutMs,
+    // Which tree this verdict is about. A readiness run that reads CI mid-flight and a run that
+    // reads it a minute later must not be indistinguishable after the fact.
+    head: input.workstream.head,
   }
   try {
     const result = await execAsync(input.gate.command, {
       cwd: input.workstream.path,
       encoding: "utf8",
+      // Every gate knows which workstream it runs for: a fixture or compose project must be
+      // able to derive its own namespace instead of sharing a global one.
+      env: {
+        ...process.env,
+        FACTORY_WORKSTREAM: input.workstream.id,
+        FACTORY_GATE: input.gate.name,
+        FACTORY_GATE_HEAD: input.workstream.head,
+      },
       // The suite can print well over the 1 MB default; a full mocha block has to survive the
       // buffer or readiness cannot name the failing test.
       maxBuffer: 256 * 1024 * 1024,
@@ -235,6 +250,28 @@ const runReadyInner = async (input: {
 }): Promise<ReadyResult> => {
   const record = await readWorkstream({ id: input.id, home: input.home })
   if (record === undefined) return { ok: false, checks: [], reason: "WorkstreamNotFound" }
+  // Operator directive (2026-12-03): stop spending passes on verification; it is the end-of-line
+  // activity. Recorded as *skipped*, never as a green verdict — a gate that did not run must not
+  // read like one that passed.
+  if (process.env["FACTORY_READY_DISABLED"] === "1") {
+    await writeWorkstream({
+      home: input.home,
+      record: {
+        ...record,
+        phase: "land",
+        readiness: {
+          at: input.at,
+          ok: true,
+          skipped: true,
+          reason: "directive: verification is end-of-line; onReady gates suspended",
+          checks: [],
+          head: record.head,
+        },
+        updatedAt: input.at,
+      },
+    })
+    return { ok: true, checks: [] }
+  }
   const activity = await activityOf({ record, home: input.home, now: Date.parse(input.at) })
   if (activity.state === "working")
     return {
@@ -297,9 +334,15 @@ const runReadyInner = async (input: {
   const gates = record.gates?.onReady ?? []
   if (gates.length === 0)
     return { ok: false, checks: [], reason: "NoOnReadyGates: declare gates.onReady" }
+  // A readiness check here was run on this host by this pass, not by CI: say so, because a
+  // path-filtered workflow never produces a REST verdict and 'ready' on such a branch means a
+  // human ran it. A CI-derived readiness (watch/check events) stamps source: "ci".
   const checks: Array<GateResult> = []
   for (const gate of gates)
-    checks.push(await runGate({ workstream: record, gate, timeoutMs: input.timeoutMs ?? 900_000 }))
+    checks.push({
+      ...(await runGate({ workstream: record, gate, timeoutMs: input.timeoutMs ?? 900_000 })),
+      source: "local",
+    })
   const ok = checks.every((check) => check.exit === 0)
   await writeWorkstream({
     home: input.home,

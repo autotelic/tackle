@@ -74,7 +74,7 @@ const makeWorkstream = async (input: {
   await mkdir(path, { recursive: true })
   const reserved = await reservePortBlock({ record: recordFor(input.id, path), home: input.home })
   const record = input.bench === undefined ? reserved : { ...reserved, bench: input.bench }
-  await writeWorkstream({ record, home: input.home })
+  await writeWorkstream({ record, home: input.home, control: true })
   const environment: EnvironmentRecord = {
     version: 1,
     workstream: input.id,
@@ -133,6 +133,7 @@ test("a preview uses the bench's domain and host port, and writes one route row"
     )
     await writeWorkstream({
       home,
+      control: true,
       record: {
         ...(await (async () => {
           const { readWorkstream } = await import("../src/factory/store.ts")

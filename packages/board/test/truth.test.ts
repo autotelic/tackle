@@ -61,6 +61,10 @@ test("a live pass is named with its pid and start, not just the word running", (
     status: "running",
     at: clock.iso(90123000),
     checkpoint: null,
+    // A pass that shipped nothing names no commit and no files; empty is not "unknown".
+    commit: null,
+    filesTouched: [],
+    testsShipped: [],
   })
 })
 
@@ -122,6 +126,49 @@ test("a blocked workstream with an open question is held by that question", () =
   })
 })
 
+test("a refused sweep is visible in the truth, with its reason", () => {
+  // A guard that fires only in the daemon log is a guard nobody can tell fired.
+  const truth = truthOf({
+    activity: activity({ phase: "build", state: "idle" }),
+    desk: [],
+    sweep: { at: "2026-12-02T00:00:00.000Z", reason: "blocked: a held tree is a decision" },
+  })
+  expect(truth.sweep?.reason).toContain("blocked")
+})
+
+test("the queue is served as rows, not only as a count", () => {
+  // Curating a queue by retiring nextEvent and re-reading was a loop over a list the
+  // document already had; two tickets can be pending and only one of them named.
+  const truth = truthOf({
+    activity: activity({
+      state: "queued",
+      pending: [
+        {
+          id: "linear:issue:uuid-a",
+          kind: "linear:issue",
+          at: "2026-11-29T00:00:00.000Z",
+          summary: "AUT-545 export the ceiling",
+        },
+        {
+          id: "linear:issue:uuid-b",
+          kind: "linear:issue",
+          at: "2026-11-29T00:01:00.000Z",
+          summary: undefined,
+        },
+      ],
+    }),
+    desk: [],
+  })
+  expect(truth.pendingEvents).toBe(2)
+  expect(truth.nextEvent?.id).toBe("linear:issue:uuid-a")
+  expect(truth.pending.map((event) => event.id)).toEqual([
+    "linear:issue:uuid-a",
+    "linear:issue:uuid-b",
+  ])
+  expect(truth.pending[0]?.summary).toBe("AUT-545 export the ceiling")
+  expect(truth.pending[1]?.summary).toBeUndefined()
+})
+
 test("the newest open question is the one served, because it is the live one", () => {
   const truth = truthOf({
     activity: activity({ phase: "blocked", state: "blocked" }),
@@ -150,9 +197,16 @@ test("done and idle workstreams report nothing pretending to be activity", () =>
       running: null,
       pendingEvents: 0,
       nextEvent: null,
+      pending: [],
+      continuity: "",
+      sweep: null,
+      dirty: null,
+      dropped: [],
       openDesk: null,
       held: null,
       lastReceipt: null,
+      // Nothing settled either: a stream that never ran ships nothing.
+      lastSettledReceipt: null,
     })
   }
 })

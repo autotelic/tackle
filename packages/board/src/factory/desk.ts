@@ -74,10 +74,39 @@ export const deskWithdrawalFile = (input: {
 }): string => join(deskDir(input.home), input.id + ".withdrawn.json")
 
 /** Raise one desk item outside every governed repo. */
+/**
+ * Whether a card carries a question a human can answer.
+ *
+ * A card titled `probe` with no body opened twice, once live: the path works and the question
+ * did not exist, which costs a human a decision to learn nothing. The title is the question.
+ */
+export const hasQuestion = (item: {
+  readonly title: string
+  readonly body?: string | undefined
+}): boolean => item.title.trim().length >= 8 || (item.body ?? "").trim().length > 0
+
 export const raiseDesk = async (input: {
   readonly item: DeskItem
   readonly home?: string | undefined
 }): Promise<void> => {
+  // Warn, never refuse: a card with a thin title is a worse question, not an invalid one, and
+  // blocking it would hide the decision entirely.
+  if (!hasQuestion(input.item))
+    console.log(
+      "factory: desk card " +
+        input.item.id +
+        ' has no question in its title ("' +
+        input.item.title +
+        '") — the title is what a human answers',
+    )
+  // A well-titled card with no body is the same problem one step quieter: the body is where the
+  // evidence and what each choice costs live, and a human answering without them is guessing.
+  if (hasQuestion(input.item) && (input.item.body ?? "").trim().length === 0)
+    console.log(
+      "factory: desk card " +
+        input.item.id +
+        " has no body — the evidence and each choice's cost are what make it answerable",
+    )
   await mkdir(deskDir(input.home), { recursive: true })
   await writeFile(
     deskItemFile({ id: input.item.id, home: input.home }),

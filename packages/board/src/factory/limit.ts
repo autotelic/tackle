@@ -22,6 +22,34 @@ export const fleetLimit = (
   return Number.isInteger(value) && value > 0 ? value : DEFAULT_FLEET_LIMIT
 }
 
+/**
+ * The limit a restart should record: an explicit environment wins, then the shop's own record.
+ *
+ * A restart without the variable must not silently halve a four-slot shop to the default two,
+ * and a human who sets the variable must still be able to lower it.
+ */
+export const shopLimit = async (input: {
+  readonly home: string
+  readonly env?: Readonly<Record<string, string | undefined>> | undefined
+}): Promise<number> => {
+  const env = input.env ?? process.env
+  if (env.FACTORY_FLEET_LIMIT !== undefined) {
+    const explicit = Number(env.FACTORY_FLEET_LIMIT)
+    if (Number.isInteger(explicit) && explicit > 0) return explicit
+  }
+  const text = await readFile(join(input.home, "shop.lock"), "utf8").catch(() => undefined)
+  if (text !== undefined) {
+    // oxlint-disable-next-line plumb-effect/no-try-catch -- a malformed lock falls back
+    try {
+      const value = (JSON.parse(text) as { readonly limit?: unknown }).limit
+      if (typeof value === "number" && Number.isInteger(value) && value > 0) return value
+    } catch {
+      // read defensively: a malformed record is silence, not a different shop
+    }
+  }
+  return fleetLimit(env)
+}
+
 const slotsDir = (home: string): string => join(home, "fleet")
 
 const slotPath = (input: { readonly home: string; readonly index: number }): string =>
@@ -44,7 +72,14 @@ export const acquireFleetSlot = async (input: {
   readonly limit?: number
   readonly pid?: number
 }): Promise<FleetSlot | null> => {
-  const limit = input.limit ?? fleetLimit()
+  // The limit is a property of the shop, not of whoever is starting: a daemon at four and a CLI
+  // at five both got five slots, so the cap held only on the polite path. The daemon's recorded
+  // limit is authoritative once it exists.
+  const recorded = await readFile(join(input.home, "shop.lock"), "utf8")
+    .then((text) => (JSON.parse(text) as { readonly limit?: number }).limit)
+    .catch(() => undefined)
+  const limit =
+    typeof recorded === "number" && recorded > 0 ? recorded : (input.limit ?? fleetLimit())
   const pid = input.pid ?? process.pid
   await mkdir(slotsDir(input.home), { recursive: true })
   for (let index = 0; index < limit; index += 1) {
@@ -82,7 +117,20 @@ export const fleetUsage = async (input: {
   readonly home: string
   readonly limit?: number
 }): Promise<FleetUsage> => {
-  const limit = input.limit ?? fleetLimit()
+  // The limit is a property of the RUNNING daemon, not of whoever reads the fleet: a reader's
+  // environment once made a four-slot daemon report two. The lock names it; the env is only a
+  // fallback for a daemon that was started before the field existed.
+  const declared = await readFile(join(input.home, "shop.lock"), "utf8")
+    .then((text) => {
+      const parsed: unknown = JSON.parse(text)
+      const value =
+        typeof parsed === "object" && parsed !== null
+          ? (parsed as { readonly limit?: unknown }).limit
+          : undefined
+      return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined
+    })
+    .catch(() => undefined)
+  const limit = input.limit ?? declared ?? fleetLimit()
   const names = (await readdir(slotsDir(input.home)).catch(() => [] as Array<string>)).filter(
     (name) => name.startsWith("slot-") && name.endsWith(".pid"),
   )

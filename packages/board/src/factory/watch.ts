@@ -16,7 +16,13 @@ import {
   Provenance,
   type Event,
 } from "./events.ts"
-import { isProtectedPath, passesUsed, runPass, type PassOutcome } from "./kernel.ts"
+import {
+  isProtectedPath,
+  latestLinearWrites,
+  passesUsed,
+  runPass,
+  type PassOutcome,
+} from "./kernel.ts"
 import { readWorkstream, writeWorkstream, type Workstream } from "./store.ts"
 import { answerDesk, listAnswers, listDesk, raiseDesk, readDesk } from "./desk.ts"
 import { Report } from "./report.ts"
@@ -145,7 +151,7 @@ const linearPriorityRank = (issue: { readonly priority?: number | null | undefin
  * survives a team renaming "Done", so both are read. An issue whose state was not serialized is
  * treated as open, because dropping work is worse than one wasted pass.
  */
-const linearIssueClosed = (state: typeof LinearState.Type | undefined): boolean => {
+export const linearIssueClosed = (state: typeof LinearState.Type | undefined): boolean => {
   if (state === undefined) return false
   const name = (typeof state === "string" ? state : state.name).trim().toLowerCase()
   const type = typeof state === "string" ? undefined : state.type?.trim().toLowerCase()
@@ -153,6 +159,11 @@ const linearIssueClosed = (state: typeof LinearState.Type | undefined): boolean 
     name === "done" ||
     name === "canceled" ||
     name === "cancelled" ||
+    // A duplicate is closed work that exists elsewhere. Both spellings, because a team can rename
+    // the state and only the type survives that; a dispatched duplicate either re-does the work or
+    // rediscovers the original.
+    name === "duplicate" ||
+    type === "duplicate" ||
     type === "completed" ||
     type === "canceled"
   )
@@ -166,6 +177,35 @@ const run = (input: { readonly command: string; readonly args: ReadonlyArray<str
 }
 
 /** Read GitHub reviews and issue comments after the cursor. */
+/**
+ * Whether a comment or review was written by our own account.
+ *
+ * A verbose PR comment comes back as a github:comment event, the pass reads it as a finding,
+ * produces noWork, and a desk card opens: a pass spent reading ourselves. The identity is read
+ * once per process (FACTORY_SELF_LOGIN, else gh api user); a failed read drops nothing, because
+ * an unknown self must not silence a real comment.
+ */
+export const sameAuthor = (author: string | undefined, self: string | undefined): boolean =>
+  author !== undefined && self !== undefined && author.toLowerCase() === self.toLowerCase()
+
+let selfResolved = false
+let selfLoginValue: string | undefined
+const selfAccount = (): string | undefined => {
+  if (selfResolved) return selfLoginValue
+  selfResolved = true
+  const declared = process.env["FACTORY_SELF_LOGIN"] ?? ""
+  if (declared.trim() !== "") {
+    selfLoginValue = declared.trim()
+    return selfLoginValue
+  }
+  const run = spawnSync("gh", ["api", "user", "-q", ".login"], {
+    encoding: "utf8",
+    timeout: 5000,
+  })
+  const login = run.status === 0 ? (run.stdout ?? "").trim() : ""
+  selfLoginValue = login === "" ? undefined : login
+  return selfLoginValue
+}
 export const githubEvents = (input: {
   readonly record: Workstream
   readonly runGh?: ((args: ReadonlyArray<string>) => Result.Result<string, string>) | undefined
@@ -233,8 +273,15 @@ export const githubEvents = (input: {
       actor: review.author?.login,
     })
   }
+  const self = selfAccount()
+  let skippedOwn = 0
   for (const comment of decoded.success.comments) {
     if (Date.parse(comment.createdAt) <= since) continue
+    // Our own progress comment is not a finding. Skipped at emit so it never costs a pass or a card.
+    if (sameAuthor(comment.author?.login, self)) {
+      skippedOwn += 1
+      continue
+    }
     events.push({
       id: "github:comment:" + comment.id,
       kind: "comment",
@@ -244,6 +291,15 @@ export const githubEvents = (input: {
       actor: comment.author?.login,
     })
   }
+  if (skippedOwn > 0)
+    console.log(
+      "factory: " +
+        input.record.id +
+        " skipped " +
+        String(skippedOwn) +
+        " github comment(s) authored by " +
+        String(self),
+    )
   const checkEvent = checkEvents({
     checks: decoded.success.statusCheckRollup ?? [],
     head: decoded.success.headRefOid,
@@ -521,6 +577,9 @@ const issueEvent = (issue: typeof LinearIssue.Type): WatchEvent => ({
     identifier: issue.identifier,
     title: issue.title,
     priority: issue.priority ?? 0,
+    // The timestamp this event was emitted FOR. A skip that compares the event's payload can be
+    // checked later against the write list; one that re-reads the issue at dispatch drifts.
+    updatedAt: issue.updatedAt,
     ...(issue.description === undefined ? {} : { description: issue.description }),
   },
   provenance: provenanceOf({
@@ -548,34 +607,79 @@ const issueEvent = (issue: typeof LinearIssue.Type): WatchEvent => ({
  * independently so "there is work but no event" cannot wait for a pass to notice it.
  *
  * @param input - the workstream, timestamp, and optional Linear reader.
- * @returns the ids appended by this read.
+ * @returns what this read queued, and how much the ignore pattern suppressed.
  */
+/**
+ * What a poll queued, and how much it suppressed under the workstream's ignore pattern.
+ *
+ * The count is returned rather than stored: a poll-time write to make a counter look tidy is the
+ * wrong trade, and the number has one reader at one moment.
+ */
+export interface OpenSetQueued {
+  readonly queued: ReadonlyArray<string>
+  readonly suppressed: number
+  readonly kind: string | null
+}
+
 export const queueOpenSet = async (input: {
   readonly id: string
   readonly at: string
   readonly home?: string | undefined
   readonly runLinear?: ((args: ReadonlyArray<string>) => Result.Result<string, string>) | undefined
-}): Promise<ReadonlyArray<string>> => {
+}): Promise<OpenSetQueued> => {
   const record = await readWorkstream({ id: input.id, home: input.home })
-  if (record === undefined || record.linearProjectId === undefined) return []
+  if (record === undefined || record.linearProjectId === undefined)
+    return { queued: [], suppressed: 0, kind: null }
   // Check the local queue before touching Linear. A pending task already owns the next pass;
   // a network read that cannot change that decision is pure wall time.
   const pending = (await readEvents({ id: input.id, home: input.home })).some(
     (event) => event.status === "pending" && event.kind === "task",
   )
-  if (pending) return []
+  if (pending) return { queued: [], suppressed: 0, kind: null }
   const open = openProjectIssues({ record, runLinear: input.runLinear })
-  if (open === undefined) return []
-  const candidates = open
-    .filter((item) => !linearIssueHeld(item))
+  if (open === undefined) return { queued: [], suppressed: 0, kind: null }
+  // The cursor is dropped on purpose: every open issue is work until Done, which is not the same
+  // as "this issue was updated since the last poll". Retiring an event therefore needs the cursor
+  // moved by hand (`factory event retire` does it) and, when a workstream's own Linear writes are
+  // what refills the queue, the ignore pattern below. Without that pattern nothing filters an
+  // already-dismissed open issue, because `linearEvents` — the function that applies the cursor —
+  // is not the path this poll takes.
+  const pattern = record.ignore?.kind
+  // Our own Linear writes are not new work. The cursor cannot tell 'someone else updated this'
+  // from 'we commented on it a second ago', which is how one event was dispatched 934 times; a
+  // pass-reported write with the API's id is the evidence the cursor lacks.
+  const writes = await latestLinearWrites({ id: input.id, home: input.home })
+  const ourEcho = (issue: { readonly identifier: string; readonly updatedAt: string }): boolean =>
+    writes.some(
+      (write) =>
+        write.issue === issue.identifier && Date.parse(issue.updatedAt) <= Date.parse(write.at),
+    )
+  const eligible = open.filter((item) => !linearIssueHeld(item) && !ourEcho(item))
+  const candidates = eligible
     .sort(
       (left, right) =>
         linearPriorityRank(left) - linearPriorityRank(right) ||
         Date.parse(left.updatedAt) - Date.parse(right.updatedAt),
     )
     .map((issue) => ({ ...issueEvent(issue), status: "pending" as const }))
+  const matched =
+    pattern === undefined
+      ? candidates
+      : candidates.filter((event) => !ignoredKind(pattern, event.id))
+  // The project's own state is the authority on an issue being open, not our log.
+  const closed = await retireClosedIssues({
+    record,
+    open,
+    pending: (await readEvents({ id: input.id, home: input.home })).filter(
+      (event) => event.status === "pending",
+    ),
+    at: input.at,
+    home: input.home,
+  })
+  if (closed.length > 0)
+    console.log("factory: " + input.id + " retired " + closed.length + " closed issue event(s)")
   const appended: Array<string> = [
-    ...(await appendEvents({ id: input.id, events: candidates, home: input.home })),
+    ...(await appendEvents({ id: input.id, events: matched, home: input.home })),
   ]
   // A Linear event id is stable for the issue's whole life. If a previous pass consumed it but
   // the issue is still open, appending is a no-op and the open set would stay invisible. Re-arm
@@ -585,13 +689,17 @@ export const queueOpenSet = async (input: {
   appended.push(
     ...(await reopenEvents({
       id: input.id,
-      ids: candidates.map((event) => event.id),
-      events: candidates,
+      ids: matched.map((event) => event.id),
+      events: matched,
       at: input.at,
       home: input.home,
     })),
   )
-  return appended
+  return {
+    queued: appended,
+    suppressed: candidates.length - matched.length,
+    kind: pattern ?? null,
+  }
 }
 
 /**
@@ -611,6 +719,74 @@ export const resumesHold = (input: {
   input.choice !== undefined &&
   input.choice !== "defer"
 
+/**
+ * Whether an event id falls under an ignore pattern (`linear:issue:*`), or matches it exactly.
+ *
+ * One trailing `*` is the whole language: a pattern that cannot be reasoned about by eye is a
+ * mute with extra steps, and the failure mode of a mute is a lost ticket nobody can see.
+ */
+export const ignoredKind = (pattern: string, id: string): boolean => {
+  const trimmed = pattern.trim()
+  return trimmed.endsWith("*") ? id.startsWith(trimmed.slice(0, -1)) : id === trimmed
+}
+
+/**
+ * Whether the workstream's ignore pattern suppresses this event id.
+ *
+ * One predicate for every place an event can enter a pass: the open-set queue, the reopen
+ * that re-arms open issues, the dispatcher's pending set, and a manual `run`. An ignore that
+ * only filtered at queue time let an event queued before it run anyway — the record said
+ * 'suppresses linear:issue:*' and a Linear event ran, which is the defect it was meant to fix.
+ */
+/**
+ * Every pattern a workstream carries: one `kind`, or a list of `kinds`.
+ *
+ * A list is what lets a hold be scoped to an event set — nine events waiting on a human, eighteen
+ * ordinary passes still runnable — instead of parking the whole stream behind one prompt.
+ */
+export const ignorePatterns = (record: {
+  readonly ignore?:
+    | { readonly kind?: string | undefined; readonly kinds?: ReadonlyArray<string> | undefined }
+    | undefined
+}): ReadonlyArray<string> =>
+  record.ignore === undefined
+    ? []
+    : [
+        ...(record.ignore.kind === undefined ? [] : [record.ignore.kind]),
+        ...(record.ignore.kinds ?? []),
+      ]
+
+export const ignoredBy = (record: Parameters<typeof ignorePatterns>[0], eventId: string): boolean =>
+  ignorePatterns(record).some((pattern) => ignoredKind(pattern, eventId))
+
+/**
+ * Retire pending issue events the project no longer lists as open.
+ *
+ * The queue offered AUT-233 and AUT-205 for passes long after Linear had closed them: nothing
+ * compared a pending event against the issue's current state, so a closed ticket kept its slot.
+ * A successful read is required to act — a failed or partial read is not evidence of closure.
+ */
+export const retireClosedIssues = async (input: {
+  readonly record: { readonly id: string }
+  readonly open: ReadonlyArray<{ readonly id: string }>
+  readonly pending: ReadonlyArray<{ readonly id: string; readonly kind: string }>
+  readonly at: string
+  readonly home?: string | undefined
+}): Promise<ReadonlyArray<string>> => {
+  const openIds = new Set(input.open.map((issue) => "linear:issue:" + issue.id))
+  const closed = input.pending
+    .filter((event) => event.kind === "issue" && event.id.startsWith("linear:issue:"))
+    .filter((event) => !openIds.has(event.id))
+  if (closed.length === 0) return []
+  await consumeEvents({
+    id: input.record.id,
+    ids: closed.map((event) => event.id),
+    retire: { at: input.at },
+    home: input.home,
+  })
+  return closed.map((event) => event.id)
+}
+
 export const linearEvents = (input: {
   readonly record: Workstream
   readonly allOpen?: boolean | undefined
@@ -619,10 +795,13 @@ export const linearEvents = (input: {
   const open = openProjectIssues(input)
   if (open === undefined) return []
   const since = Date.parse(input.record.cursors.linear || "1970-01-01T00:00:00.000Z")
+  const pattern = input.record.ignore?.kind
   return open
     .filter(
       (issue) =>
-        (input.allOpen === true || Date.parse(issue.updatedAt) > since) && !linearIssueHeld(issue),
+        (input.allOpen === true || Date.parse(issue.updatedAt) > since) &&
+        !linearIssueHeld(issue) &&
+        (pattern === undefined || !ignoredKind(pattern, "linear:issue:" + issue.id)),
     )
     .sort(
       (left, right) =>
@@ -770,6 +949,18 @@ export interface WatchOutcome {
  * @param input - the workstream, worker command, timestamp, and optional source overrides.
  * @returns the appended event ids and the pass outcomes.
  */
+/** The head a check event is about: the payload names it `headSha` or `headRefOid`. */
+const headOfEvent = (event: {
+  readonly payload?: unknown
+  readonly headSha?: string | undefined
+}): string | undefined => {
+  const payload = event.payload as
+    | { readonly headSha?: unknown; readonly headRefOid?: unknown }
+    | undefined
+  const value = payload?.headSha ?? payload?.headRefOid ?? event.headSha
+  return typeof value === "string" ? value : undefined
+}
+
 export const watchOnce = async (input: {
   readonly id: string
   readonly worker?: string | undefined
@@ -803,7 +994,10 @@ export const watchOnce = async (input: {
     pendingTask || input.poll === false
       ? undefined
       : openProjectIssues({ record, runLinear: input.runLinear })
-  const queueable = open?.filter((issue) => !linearIssueHeld(issue)) ?? undefined
+  const queueable =
+    open?.filter(
+      (issue) => !linearIssueHeld(issue) && !ignoredBy(record, "linear:issue:" + issue.id),
+    ) ?? undefined
   // `watchOnce` must re-arm its own open set too, not rely on the daemon's extra tick: a CLI
   // watch once has no tick. A consumed id whose issue is still open is pending again here.
   if (queueable !== undefined) {
@@ -827,7 +1021,27 @@ export const watchOnce = async (input: {
           ...(await reportEvents({ record })),
           ...(await deskEvents({ record, home: input.home })),
         ]
-  const candidates = input.events ?? polled
+  // A claim is a promise about an event that may already be gone: a retire can land between the
+  // dispatcher's choice and the pass's start, and the pass then runs work a human declared
+  // unnecessary and leaves a receipt whose event is not in the queue. Re-check the claim against
+  // the live log; a claim with nothing left to run is reported rather than spent.
+  const claim =
+    input.events === undefined
+      ? undefined
+      : input.events.filter((event) =>
+          readExisting.some((row) => row.id === event.id && row.status === "pending"),
+        )
+  if (input.events !== undefined && claim !== undefined && claim.length === 0) {
+    console.log(
+      "factory: " +
+        input.id +
+        " claim dropped — " +
+        input.events.map((event) => event.id).join(", ") +
+        " is no longer pending (retired or consumed before the pass started)",
+    )
+    return { appended: [], passes: [] }
+  }
+  const candidates = claim ?? polled
   const staleDesk = readExisting
     .filter(
       (event) =>
@@ -918,14 +1132,29 @@ export const watchOnce = async (input: {
     const value = payload?.priority
     return typeof value === "number" ? linearPriorityRank({ priority: value }) : 5
   }
-  for (const event of [...queued.values()].sort(
-    (left, right) =>
-      priority(left.kind) - priority(right.kind) ||
-      issueRank(left) - issueRank(right) ||
-      Date.parse(left.at) - Date.parse(right.at),
-  )) {
+  // The dispatcher's choice is the pass's event, not a suggestion. Without this filter the
+  // loop re-ranked every pending row (review, comment, issue priority, then at) and ran a
+  // different event from the one the daemon logged and the fleet scheduler picked — log,
+  // receipt and `pending` named three different tickets for the same pass.
+  const chosen = claim === undefined ? undefined : new Set(claim.map((event) => event.id))
+  for (const event of [...queued.values()]
+    .filter((event) => chosen === undefined || chosen.has(event.id))
+    .sort(
+      (left, right) =>
+        priority(left.kind) - priority(right.kind) ||
+        issueRank(left) - issueRank(right) ||
+        Date.parse(left.at) - Date.parse(right.at),
+    )) {
     const previous = known.get(event.id)
-    if (previous?.status === "consumed") continue
+    // A consumed check at the head the record already shipped is still red: the row is one per
+    // signature, so re-arming it is the only way the work returns. Everything else consumed stays
+    // consumed — that is what a retirement means.
+    // The polled event is `check`; the work it derives is the `check-failed:<head>` task. Both
+    // shapes count here, or a consumed `check` returns early and the task is never derived.
+    const redAtShippedHead =
+      (event.kind === "check" || event.kind === "check-failed") &&
+      headOfEvent(event) === record.head
+    if (previous?.status === "consumed" && !redAtShippedHead) continue
     // A parent/conflict event whose base is already an ancestor of HEAD is satisfied by the
     // tree. It is not work; consume it without spending a pass, and record the moved base.
     if (event.kind === "parent" || event.kind === "merge-conflict") {
@@ -952,9 +1181,12 @@ export const watchOnce = async (input: {
         continue
       }
     }
-    // A build pass forwards through tickets. CI is a landing gate; a red check is not work
-    // until the workstream is ready to land, and a stale check-failed task is retired here.
-    if (record.phase === "build" && event.kind === "check-failed") {
+    // A build pass forwards through tickets, and CI on work still in flight is noise. But a red
+    // check at the head the record already shipped is not noise: it is the only signal that the
+    // last pass left the branch broken. Consuming it in build left permissions with eight failing
+    // checks, an empty queue and nobody told — the expensive version of the wrong answer.
+    const shippedRed = event.kind === "check-failed" && headOfEvent(event) === record.head
+    if (record.phase === "build" && event.kind === "check-failed" && !shippedRed) {
       if (previous === undefined)
         await appendEvent({
           id: input.id,

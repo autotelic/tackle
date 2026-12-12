@@ -324,6 +324,12 @@ export interface AttentionFields {
   readonly checkpoint: string | null
   readonly commit: string | null
   readonly lastPass: number | null
+  /** The branch head as the remote reports it now; undefined when the read failed. */
+  readonly remote?: string | null | undefined
+  /** Known reds: failing readiness checks plus pending check-failed events. */
+  readonly reds?: number | undefined
+  /** The instant this observation was taken; two heartbeats can otherwise disagree about running. */
+  readonly observedAt?: string | undefined
 }
 
 /**
@@ -333,15 +339,26 @@ export interface AttentionFields {
 export const attentionText = (input: AttentionFields): string =>
   [
     "factory " + input.id + " attention",
+    ...(input.observedAt === undefined ? [] : ["observed " + input.observedAt]),
     "phase " + input.phase,
     "running " + (input.runningPass === null ? "none" : "pass #" + input.runningPass),
     "pending " + input.pendingEvents,
     "next " + (input.nextEvent ?? "none"),
     "desk " + (input.desk ?? "none"),
     "held " + (input.held ?? "none"),
+    // `commit` is what the RECORD last saw at a ship, not what origin holds now. Named as an
+    // observation, with the remote read beside it: an operator who read "commit 450002f6" as the
+    // head concluded the work was five commits behind where it was.
     "checkpoint " + (input.checkpoint === null ? "none" : input.checkpoint.slice(0, 8)),
-    "commit " + (input.commit === null ? "none" : input.commit.slice(0, 8)),
+    "lastPassSha " + (input.commit === null ? "none" : input.commit.slice(0, 8)),
+    "remote " +
+      (input.remote === undefined
+        ? "unknown"
+        : input.remote === null
+          ? "none"
+          : input.remote.slice(0, 8)),
     "last " + (input.lastPass === null ? "none" : "pass #" + input.lastPass),
+    "reds " + (input.reds ?? 0),
     "next: factory status --json",
   ].join(" · ")
 
