@@ -84,7 +84,8 @@ const keyOf = (unit: Unit, kind: JoinKey): Option.Option<string> => {
  * hold for both. A join that does not ask for it (`census`, `reversal`) keeps
  * every declaration, because those ask what the repository CONTAINS.
  */
-export const fixtureData = (unit: Unit): boolean => unit.test && unit.kind === "const"
+export const fixtureData: Predicate.Predicate<Unit> = (unit) =>
+  unit.test && unit.kind === "const"
 
 /** A group of declarations one join put together. */
 export interface CandidateGroup {

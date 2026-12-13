@@ -13,8 +13,9 @@ const spec: ClusterRule = {
   // Shape equality is a fact, so an unjudged cluster is still worth reporting.
   onUnavailable: "report",
   questionnaire: collapseQuestionnaire,
-  // The claim is not "these read alike" -- that is the candidate. It is "these
-  // are one implementation written twice", which the identity Noul answers.
+  // The identity question is about the declarations, not their names: are they
+  // one implementation written twice? The shape is the candidate; the Noul
+  // answers the claim.
   identity: policy.duplicateImplementation.identity,
   nameOf: (cluster) => {
     const names = [...new Set(cluster.members.map((member) => member.name))]

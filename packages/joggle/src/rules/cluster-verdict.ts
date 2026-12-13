@@ -248,8 +248,11 @@ interface ShapeOnlyFacts {
  * without `--types` sends exactly the panel it always did; a run with it sends a
  * richer one and earns its own verdicts.
  */
-const declarationEvidence = (member: Unit, shapeOnly?: ShapeOnlyFacts | undefined): Schema.Json => {
-  const evidence = {
+const declarationEvidence = (
+  member: Unit,
+  shapeOnly: ShapeOnlyFacts | undefined,
+): Schema.Json => {
+  const base = {
     symbol: member.name,
     kind: member.kind,
     path: member.file,
@@ -258,10 +261,11 @@ const declarationEvidence = (member: Unit, shapeOnly?: ShapeOnlyFacts | undefine
     documented: member.doc !== undefined,
     doc: member.doc?.slice(0, policy.evidence.maxDocChars) ?? null,
     types: member.typeRefs,
-    ...(shapeOnly === undefined
-      ? {}
-      : { role: shapeOnly.role, importers: shapeOnly.importers }),
   }
+  const evidence =
+    shapeOnly === undefined
+      ? base
+      : { ...base, role: shapeOnly.role, importers: shapeOnly.importers }
   const facts = member.typeFacts
   if (facts === undefined) return evidence
   return {
@@ -339,7 +343,7 @@ export const collapseQuestionnaire: ClusterRule["questionnaire"] = ({
     const ids = yield* atoms.addAll(
       described.map((member, index) => declarationEvidence(member, shapeOnly?.[index])),
     )
-    const facts = yield* atoms.add({
+    const factsBase = {
       identical: cluster.identical,
       overlap: Number(cluster.overlap.toFixed(3)),
       relationship,
@@ -350,9 +354,12 @@ export const collapseQuestionnaire: ClusterRule["questionnaire"] = ({
       common_directory: commonDirectory(cluster.members.map((member) => member.file)),
       count: cluster.members.length,
       described: described.length,
-      ...(shapeOnly === undefined
-        ? {}
+    }
+    const facts = yield* atoms.add(
+      shapeOnly === undefined
+        ? factsBase
         : {
+            ...factsBase,
             // The context the identity question is missing on a shape-only
             // cluster: what these things ARE, and whether anything imports them.
             // A constant imported by no file, thirty times over, is a fixture or
@@ -362,8 +369,8 @@ export const collapseQuestionnaire: ClusterRule["questionnaire"] = ({
               imported_by_nothing: shapeOnly.filter((entry) => entry.importers === 0).length,
               of: shapeOnly.length,
             },
-          }),
-    })
+          },
+    )
     const refs = ids.map((id) => `atoms[${id}]`).join(", ")
     const criteria: Record<string, string> = {}
     described.forEach((member, index) => {
@@ -499,11 +506,11 @@ export const collapseQuestionnaire: ClusterRule["questionnaire"] = ({
           prescribed !== undefined && "label" in prescribed ? prescribed.label : undefined
         const prescription =
           prescribed !== undefined && "label" in prescribed
-            ? // SAFETY: the label is the model's choice among this vocabulary's own
-              // criteria, which DecisionModel validated before returning it, so the
-              // index is always a key of the table. `?? undefined` keeps an outside
-              // label a miss rather than a defect.
-              (duplicateVocabulary.prescription[
+            ? (duplicateVocabulary.prescription[
+                // SAFETY: the label is the model's choice among this vocabulary's own
+                // criteria, which DecisionModel validated before returning it, so the
+                // index is always a key of the table. `?? undefined` keeps an outside
+                // label a miss rather than a defect.
                 prescribed.label as keyof typeof duplicateVocabulary.prescription
               ] ?? undefined)
             : role === undefined || !("label" in role)
