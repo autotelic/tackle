@@ -292,10 +292,7 @@ export interface BenchCommandDeps {
   readonly msb?: Msb | undefined
   /** The module seams a test replaces; the real command uses these defaults. */
   readonly ensure?:
-    | ((
-        msb: Msb,
-        spec: BenchProps,
-      ) => Effect.Effect<BenchAttributes, MsbError | PortConflict>)
+    | ((msb: Msb, spec: BenchProps) => Effect.Effect<BenchAttributes, MsbError | PortConflict>)
     | undefined
   readonly bind?: typeof bindBench | undefined
   readonly read?: typeof readWorkstream | undefined
@@ -453,9 +450,9 @@ export const benchCommand = async (
     snapshots: { maxFilesystemStateMib: 64 },
   }
 
-  const attributes = await Effect.runPromise(
-    (deps.ensure ?? ensureBench)(msb, spec),
-  ).catch((cause) => fail("bench up: " + messageOf(cause)))
+  const attributes = await Effect.runPromise((deps.ensure ?? ensureBench)(msb, spec)).catch(
+    (cause) => fail("bench up: " + messageOf(cause)),
+  )
 
   const bound = await (deps.bind ?? bindBench)({
     id,
