@@ -3,8 +3,7 @@ import { defineRule } from "@oxlint/plugins";
 import type { ESTree } from "@oxlint/plugins";
 import { readField } from "../../shared/structural.ts";
 import { ancestorsOf } from "../../shared/ancestors.ts";
-
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$|\/test\//u;
+import { TEST_FILE_OR_DIR as TEST_FILE } from "../../shared/prose-sites.ts";
 
 /** Unwrap a tuple element to the type node it contributes to the annotation walk.
  *

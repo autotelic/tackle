@@ -2,7 +2,7 @@ import { defineRule } from "@oxlint/plugins";
 
 import type { ESTree } from "@oxlint/plugins";
 
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$|\/test\//u;
+import { TEST_FILE_OR_DIR as TEST_FILE } from "../../shared/prose-sites.ts";
 
 /**
  * Whether a call targets `Layer.provide`.

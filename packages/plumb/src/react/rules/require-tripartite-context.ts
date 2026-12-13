@@ -3,8 +3,7 @@ import { defineRule } from "@oxlint/plugins";
 import type { ESTree } from "@oxlint/plugins";
 
 import { isString } from "../../shared/structural.ts";
-
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
+import { TEST_FILE } from "../../shared/prose-sites.ts";
 
 /** The three required keys of a context value type. */
 const REQUIRED_KEYS = ["state", "actions", "meta"] as const;

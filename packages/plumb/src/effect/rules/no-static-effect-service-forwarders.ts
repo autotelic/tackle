@@ -5,8 +5,7 @@ import type { ESTree, SourceCode } from "@oxlint/plugins";
 import { ancestorsOf } from "../../shared/ancestors.ts";
 
 import { isString } from "../../shared/structural.ts";
-
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$|\/test\//u;
+import { TEST_FILE_OR_DIR as TEST_FILE } from "../../shared/prose-sites.ts";
 
 interface CallbackExpression {
 	expression: ESTree.Node;

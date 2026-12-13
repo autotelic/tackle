@@ -4,7 +4,7 @@ import type { ESTree, SourceCode } from "@oxlint/plugins";
 
 import { ABSENCE_TYPE, TAGGED_REASON } from "../absence-shape.ts";
 import { ancestorsOf } from "../../shared/ancestors.ts";
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$|\/test\//u;
+import { TEST_FILE_OR_DIR as TEST_FILE } from "../../shared/prose-sites.ts";
 
 /** Whether the member chain ends in the Option namespace, e.g. `Option` or `O`.
  *

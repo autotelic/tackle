@@ -2,8 +2,8 @@ import { defineRule } from "@oxlint/plugins";
 
 import type { ESTree } from "@oxlint/plugins";
 import { isRecordObject, isString } from "../shared/structural.ts";
+import { TEST_FILE } from "../shared/prose-sites.ts";
 
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
 const IMPOSSIBLE_MESSAGE =
 	/(?:never\s+happen|impossible|unreachable|invariant|cannot\s+happen|can'?t\s+happen|unexpected\s+state|not\s+possible)/iu;
 

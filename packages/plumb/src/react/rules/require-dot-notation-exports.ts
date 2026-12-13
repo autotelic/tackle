@@ -3,10 +3,9 @@ import { defineRule } from "@oxlint/plugins";
 import type { ESTree } from "@oxlint/plugins";
 
 import { isString } from "../../shared/structural.ts";
+import { TEST_FILE } from "../../shared/prose-sites.ts";
 
 import { hookFamily, isProviderName } from "../role.ts";
-
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
 
 /**
  * Whether a component family (a Provider plus a useXxx hook sharing one family

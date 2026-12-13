@@ -3,8 +3,7 @@ import { defineRule } from "@oxlint/plugins";
 import type { ESTree, SourceCode } from "@oxlint/plugins";
 
 import { getAllComments } from "../shared/structural.ts";
-
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
+import { TEST_FILE } from "../shared/prose-sites.ts";
 
 interface CommentLike {
 	type: string;

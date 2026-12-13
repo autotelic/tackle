@@ -3,10 +3,9 @@ import { defineRule } from "@oxlint/plugins";
 import type { ESTree } from "@oxlint/plugins";
 import { childNodes } from "../../shared/child-nodes.ts";
 import { readField } from "../../shared/structural.ts";
+import { TEST_FILE } from "../../shared/prose-sites.ts";
 
 const PREDICATE_NAME = /^is[A-Z]/u;
-
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
 
 /** True for a logical chain (>= 2 operands) whose every leaf is a domain-predicate call.
  *

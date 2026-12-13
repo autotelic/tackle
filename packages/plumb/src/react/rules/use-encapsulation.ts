@@ -4,10 +4,9 @@ import type { ESTree } from "@oxlint/plugins";
 
 import { ancestorsOf } from "../../shared/ancestors.ts";
 import { readField } from "../../shared/structural.ts";
+import { TEST_FILE } from "../../shared/prose-sites.ts";
 
 import { isProviderName } from "../role.ts";
-
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
 
 /** Pattern identifying custom hooks (names starting with `use`). */
 const HOOK_PATTERN = /^use/u;

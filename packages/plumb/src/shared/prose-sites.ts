@@ -6,6 +6,10 @@ import { type CommentLike, type NodeFieldValue, isString } from "./structural.ts
  * purpose: the test asserts that the rule reports it. */
 export const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
 
+/** A spec file, or a file under a `test/` directory. A rule that reasons about
+ * production code skips both. */
+export const TEST_FILE_OR_DIR = /\.(?:test|spec)\.[cm]?[jt]sx?$|\/test\//u;
+
 /** Prose a person reads in a source file: a comment, or a string literal. */
 export interface ProseSite {
 	readonly text: string;

@@ -2,6 +2,8 @@ import { defineRule } from "@oxlint/plugins";
 
 import type { ESTree } from "@oxlint/plugins";
 
+import { TEST_FILE } from "../shared/prose-sites.ts";
+
 /** Single words whose bare grep hits span unrelated subsystems (the `create` problem). */
 const GENERIC_TERMS: ReadonlySet<string> = new Set([
 	"create",
@@ -41,8 +43,6 @@ const GENERIC_TERMS: ReadonlySet<string> = new Set([
 	"temp",
 	"tmp",
 ]);
-
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
 
 /** Split an identifier into its words across camelCase and separators.
  *

@@ -3,8 +3,7 @@ import { defineRule } from "@oxlint/plugins";
 import type { ESTree, SourceCode } from "@oxlint/plugins";
 
 import { ancestorsOf } from "../shared/ancestors.ts";
-
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
+import { TEST_FILE } from "../shared/prose-sites.ts";
 
 /** Module-scope mutable bindings (let/var) a function must not reach for. */
 interface ModuleState {

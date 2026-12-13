@@ -6,6 +6,9 @@ export * from "./env.ts"
 export * from "./preview.ts"
 export * from "./capability.ts"
 export * from "./bench.ts"
+export * from "./pool.ts"
+export * from "./environment.ts"
+export * from "./kernel.ts"
 export * from "./golden.ts"
 export * from "./conversation.ts"
 export * from "./session.ts"
@@ -22,6 +25,9 @@ export * from "./models.ts"
 
 import { Layer } from "effect"
 import { BenchProviderWith } from "./backends.ts"
+import { BenchPoolProvider } from "./pool.ts"
+import { EnvironmentProvider } from "./environment.ts"
+import { KernelProvider } from "./kernel.ts"
 import { ConversationProvider } from "./conversation.ts"
 import { MacbookProvider } from "./macbook.ts"
 import { ModelsProvider } from "./models.ts"
@@ -37,6 +43,9 @@ export const providers = (input: {
 }) =>
   Layer.mergeAll(
     BenchProviderWith(engines(input)),
+    BenchPoolProvider(input.msb),
+    EnvironmentProvider(input.msb),
+    KernelProvider(),
     GoldenProvider(input.msb),
     ConversationProvider(),
     MacbookProvider(),

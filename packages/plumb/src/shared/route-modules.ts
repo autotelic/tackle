@@ -2,6 +2,7 @@ import { extname, relative, resolve } from "node:path"
 
 import type { OptionRecord } from "./rule-options.ts"
 import { isString } from "./structural.ts"
+import { TEST_FILE } from "./prose-sites.ts"
 
 /*
  * Remix flat-route identity, shared by the rules that reason about nesting and modal names.
@@ -24,8 +25,6 @@ export const ROUTE_MODULE_EXTENSIONS: ReadonlyArray<string> = [
   ".md",
   ".mdx",
 ]
-
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u
 
 const ROUTES_MARKER = "/app/routes/"
 

@@ -3,6 +3,7 @@ import { defineRule } from "@oxlint/plugins";
 import type { ESTree } from "@oxlint/plugins";
 
 import { firstOptionRecord } from "../../shared/rule-options.ts";
+import { TEST_FILE } from "../../shared/prose-sites.ts";
 
 import {
 	decodeUiManifest,
@@ -26,8 +27,6 @@ import {
  */
 
 const RULE_ID = "plumb-ui/no-deprecated-parts";
-
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
 
 const CACHE = new Map<string, UiManifest | undefined>();
 

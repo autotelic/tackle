@@ -2,9 +2,9 @@ import { defineRule } from "@oxlint/plugins";
 
 import type { ESTree } from "@oxlint/plugins";
 
-const NONDETERMINISTIC_MEMBERS = new Set(["getRandomValues", "random", "randomUUID", "now"]);
+import { TEST_FILE_OR_DIR as TEST_FILE } from "../shared/prose-sites.ts";
 
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$|\/test\//u;
+const NONDETERMINISTIC_MEMBERS = new Set(["getRandomValues", "random", "randomUUID", "now"]);
 
 function memberChain(node: ESTree.Node): string[] {
 	if (node.type === "MemberExpression" && !node.computed) {

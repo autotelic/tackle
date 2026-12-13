@@ -3,8 +3,7 @@ import { defineRule } from "@oxlint/plugins";
 import type { ESTree } from "@oxlint/plugins";
 import { ABSENCE_TYPE, OPTION_HIDES_REASON, TAGGED_REASON } from "../absence-shape.ts";
 import { ancestorsOf } from "../../shared/ancestors.ts";
-
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
+import { TEST_FILE } from "../../shared/prose-sites.ts";
 
 type FunctionWithReturnType = ESTree.ArrowFunctionExpression | ESTree.Function;
 

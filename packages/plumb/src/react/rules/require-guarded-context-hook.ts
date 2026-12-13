@@ -3,10 +3,9 @@ import { defineRule } from "@oxlint/plugins";
 import type { ESTree } from "@oxlint/plugins";
 
 import { ancestorsOf } from "../../shared/ancestors.ts";
+import { TEST_FILE } from "../../shared/prose-sites.ts";
 
 import { isHookName } from "../role.ts";
-
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
 
 /**
  * Whether a custom context hook that reads context must be reported for

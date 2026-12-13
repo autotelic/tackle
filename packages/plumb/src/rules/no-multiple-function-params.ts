@@ -5,8 +5,7 @@ import type { ESTree, SourceCode } from "@oxlint/plugins";
 import { readField } from "../shared/structural.ts";
 
 import { ancestorsOf } from "../shared/ancestors.ts";
-
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
+import { TEST_FILE } from "../shared/prose-sites.ts";
 
 const DEFAULT_MAX_PARAMS = 1;
 

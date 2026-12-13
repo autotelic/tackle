@@ -3,8 +3,7 @@ import { defineRule } from "@oxlint/plugins";
 import type { ESTree } from "@oxlint/plugins";
 import { firstOptionRecord } from "../shared/rule-options.ts";
 import { isRecordObject, isString } from "../shared/structural.ts";
-
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
+import { TEST_FILE } from "../shared/prose-sites.ts";
 
 /** Generic built-in errors: untyped, prose-only, and invisible to tag-based handling. */
 const BUILTIN_ERRORS: ReadonlySet<string> = new Set([

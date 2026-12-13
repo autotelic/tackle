@@ -5,8 +5,7 @@ import type { ESTree, SourceCode } from "@oxlint/plugins";
 import { ancestorsOf } from "../shared/ancestors.ts";
 
 import { isString } from "../shared/structural.ts";
-
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
+import { TEST_FILE } from "../shared/prose-sites.ts";
 
 type DeclaredVariable = ReturnType<SourceCode["getDeclaredVariables"]>[number];
 

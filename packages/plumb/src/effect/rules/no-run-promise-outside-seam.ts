@@ -4,8 +4,7 @@ import type { ESTree } from "@oxlint/plugins";
 
 import { isString } from "../../shared/structural.ts";
 import { firstOptionRecord } from "../../shared/rule-options.ts";
-
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$|\/test\//u;
+import { TEST_FILE_OR_DIR as TEST_FILE } from "../../shared/prose-sites.ts";
 
 /** The modules that export the Effect namespace itself, not a managed runtime. */
 const EFFECT_MODULE = /^effect(?:\/Effect)?$/u;
