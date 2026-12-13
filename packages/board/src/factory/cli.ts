@@ -6,6 +6,7 @@ import { rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { parseArgs } from "node:util"
+import { Effect } from "effect"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { adopt } from "./adopt.ts"
@@ -100,6 +101,11 @@ import {
 } from "./preview.ts"
 import { ignoredBy, watchOnce } from "./watch.ts"
 import { doctor, doctorJson, renderDoctor } from "./doctor.ts"
+import { defaultPortRange, ensureBench, type BenchAttributes } from "../provider/bench.ts"
+import { makeMsb, msbRunner, type Msb, type MsbError } from "../provider/msb.ts"
+import { leasePort, type PortConflict } from "../provider/ports.ts"
+import { recordOf, upsertRoute } from "../provider/routes.ts"
+import type { BenchProps } from "../provider/spec.ts"
 
 const usage = [
   "factory — adopt in-flight work as durable workstreams",
@@ -150,7 +156,10 @@ const usage = [
   "  factory link --id <id> --linear-url <https://linear.app/...>",
   "  factory guard [--path <dir>]",
   "  factory worker --id <id> --worker <command|intercom:session>",
+  "  factory bench up --id <id> [--bench <name>] --golden <golden> [--image <image>] [--backend local|archil|e2b] [--arch arm64|amd64] [--port <n>] [--domain <d>] [--env-file <path>] [--seed <cmd> ...] [--boot <cmd> ...] [--front-door <guest:app>] [--cpus <n>] [--memory <mib>] [--root-disk <mib>]",
+  "      forks or leases the bench, installs its env, seeds and boots it, then binds the workstream and writes the route",
   "  factory bench --id <id> --bench <name> [--backend local|archil|e2b] [--arch arm64|amd64] --port <n> [--domain <d>]",
+  "      bind only: records a bench the control repo already deployed",
   "  factory room --id <id> --room <room-id> --room-root <path>",
   "  factory cursor --id <id> --github <iso> --linear <iso>",
   "  factory budget --id <id> [--passes-per-phase <n>] [--wall-minutes <n>]",
@@ -249,6 +258,236 @@ const slug = (value: string): string =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/gu, "-")
     .replace(/^-|-$/gu, "") || "workstream"
+
+/**
+ * Parse a bench env file without ever printing a value.
+ *
+ * The file is the same KEY=VALUE contract `benches/seed.sh` sources. Values are secrets often
+ * enough that a malformed line is reported by line number only; a decoded map is passed to the
+ * provider, which encodes it out of argv.
+ */
+export const parseBenchEnv = (text: string): Record<string, string> => {
+  const env: Record<string, string> = {}
+  for (const [index, raw] of text.split("\n").entries()) {
+    const line = raw.replace(/\r$/u, "").trim()
+    if (line === "" || line.startsWith("#")) continue
+    const separator = line.indexOf("=")
+    if (separator <= 0) throw new Error("line " + (index + 1) + " is not KEY=VALUE")
+    const key = line.slice(0, separator).trim()
+    if (!/^[A-Z_][A-Z0-9_]*$/u.test(key))
+      throw new Error("line " + (index + 1) + " has an invalid key")
+    env[key] = line.slice(separator + 1)
+  }
+  return env
+}
+
+const messageOf = (cause: unknown): string =>
+  cause instanceof Error
+    ? cause.message
+    : typeof cause === "object" && cause !== null && "message" in cause
+      ? String((cause as { readonly message: unknown }).message)
+      : String(cause)
+
+export interface BenchCommandDeps {
+  readonly msb?: Msb | undefined
+  /** The module seams a test replaces; the real command uses these defaults. */
+  readonly ensure?:
+    | ((
+        msb: Msb,
+        spec: BenchProps,
+      ) => Effect.Effect<BenchAttributes, MsbError | PortConflict>)
+    | undefined
+  readonly bind?: typeof bindBench | undefined
+  readonly read?: typeof readWorkstream | undefined
+  readonly route?: typeof upsertRoute | undefined
+}
+
+/**
+ * `factory bench up` ensures a bench before it binds; `factory bench` stays the bind-only form
+ * for a bench the control repo already deployed.
+ *
+ * A bench is still not one per workstream: `--bench` defaults to the workstream id but may name
+ * any sandbox. The port is leased by the provider unless the caller fixes one.
+ */
+export const benchCommand = async (
+  argv: ReadonlyArray<string>,
+  deps: BenchCommandDeps = {},
+): Promise<void> => {
+  const up = argv[0] === "up"
+  const parsed = parseArgs({
+    args: up ? argv.slice(1) : argv,
+    options: {
+      id: { type: "string" },
+      bench: { type: "string" },
+      golden: { type: "string" },
+      image: { type: "string" },
+      backend: { type: "string" },
+      arch: { type: "string" },
+      port: { type: "string" },
+      domain: { type: "string" },
+      "env-file": { type: "string" },
+      seed: { type: "string", multiple: true, default: [] },
+      boot: { type: "string", multiple: true, default: [] },
+      "front-door": { type: "string" },
+      cpus: { type: "string" },
+      memory: { type: "string" },
+      "root-disk": { type: "string" },
+    },
+    allowPositionals: false,
+  })
+  const { id } = parsed.values
+  if (id === undefined) return fail("bench needs --id (see factory --help)")
+  const bench = parsed.values.bench ?? id
+  const backend = parsed.values.backend ?? "local"
+  if (backend !== "local" && backend !== "archil" && backend !== "e2b")
+    return fail("bench --backend is local, archil or e2b")
+  const arch = parsed.values.arch ?? "arm64"
+  if (arch !== "arm64" && arch !== "amd64") return fail("bench --arch is arm64 or amd64")
+  const port = parsed.values.port === undefined ? undefined : Number(parsed.values.port)
+  if (port !== undefined && (!Number.isInteger(port) || port < 1 || port > 65_535))
+    return fail("bench --port must be between 1 and 65535")
+  const domain = parsed.values.domain
+
+  if (!up) {
+    if (port === undefined)
+      return fail("bench needs --port between 1 and 65535 (use `factory bench up` to lease one)")
+    const bound = await (deps.bind ?? bindBench)({
+      id,
+      bench: {
+        id: bench,
+        backend,
+        arch,
+        hostPort: port,
+        ...(domain === undefined ? {} : { domain }),
+      },
+    })
+    if (bound === undefined) return fail("WorkstreamNotFound")
+    console.log("factory: " + bound.id + " bench " + bench + " on " + backend + ":" + port)
+    return
+  }
+
+  const golden = parsed.values.golden
+  const msb = deps.msb ?? makeMsb({ runner: msbRunner() })
+  if (golden === undefined) {
+    // A stopped bench can be started without its golden; only a missing one needs a source.
+    const existing = await Effect.runPromise(msb.inspect(bench)).catch((cause) =>
+      fail("bench up: " + messageOf(cause)),
+    )
+    if (existing === undefined)
+      return fail("bench up needs --golden (the golden to fork or restore)")
+  }
+  const image = parsed.values.image ?? "node:26-bookworm"
+  const cpus = parsed.values.cpus === undefined ? 2 : Number(parsed.values.cpus)
+  if (!Number.isInteger(cpus) || cpus < 1) return fail("bench --cpus must be a positive integer")
+  const memoryMib = parsed.values.memory === undefined ? 2048 : Number(parsed.values.memory)
+  if (!Number.isInteger(memoryMib) || memoryMib < 1)
+    return fail("bench --memory must be a positive integer of MiB")
+  const rootDiskMib =
+    parsed.values["root-disk"] === undefined ? 8192 : Number(parsed.values["root-disk"])
+  if (!Number.isInteger(rootDiskMib) || rootDiskMib < 1)
+    return fail("bench --root-disk must be a positive integer of MiB")
+
+  let frontDoor: BenchProps["frontDoor"]
+  if (parsed.values["front-door"] !== undefined) {
+    const parts = parsed.values["front-door"].split(":")
+    const guestPort = Number(parts[0])
+    const appPort = Number(parts[1])
+    if (
+      parts.length !== 2 ||
+      !Number.isInteger(guestPort) ||
+      !Number.isInteger(appPort) ||
+      guestPort < 1 ||
+      guestPort > 65_535 ||
+      appPort < 1 ||
+      appPort > 65_535
+    )
+      return fail("bench --front-door is <guestPort:appPort>")
+    frontDoor = { guestPort, appPort }
+  }
+
+  let env: Record<string, string> | undefined
+  const envFile = parsed.values["env-file"]
+  if (envFile !== undefined) {
+    // oxlint-disable-next-line plumb-effect/no-try-catch -- the CLI reads its own input file and reports a refusal
+    try {
+      env = parseBenchEnv(await readFile(envFile, "utf8"))
+    } catch (cause) {
+      return fail("bench --env-file " + envFile + ": " + messageOf(cause))
+    }
+  }
+
+  // The lease is needed before ensureBench only when the env file must carry the published port:
+  // ensureBench writes /etc/bench/env.sh before it seeds, so CONSTRAINT_PORT cannot be added
+  // after it returns. Without an env file, the provider leases and returns the port itself.
+  let hostPort = port
+  if (env !== undefined && env["CONSTRAINT_PORT"] === undefined) {
+    if (hostPort === undefined) {
+      // oxlint-disable-next-line plumb-effect/no-try-catch -- a full lease range is a refusal the CLI prints
+      try {
+        hostPort = (await leasePort({ home: factoryHome(), id: bench, range: defaultPortRange }))
+          .port
+      } catch (cause) {
+        return fail("bench port lease: " + messageOf(cause))
+      }
+    }
+    env = { ...env, CONSTRAINT_PORT: String(hostPort) }
+  }
+
+  const record = await (deps.read ?? readWorkstream)({ id })
+  if (record === undefined) return fail("WorkstreamNotFound")
+
+  const spec: BenchProps = {
+    id: bench,
+    golden: golden ?? bench,
+    image,
+    repo: { url: record.repo, sha: record.head },
+    backend,
+    arch,
+    ...(hostPort === undefined ? {} : { hostPort }),
+    ...(domain === undefined ? {} : { domain }),
+    ...(env === undefined ? {} : { env }),
+    ...(parsed.values.seed.length === 0 ? {} : { seed: parsed.values.seed }),
+    ...(parsed.values.boot.length === 0 ? {} : { boot: parsed.values.boot }),
+    ...(frontDoor === undefined ? {} : { frontDoor }),
+    resources: { cpus, memoryMib, rootDiskMib },
+    snapshots: { maxFilesystemStateMib: 64 },
+  }
+
+  const attributes = await Effect.runPromise(
+    (deps.ensure ?? ensureBench)(msb, spec),
+  ).catch((cause) => fail("bench up: " + messageOf(cause)))
+
+  const bound = await (deps.bind ?? bindBench)({
+    id,
+    bench: {
+      id: bench,
+      backend,
+      arch,
+      hostPort: attributes.hostPort,
+      ...(domain === undefined ? {} : { domain }),
+    },
+  })
+  if (bound === undefined) return fail("WorkstreamNotFound")
+
+  // The route is the proxy's view of the bench, so it goes through the same recordOf/upsertRoute
+  // path as the stack provider. A bench that is up but not yet answering is retained without a
+  // row; the next reconcile writes it.
+  const route = recordOf({
+    id: bench,
+    backend,
+    preview:
+      backend === "local"
+        ? { kind: "hostPort", host: domain ?? "127.0.0.1", port: attributes.hostPort }
+        : { kind: "providerUrl", url: attributes.url },
+  })
+  if (route !== undefined)
+    await (deps.route ?? upsertRoute)(route).catch((cause) =>
+      console.error("factory: bench route not written: " + messageOf(cause)),
+    )
+  console.log(
+    "factory: " + bound.id + " bench " + bench + " up on " + backend + ":" + attributes.hostPort,
+  )
+}
 
 /**
  * One line per workstream; a busy or held record must not read as idle.
@@ -1409,41 +1648,7 @@ const main = async (argv: ReadonlyArray<string>): Promise<void> => {
   }
 
   if (command === "bench") {
-    const parsed = parseArgs({
-      args: argv.slice(1),
-      options: {
-        id: { type: "string" },
-        bench: { type: "string" },
-        backend: { type: "string" },
-        arch: { type: "string" },
-        port: { type: "string" },
-        domain: { type: "string" },
-      },
-      allowPositionals: false,
-    })
-    const { id, bench } = parsed.values
-    if (id === undefined || bench === undefined) return fail("bench needs --id and --bench")
-    const backend = parsed.values.backend ?? "local"
-    if (backend !== "local" && backend !== "archil" && backend !== "e2b")
-      return fail("bench --backend is local, archil or e2b")
-    const arch = parsed.values.arch ?? "arm64"
-    if (arch !== "arm64" && arch !== "amd64") return fail("bench --arch is arm64 or amd64")
-    const port = Number(parsed.values.port)
-    if (!Number.isInteger(port) || port < 1 || port > 65_535)
-      return fail("bench needs --port between 1 and 65535")
-    const domain = parsed.values.domain
-    const bound = await bindBench({
-      id,
-      bench: {
-        id: bench,
-        backend,
-        arch,
-        hostPort: port,
-        ...(domain === undefined ? {} : { domain }),
-      },
-    })
-    if (bound === undefined) return fail("WorkstreamNotFound")
-    console.log("factory: " + bound.id + " bench " + bench + " on " + backend + ":" + port)
+    await benchCommand(argv.slice(1))
     return
   }
 

@@ -46,7 +46,7 @@ export const benchAttributes = (
 const defaultBoot: ReadonlyArray<string> = ["supervisord -c /etc/supervisor/supervisord.conf"]
 
 /** The port range a bench leases from when the project does not fix one. */
-const defaultPortRange: PortRange = { start: 32100, end: 32200 }
+export const defaultPortRange: PortRange = { start: 32100, end: 32200 }
 
 const homeOf = (spec: BenchProps): string => spec.home ?? factoryHome()
 
