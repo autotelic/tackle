@@ -22,16 +22,32 @@ export interface ProxyHandle {
   readonly close: () => Promise<void>
 }
 
+/**
+ * Select a route from the exact Host header.
+ *
+ * The port is part of the identity, not decoration: two benches share the app's domain and differ
+ * by the port the reader dialled, and the app rebuilds OAuth URLs from the same header.
+ */
+export const routeForHostHeader = (
+  hostHeader: string,
+  routes: ReadonlyArray<Route>,
+): Route | undefined => {
+  const parsed = parseHostPort(hostHeader)
+  // A Host without a port is an ordinary HTTPS request on 443.
+  return pickRoute(parsed?.host ?? hostHeader, parsed?.port ?? 443, routes)
+}
+
 export const startProxy = (options: ProxyOptions): ProxyHandle => {
   const log = options.log ?? (() => {})
   const server = createServer({ key: options.key, cert: options.cert }, (incoming, outgoing) => {
     const hostHeader = String(incoming.headers.host ?? "")
     const parsed = parseHostPort(hostHeader)
     const host = parsed?.host ?? hostHeader
-    const route = pickRoute(host, options.routes())
+    const port = parsed?.port ?? 443
+    const route = routeForHostHeader(hostHeader, options.routes())
     if (route === undefined) {
       outgoing.writeHead(502, { "content-type": "application/json" })
-      outgoing.end(JSON.stringify({ error: "no bench for host", host }))
+      outgoing.end(JSON.stringify({ error: "no bench for host", host, port }))
       return
     }
     log(new Date().toISOString() + " " + hostHeader + " -> 127.0.0.1:" + route.port)

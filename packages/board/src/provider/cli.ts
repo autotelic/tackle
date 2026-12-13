@@ -4,7 +4,7 @@ import { Effect } from "effect"
 import { dnsmasqConfig, launchdPlist, servePreviewDns, splitDnsInstructions } from "./dns.ts"
 import { ensureMacbook, observeMacbook, stopMacbook, type MacbookProps } from "./macbook.ts"
 import { startProxy } from "./proxy.ts"
-import { routesFor } from "./routes.ts"
+import { readRoutes, reprobeRoutes, routesFor, writeHostConfig } from "./routes.ts"
 
 /**
  * The operator commands the stack needs outside Alchemy: the live routes, the preview proxy, the
@@ -106,11 +106,22 @@ if (command === "routes") {
     }
   } else if (sub === "up" || sub === undefined) {
     const mac = await Effect.runPromise(ensureMacbook(props))
+    await writeHostConfig({ domain: mac.domain, proxyPort: mac.proxyPort }, props.home)
+    const before = await readRoutes(props.home)
+    const live = await reprobeRoutes(props.home)
     console.log(
       "stack host up: " + mac.id + " proto " + mac.domain + " on :" + String(mac.proxyPort),
     )
     console.log("  proxy    " + mac.proxy + " (" + mac.plist + ")")
     console.log("  dns      " + mac.dns + " (" + mac.resolver + ")")
+    console.log(
+      "  routes   " +
+        String(live.length) +
+        " live" +
+        (before.length === live.length
+          ? ""
+          : ", " + String(before.length - live.length) + " dead removed"),
+    )
     if (mac.dns === "needs-root") console.error(mac.install)
   } else {
     fail("host commands: up | status | down")

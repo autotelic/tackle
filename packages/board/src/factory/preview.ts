@@ -9,7 +9,11 @@
  *
  * - The URL is absolute and uses the bench's domain when the record carries placement, else the
  *   tailnet's own MagicDNS name. A preview is for a reader on another device; a loopback URL is
- *   a preview of nothing they can reach.
+ *   a preview of nothing they can reach. When `stack host up` recorded a proxy, the URL names its
+ *   public port; the route still points at the bench's own port.
+ * - Placement is an environment. A bench-bound workstream already carries the host port a reader
+ *   dials, so it needs no host-services `EnvironmentRecord`; that record remains the source for
+ *   the older non-bench stack.
  * - There is no token here. A dev token minted by this module would be a second credential
  *   authority beside the stack's capability resolver; the app's own auth and the route are the
  *   facts the preview owns. The CLI still accepts `--token-command` so old commands parse, but
@@ -28,7 +32,7 @@ import { mkdir, readFile, readdir, unlink, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { discoverTailnet } from "../tailnet.ts"
 import { hostPortOf } from "./ports.ts"
-import { removeRoute, upsertRoute, type RouteRecord } from "../provider/routes.ts"
+import { readHostConfig, removeRoute, upsertRoute, type RouteRecord } from "../provider/routes.ts"
 import {
   downHostServices,
   environmentDir,
@@ -77,6 +81,11 @@ export interface PreviewOptions {
   readonly pin?: boolean | undefined
   /** Injected in tests: the host to bind to when the record carries no bench domain. */
   readonly host?: string | undefined
+  /**
+   * The machine proxy's public port. Defaults to the port `stack host up` recorded; when neither
+   * exists the URL names the bench port directly.
+   */
+  readonly proxyPort?: number | undefined
   readonly now?: string | undefined
   /** Injected in tests: whether the route answers; the default probes the UI port. */
   readonly probe?: ((record: RouteRecord) => Promise<boolean>) | undefined
@@ -182,8 +191,24 @@ export const createPreview = async (options: PreviewOptions): Promise<Preview> =
   const workstream = await readWorkstream({ id: options.id, home: options.home })
   if (workstream === undefined) throw new PreviewRefused(`no workstream record for ${options.id}`)
 
-  const environment = await readEnvironment({ id: options.id, home: options.home })
-  const service = uiServiceOf(environment, options.id)
+  // A bench is its own environment: placement already carries the port a reader dials, so a
+  // host-services `EnvironmentRecord` (a different, older stack) must not be required for it.
+  const benchPort = workstream.bench?.hostPort
+  let port: number
+  if (
+    benchPort !== undefined &&
+    Number.isInteger(benchPort) &&
+    benchPort >= 1 &&
+    benchPort <= 65_535
+  ) {
+    port = benchPort
+  } else {
+    const environment = await readEnvironment({ id: options.id, home: options.home })
+    const service = uiServiceOf(environment, options.id)
+    port = hostPortOf(workstream) ?? service.port
+  }
+  if (!Number.isInteger(port) || port < 1 || port > 65535)
+    throw new PreviewRefused(`workstream ${options.id} has no usable host port`)
 
   const host =
     workstream.bench?.domain ??
@@ -192,9 +217,12 @@ export const createPreview = async (options: PreviewOptions): Promise<Preview> =
   if (host === undefined || host === "")
     throw new PreviewRefused("no tailnet address for this machine; is tailscale up?")
 
-  const port = hostPortOf(workstream) ?? service.port
-  if (!Number.isInteger(port) || port < 1 || port > 65535)
-    throw new PreviewRefused(`workstream ${options.id} has no usable host port`)
+  const proxyPort = options.proxyPort ?? (await readHostConfig(options.home))?.proxyPort
+  if (
+    proxyPort !== undefined &&
+    (!Number.isInteger(proxyPort) || proxyPort < 1 || proxyPort > 65_535)
+  )
+    throw new PreviewRefused(`proxy port must be a valid port, got ${String(proxyPort)}`)
 
   const now = options.now ?? new Date().toISOString()
   const idleTtlSeconds = options.idleTtlSeconds ?? DEFAULT_IDLE_TTL_SECONDS
@@ -202,13 +230,15 @@ export const createPreview = async (options: PreviewOptions): Promise<Preview> =
     throw new PreviewRefused(`idle TTL must be a positive number of seconds, got ${idleTtlSeconds}`)
 
   const pinned = options.pin ?? false
-  const url = routeUrl(host, port)
+  // The route is the upstream (bench host and port); the URL is what a reader opens. A configured
+  // machine proxy is the public door, so the URL names its port while the row keeps the bench's.
+  const url = routeUrl(host, proxyPort ?? port)
   const written = await upsertRoute(
     {
       id: options.id,
       host,
       port,
-      url,
+      url: routeUrl(host, port),
       backend: workstream.bench?.backend ?? "local",
       updatedAt: now,
     },

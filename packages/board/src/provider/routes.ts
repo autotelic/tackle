@@ -154,6 +154,72 @@ export const removeRoute = async (id: string, home = factoryHome()): Promise<voi
     )
   })
 
+export interface ReprobeRoutesOptions {
+  /** Injected in tests; the default probes each local row's loopback port. */
+  readonly probe?: ((record: RouteRecord) => Promise<boolean>) | undefined
+}
+
+/**
+ * Re-probe the whole table and drop every row whose port no longer answers.
+ *
+ * `upsertRoute` heals the row it was asked to write, but a bench that dies without a reconcile
+ * leaves a route nothing revisits. Host-up is the periodic observer: one locked read, every row
+ * probed, and the survivors written once. A preview record may not exist for the dead row, so
+ * this must not go through the preview surface.
+ *
+ * @returns the rows that still answer, so a caller can report the ones removed.
+ */
+export const reprobeRoutes = async (
+  home = factoryHome(),
+  options: ReprobeRoutesOptions = {},
+): Promise<ReadonlyArray<RouteRecord>> =>
+  withRoutesLock(home, async () => {
+    const rows = await readRoutes(home)
+    const probe = options.probe ?? routeAnswers
+    const answers = await Promise.all(rows.map((row) => probe(row)))
+    const kept = rows.filter((_row, index) => answers[index])
+    await writeRoutes(kept, home)
+    return kept
+  })
+
+/**
+ * The machine's proxy facts, written by `stack host up`.
+ *
+ * `createPreview` needs the public proxy port to record one URL for every reader; without it the
+ * only reachable URL is the bench port itself. The file is not a route: it describes the listener
+ * that reads the routes, so it lives beside them and is ignored when malformed.
+ */
+export interface HostConfig {
+  readonly domain: string
+  readonly proxyPort: number
+}
+
+export const hostConfigFile = (home = factoryHome()): string => join(home, "host.json")
+
+export const readHostConfig = async (home = factoryHome()): Promise<HostConfig | undefined> => {
+  const text = await readFile(hostConfigFile(home), "utf8").catch(() => undefined)
+  if (text === undefined) return undefined
+  try {
+    const value = JSON.parse(text) as unknown
+    if (value === null || typeof value !== "object") return undefined
+    const config = value as { readonly domain?: unknown; readonly proxyPort?: unknown }
+    if (typeof config.domain !== "string" || typeof config.proxyPort !== "number") return undefined
+    if (!Number.isInteger(config.proxyPort) || config.proxyPort < 1 || config.proxyPort > 65_535)
+      return undefined
+    return { domain: config.domain, proxyPort: config.proxyPort }
+  } catch {
+    return undefined
+  }
+}
+
+export const writeHostConfig = async (config: HostConfig, home = factoryHome()): Promise<void> => {
+  const path = hostConfigFile(home)
+  await mkdir(dirname(path), { recursive: true })
+  const temporary = path + "." + process.pid + "." + randomUUID() + ".tmp"
+  await writeFile(temporary, JSON.stringify(config, null, 2) + "\n")
+  await rename(temporary, path)
+}
+
 /** The proxy's source: the live rows as routes, ignoring the bookkeeping fields. */
 export const routesFor = async (home = factoryHome()): Promise<ReadonlyArray<Route>> => {
   const rows = await readRoutes(home)

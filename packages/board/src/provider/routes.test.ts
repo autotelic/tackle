@@ -3,12 +3,15 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, test } from "vitest"
 import {
+  readHostConfig,
   readRoutes,
   recordOf,
   removeRoute,
+  reprobeRoutes,
   routeAnswers,
   routesFor,
   upsertRoute,
+  writeHostConfig,
 } from "./routes.ts"
 
 /** The fixture writes rows for ports nothing listens on; the probe is the one fact it stubs. */
@@ -91,6 +94,46 @@ test("removing a bench's route makes it stop resolving", () =>
     await upsertRoute(b, home, { probe: answers })
     await removeRoute("a", home)
     expect((await readRoutes(home)).map((row) => row.id)).toEqual(["b"])
+  }))
+
+test("re-probing the whole table removes every dead row in one pass", () =>
+  withHome(async (home) => {
+    const live = recordOf({
+      id: "live",
+      backend: "local",
+      preview: { kind: "hostPort", host: "app.test", port: 32100 },
+    })
+    const dead = recordOf({
+      id: "dead",
+      backend: "local",
+      preview: { kind: "hostPort", host: "app.test", port: 32200 },
+    })
+    const hosted = recordOf({
+      id: "hosted",
+      backend: "archil",
+      preview: { kind: "providerUrl", url: "https://8080-x.archil.app" },
+    })
+    if (live === undefined || dead === undefined || hosted === undefined) return
+    await upsertRoute(live, home, { probe: answers })
+    await upsertRoute(dead, home, { probe: answers })
+    await upsertRoute(hosted, home, { probe: answers })
+
+    const kept = await reprobeRoutes(home, {
+      probe: async (record) => record.id === "live" || record.backend !== "local",
+    })
+    expect(kept.map((row) => row.id)).toEqual(["live", "hosted"])
+    expect((await readRoutes(home)).map((row) => row.id)).toEqual(["live", "hosted"])
+  }))
+
+test("host config survives a round trip and malformed facts read as absent", () =>
+  withHome(async (home) => {
+    expect(await readHostConfig(home)).toBeUndefined()
+    await writeHostConfig({ domain: "apps.test", proxyPort: 32080 }, home)
+    expect(await readHostConfig(home)).toEqual({ domain: "apps.test", proxyPort: 32080 })
+
+    const { writeFileSync } = await import("node:fs")
+    writeFileSync(join(home, "host.json"), JSON.stringify({ domain: "x", proxyPort: 0 }))
+    expect(await readHostConfig(home)).toBeUndefined()
   }))
 
 test("a malformed route file reads as an empty table, never a crash", () =>

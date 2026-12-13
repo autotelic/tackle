@@ -15,7 +15,7 @@ import {
   sweepIdlePreviews,
   touchPreview,
 } from "../src/factory/preview.ts"
-import { readRoutes } from "../src/provider/routes.ts"
+import { readRoutes, writeHostConfig } from "../src/provider/routes.ts"
 import {
   environmentDir,
   environmentFile,
@@ -92,6 +92,119 @@ const makeWorkstream = async (input: {
   await writeFile(environmentFile({ id: input.id, home: input.home }), JSON.stringify(environment))
   return environment
 }
+
+/** A workstream with placement and no host-services environment record at all. */
+const makeBenchOnly = async (input: {
+  readonly home: string
+  readonly id: string
+  readonly bench: BenchPlacement
+}): Promise<void> => {
+  const path = join(input.home, "trees", input.id)
+  await mkdir(path, { recursive: true })
+  const reserved = await reservePortBlock({
+    record: recordFor(input.id, path),
+    home: input.home,
+  })
+  await writeWorkstream({
+    record: { ...reserved, bench: input.bench },
+    home: input.home,
+    control: true,
+  })
+}
+
+test("a bench-bound workstream previews without a host environment record", async () => {
+  const home = await mkdtemp(join(tmpdir(), "factory-preview-"))
+  try {
+    await makeBenchOnly({
+      home,
+      id: "bench-only",
+      bench: {
+        id: "bench-only",
+        backend: "local",
+        arch: "arm64",
+        hostPort: 32100,
+        domain: "apps.test",
+      },
+    })
+    const preview = await createPreview({
+      id: "bench-only",
+      home,
+      probe: answers,
+      now: clock.iso(43200000),
+    })
+    expect(preview.host).toBe("apps.test")
+    expect(preview.port).toBe(32100)
+    expect(preview.url).toBe("https://apps.test:32100")
+    expect(await readRoutes(home)).toEqual([
+      {
+        id: "bench-only",
+        backend: "local",
+        host: "apps.test",
+        port: 32100,
+        url: "https://apps.test:32100",
+        updatedAt: clock.iso(43200000),
+      },
+    ])
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test("a configured proxy gives the preview its public URL without moving the route", async () => {
+  const home = await mkdtemp(join(tmpdir(), "factory-preview-"))
+  try {
+    await makeWorkstream({
+      home,
+      id: "one",
+      bench: {
+        id: "one",
+        backend: "local",
+        arch: "arm64",
+        hostPort: 32100,
+        domain: "apps.test",
+      },
+    })
+    const direct = await createPreview({
+      id: "one",
+      home,
+      probe: answers,
+      now: clock.iso(43200000),
+    })
+    expect(direct.url).toBe("https://apps.test:32100")
+
+    await writeHostConfig({ domain: "apps.test", proxyPort: 32080 }, home)
+    const proxied = await createPreview({
+      id: "one",
+      home,
+      probe: answers,
+      now: clock.iso(43210000),
+    })
+    expect(proxied.url).toBe("https://apps.test:32080")
+    expect(proxied.port).toBe(32100)
+    // The route still probes and forwards to the bench's own port; only the reader's URL changes.
+    expect(await readRoutes(home)).toEqual([
+      {
+        id: "one",
+        backend: "local",
+        host: "apps.test",
+        port: 32100,
+        url: "https://apps.test:32100",
+        updatedAt: clock.iso(43210000),
+      },
+    ])
+
+    const overridden = await createPreview({
+      id: "one",
+      home,
+      proxyPort: 32081,
+      probe: answers,
+      now: clock.iso(43220000),
+    })
+    expect(overridden.url).toBe("https://apps.test:32081")
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
 
 test("a preview uses the bench's domain and host port, and writes one route row", async () => {
   const home = await mkdtemp(join(tmpdir(), "factory-preview-"))

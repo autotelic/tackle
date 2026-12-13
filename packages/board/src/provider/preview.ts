@@ -35,6 +35,12 @@ export const parseHostPort = (
   return { host: value.slice(0, index), port }
 }
 
-/** The proxy's lookup. Exact host only; the app owns its subdomains, the ledger its hosts. */
-export const pickRoute = (host: string, routes: ReadonlyArray<Route>): Route | undefined =>
-  routes.find((route) => route.host === host)
+/**
+ * The proxy's lookup. Exact host and port: two benches on one machine share the app's domain and
+ * differ by their published port, so a host-only lookup routes both to whichever row came first.
+ */
+export const pickRoute = (
+  host: string,
+  port: number,
+  routes: ReadonlyArray<Route>,
+): Route | undefined => routes.find((route) => route.host === host && route.port === port)
