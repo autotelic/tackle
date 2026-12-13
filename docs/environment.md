@@ -149,6 +149,13 @@ the earlier host-services path:
 os-level port search, no per-factory broker. ADR 0021's provider-neutral interface is not a
 stepping stone in the current tree; it was deleted with the Docker seam (ADR 0028).
 
+An app bench keeps its services inside the sandbox. Postgres and Redis are the bench's own, and
+the project's `env` map becomes `/etc/bench/env.sh`; the map's values are names read from the
+host environment, never literals in the control repo. `DATABASE_URL` names the workstream's
+`factory_<slug>` database and stays the same across the golden and its forks, because a fork
+inherits the golden's data and the KEK that encrypted it. The provider adds `CONSTRAINT_PORT`
+from the leased host port; a project declares `hostPort` and never writes `CONSTRAINT_PORT`.
+
 The broker's rule — one place chooses a host port — survives as intent, not as a current
 mechanism: the stack takes the port from the declaration instead of allocating it, and the port
 block still does the allocation on the board's host-services path.

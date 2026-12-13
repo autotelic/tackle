@@ -9,15 +9,15 @@ contract; this is the reasoning behind it.
 
 The image is a stock `node:26.13.0-bookworm` plus four decisions:
 
-| path                                | what it is                                            |
-| ----------------------------------- | ----------------------------------------------------- |
-| `/usr/local/bin/frontdoor`          | the only process bound to the published port          |
-| `/usr/local/bin/bench-seed`         | idempotent database creation, migrate, dump, seed     |
-| `/etc/supervisor/conf.d/bench.conf` | four programs, started in priority order              |
-| `/etc/bench/env.sh`                 | **not baked**; written by the host at bench creation  |
-| `/repo`, `/store`                   | **not baked**; cloned and installed at bench creation |
-| `/var/lib/postgresql/17/main`       | the cluster, initialized at image build               |
-| `/var/log/bench`, `/var/lib/bench`  | program logs and the dump-restored marker             |
+| path                                | what it is                                                |
+| ----------------------------------- | --------------------------------------------------------- |
+| `/usr/local/bin/frontdoor`          | the only process bound to the published port              |
+| `/usr/local/bin/bench-seed`         | idempotent database creation, migrate, dump, seed         |
+| `/etc/supervisor/conf.d/bench.conf` | four programs, started in priority order                  |
+| `/etc/bench/env.sh`                 | **not baked**; written by the host from the project's env |
+| `/repo`, `/store`                   | **not baked**; cloned and installed at bench creation     |
+| `/var/lib/postgresql/17/main`       | the cluster, initialized at image build                   |
+| `/var/log/bench`, `/var/lib/bench`  | program logs and the dump-restored marker                 |
 
 The repo is cloned at creation, not baked, for the same reason the secrets are: an image
 that contains one bench's code cannot be the image for the next bench, and an image that
@@ -29,6 +29,15 @@ supervisord is the one boot command. Its four programs start in the order the be
 them — Postgres, Redis, app, front door — but priority orders starts, not readiness. The
 app is allowed to lose the race with Postgres; `autorestart` plus a high `startretries`
 makes that a slow boot, not a crash loop. Every program logs to `/var/log/bench`.
+
+Boot matters in both directions. The golden must run it: a fork inherits the golden's
+running supervisor, so the app is up in a fork because it was already up in the golden; the
+fork itself does not boot. The host still rewrites `/etc/bench/env.sh` on each fork, reading
+the project's names from the host environment, and re-runs the seed so the OAuth redirect
+rows follow that fork's leased port. `DATABASE_URL` names the workstream's
+`factory_<slug>` database — the same name in the golden and every fork, because a fork
+inherits the golden's Postgres data — and the KEK is the one the dump was seeded under, or
+the inherited ciphertext cannot be read.
 
 ## One port, and a front door that survives restarts
 
@@ -60,7 +69,9 @@ after a restart reaches the new app process with no stale pipe.
 
 The app has an internal port (`3000`) and an external port (`CONSTRAINT_PORT`). In the
 bench image the external port is 8080; behind the factory's port block it is the
-workstream's leased port. The app's OAuth clients were captured with redirect URIs that
+workstream's leased port. The provider writes `CONSTRAINT_PORT` into the environment file
+from that lease; the workstream declares `hostPort`, and a project never sets
+`CONSTRAINT_PORT` itself. The app's OAuth clients were captured with redirect URIs that
 name `:3000`, because that is where the app ran when the dump was taken. A browser following
 such a URI after creation would be sent to a port the bench does not publish.
 

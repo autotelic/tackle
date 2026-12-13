@@ -41,7 +41,7 @@ and loads; that is the default and is unchanged.
 Docker is the builder, not the runtime: the `Golden` resource creates the sandbox from the image
 once msb has it. Use `amd64` only for a remote host that requires it.
 
-## Creation is not boot
+## Creation, seed, then boot
 
 The image's only command is supervisord. Creation is a separate prepare phase, run before
 the first boot:
@@ -54,12 +54,21 @@ the first boot:
    the effective pnpm is the repo's. A repo with unapproved build scripts fails here
    (`ERR_PNPM_IGNORED_BUILDS`) until it lists them under `ignoredBuiltDependencies` (or
    approves them) — the creation step must not assume a clean install;
-4. write `/etc/bench/env.sh` from the host, mode 0600, using `env.sh.example` as the
-   contract;
-5. run `/usr/local/bin/bench-seed` with `BENCH_DUMP` and `BENCH_SEED=1` for a new bench;
-6. snapshot the sandbox, then let the boot contract run.
+4. write `/etc/bench/env.sh` from the project's `env` map, mode 0600, using
+   `env.sh.example` as the contract. The values come from the host environment: a project
+   names `DATABASE_URL`, `REDIS_URL`, `FASDENTIFY_DOMAIN` and the KEK/session/OAuth
+   variables, and carries no value of its own. `CONSTRAINT_PORT` is not a project entry;
+   the provider adds it from the leased port;
+5. run `/usr/local/bin/bench-seed` with `BENCH_DUMP` and `BENCH_SEED=1` for a new bench.
+   `DATABASE_URL` names the workstream's `factory_<slug>` database, and the KEK must match
+   the key the dump was seeded under;
+6. boot the supervisor. The golden is warm — process and data — when it is snapshotted.
 
-A fork of that snapshot is the normal wake. The seed is not on the wake path.
+A fork of that snapshot is the normal wake. It inherits the golden's running processes
+(supervisor, Postgres, Redis, app and front door) and its seeded database; a fork does not
+run `boot`. The host still rewrites `/etc/bench/env.sh` and re-runs `bench-seed` so the
+fork's OAuth redirect URIs follow its own leased port. The bench `env` omits
+`BENCH_SEED`/`BENCH_DUMP`, so that pass does not re-seed the application rows.
 
 The measured numbers are the rationale for the rest of this file: a snapshot takes ~0.3s
 and a fork ~1.1s, so waking is cheap enough to be ordinary, while an app cold boot is ~33s.
@@ -76,6 +85,11 @@ supervisord is the one command a bench runs:
 /usr/bin/supervisord -c /etc/supervisor/supervisord.conf -n
 ```
 
+That is the image's CMD, which stays in the foreground. The stack's boot command is the same
+program without `-n`, because `msb exec` returns when the command does and supervisord
+daemonizes. A golden must actually run this boot: a fork inherits the golden's supervisor,
+so a golden that never booted leaves its fork with nothing running.
+
 It starts, in priority order, Postgres (5433), Redis (6379), the app (`tsx ./index.ts`) and
 the front door (8080). Every program is `autorestart=true`; an app crash is a restart, not
 a dead bench. Logs land in `/var/log/bench/*.log`.
@@ -84,8 +98,10 @@ a dead bench. Logs land in `/var/log/bench/*.log`.
 
 One port is published: **8080**. The front door listens there and forwards to the app on
 `127.0.0.1:3000`. Postgres and Redis bind loopback inside the sandbox and must never be
-published. The app's `PORT` is 3000; the outside world's port is 8080 (or a workstream's
-leased port, recorded as `CONSTRAINT_PORT`).
+published. The app's `PORT` is 3000; the outside world's port is 8080, or the workstream's
+leased port, which the provider records as `CONSTRAINT_PORT` when it writes the environment
+file. The project declares the workstream's port (`hostPort`); it never sets
+`CONSTRAINT_PORT` itself.
 
 The front door does not exit when the app is down. It accepts a connection, connects
 upstream, pipes both directions, and destroys the peer on close. Connections attempted
@@ -94,16 +110,21 @@ published port stable across the ~33s cold boot and across every supervisor rest
 
 ## Seed, port and redirect URIs
 
-`bench-seed` is idempotent:
+`bench-seed` is idempotent. It sources `/etc/bench/env.sh`, so the project's `env` must
+supply `DATABASE_URL`, `REDIS_URL`, `FASDENTIFY_DOMAIN` and the KEK/session/OAuth names;
+`CONSTRAINT_PORT` is the provider's, not the project's.
 
 - starts the cluster with `pg_ctlcluster` only when `pg_isready` says it is not running, and
   stops that cluster again before exiting so a snapshot never carries a live postmaster;
-- creates the database named by `DATABASE_URL` only when absent;
+- creates the database named by `DATABASE_URL` (`factory_<slug>`) only when absent. A fork
+  inherits the golden's cluster, so this is a no-op there;
 - runs `pnpm db:migrate`;
 - restores `$BENCH_DUMP` with PG 17's `pg_restore --no-owner --no-privileges --clean
   --if-exists`, once per dump identity (the dump is a whole state; migrations have already
-  made its schema, so the restore replaces rather than collides);
-- runs `pnpm db:seed` only when `BENCH_SEED=1`;
+  made its schema, so the restore replaces rather than collides). The golden carries the
+  dump; a fork's env omits `BENCH_DUMP`, so it keeps the inherited data;
+- runs `pnpm db:seed` only when `BENCH_SEED=1`. The golden sets it; the bench env does not,
+  so re-running the seed on a fork does not replay application rows;
 - rewrites `authorize_client_redirect_uri.redirect_uri` from `:3000` to
   `:$CONSTRAINT_PORT`.
 
