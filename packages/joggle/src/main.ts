@@ -38,7 +38,7 @@ import {
 } from "./census.ts"
 import { canonical } from "./canonical.ts"
 import { distributionJson, distributionOf, labelledJsonl, teacherLabelled } from "./labelling.ts"
-import { loadConfig, isEnabled, severityFor } from "./config.ts"
+import { loadConfig, isEnabled, severityFor, speaksAboutCandidate } from "./config.ts"
 import { layer as gitLayer, Service as Git } from "./git.ts"
 import { loadPlugins, withDefaults } from "./plugins.ts"
 import { policy } from "./policy.ts"
@@ -1148,6 +1148,24 @@ const calibrateCommand = Command.make(
         }> = []
         for (const rule of rules) {
           const planned = yield* rule.plan(workspace, everyFile, { config: ruleSet.effective, nodeTypes })
+          // The candidates `check` would report. The config's exceptions and a
+          // rule's configured paths are applied to the FINDING there, so a rule
+          // that plans everything still reports a path it is excepted at. Applied
+          // here too, and from the one predicate, so calibrate measures the
+          // questions a reader is actually asked: planned over `everyFile` with no
+          // exception, the sample carried 29 and 19 copies of `TEST_FILE` in
+          // `packages/plumb/**`, which this repository ignores wholesale.
+          //
+          // Planned rules only. A plain rule answers its own questions through
+          // the observer, whose events carry answers and no location, so there is
+          // nothing here to scope it by; that gap is named rather than guessed.
+          const candidates = planned.plans.filter((plan) =>
+            speaksAboutCandidate({
+              config: ruleSet.effective,
+              ruleId: rule.id,
+              files: plan.concerns,
+            }),
+          )
           // Chunked like the engine: one rule's candidates can exceed the
           // provider's token ceiling, so they travel in as many requests as fit.
           //
@@ -1178,7 +1196,7 @@ const calibrateCommand = Command.make(
               return [...left, ...right]
             })
           const answers: Array<DecisionAnswers | undefined> = []
-          for (const chunk of yield* chunkPlans(planned.plans, policy.decision.maxRequestChars)) {
+          for (const chunk of yield* chunkPlans(candidates, policy.decision.maxRequestChars)) {
             answers.push(...(yield* answerChunk(chunk.plans)))
           }
           const unreadable = answers.filter((answer) => answer === undefined).length
@@ -1189,7 +1207,7 @@ const calibrateCommand = Command.make(
           // because that pair must land on one side of the split. The per-atom
           // id would keep them apart; the state is what the question saw.
           const atomStore = yield* Atoms
-          const evidence = yield* Effect.forEach(planned.plans, (plan) =>
+          const evidence = yield* Effect.forEach(candidates, (plan) =>
             Effect.map(atomStore.values(plan.atoms), (values) =>
               Object.values(values).map(canonical).sort((left, right) => left.localeCompare(right)),
             ),
@@ -1204,7 +1222,7 @@ const calibrateCommand = Command.make(
           // the atoms the plan read. Two plans that read the same body in two
           // files share the fragments; they are one observation, not two votes.
           const observationsByDecision = new Map<string, Array<Observation>>()
-          planned.plans.forEach((plan, index) => {
+          candidates.forEach((plan, index) => {
             for (const [decision, labels] of Object.entries(plan.violations ?? {})) {
               const verdict = verdictOf(answers[index]?.[decision], labels)
               if (verdict === undefined) continue
@@ -1229,8 +1247,17 @@ const calibrateCommand = Command.make(
               }
             }
           })
-          const sample = planned.plans.slice(0, 3).map((plan) => plan.subject)
-          const note = rejected !== "" ? "provider rejected the answers: " + rejected : ""
+          const sample = candidates.slice(0, 3).map((plan) => plan.subject)
+          // Named, not silently trimmed: a candidate the config excepts is one no
+          // reader is asked about, and a sample that shrank without saying so
+          // would read as a quieter rule.
+          const excepted = planned.plans.length - candidates.length
+          const note = [
+            rejected !== "" ? "provider rejected the answers: " + rejected : "",
+            excepted === 0 ? "" : excepted + " candidate(s) the config excepts, not counted",
+          ]
+            .filter((part) => part !== "")
+            .join("; ")
           if (byDecision.size === 0) {
             out.push({
               rule: rule.id,

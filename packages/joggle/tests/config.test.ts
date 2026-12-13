@@ -1,5 +1,13 @@
 import { describe, expect, test } from "vitest"
-import { isEnabled, isIgnored, severityFor, unavailableFor, type JoggleConfig } from "../src/config.ts"
+import {
+  isEnabled,
+  isIgnored,
+  severityFor,
+  speaksAbout,
+  speaksAboutCandidate,
+  unavailableFor,
+  type JoggleConfig,
+} from "../src/config.ts"
 
 const config: JoggleConfig = {
   rules: {
@@ -65,5 +73,42 @@ describe("a repository's answers", () => {
   test("an empty config changes nothing", () => {
     expect(severityFor({}, "joggle/duplicate-meaning", "warn")).toBe("warn")
     expect(isIgnored({ config: {}, ruleId: "joggle/duplicate-meaning", path: "src/a.ts" })).toBe(false)
+  })
+
+  test("speak about a candidate when any of its files is in the config", () => {
+    // The one predicate `check` and `calibrate` both ask: the entries below are
+    // this repository's own (an excepted directory, and a rule limited to a
+    // path), so a candidate a reader never sees is a candidate the calibration
+    // sample does not count either.
+    const own: JoggleConfig = {
+      rules: { "joggle/bundle-dot-notation": { severity: "error", paths: ["services/ui/**"] } },
+      ignore: [{ path: "packages/plumb/**" }],
+    }
+    // The 48 copies of `TEST_FILE` in plumb's rule files: a directory-wide
+    // exception with no rule named, and the candidate carries nothing else.
+    expect(
+      speaksAboutCandidate({
+        config: own,
+        ruleId: "joggle/duplicate-implementation",
+        files: ["packages/plumb/src/ui/rules/no-off-token-color.ts"],
+      }),
+    ).toBe(false)
+    // A duplicate names every copy, and one file the rule may speak at is enough
+    // to report it there.
+    expect(
+      speaksAboutCandidate({
+        config: own,
+        ruleId: "joggle/duplicate-implementation",
+        files: ["packages/plumb/src/a.ts", "packages/joggle/src/roles.ts"],
+      }),
+    ).toBe(true)
+    // A rule configured for one path speaks nowhere else, on either command.
+    const narrowed = "joggle/bundle-dot-notation"
+    expect(speaksAbout({ config: own, ruleId: narrowed, path: "services/ui/a.ts" })).toBe(true)
+    expect(speaksAbout({ config: own, ruleId: narrowed, path: "packages/joggle/a.ts" })).toBe(false)
+    // The two compose: an exception wins over a path the rule is configured for.
+    expect(
+      speaksAbout({ config: own, ruleId: "joggle/duplicate-meaning", path: "packages/plumb/src/a.ts" }),
+    ).toBe(false)
   })
 })

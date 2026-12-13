@@ -285,6 +285,40 @@ export const appliesAt: Predicate.Predicate<RuleAt> = ({ config, ruleId, path })
   return paths === undefined || paths.some((glob) => matchesGlob({ glob, subject: path }))
 }
 
+/**
+ * Whether a repository's config lets a rule speak at this one location.
+ *
+ * The pair the report applies: `isIgnored` (the repository excepts it) and
+ * `appliesAt` (the rule is not configured for this path). A finding is reported
+ * at one location, so `check` asks this of `location.file`.
+ *
+ * It is written once because `calibrate` asks the same question of its
+ * candidates. That command planned over `everyFile` and applied no exception at
+ * all, so its sample carried candidates the repository had already scoped out --
+ * 29 and 19 copies of `TEST_FILE` in `packages/plumb/**`, which this
+ * repository's config ignores wholesale. A calibration that measures questions
+ * a reader never sees reports its own noise, not the rule's.
+ */
+export const speaksAbout: Predicate.Predicate<RuleAt> = (at) => !isIgnored(at) && appliesAt(at)
+
+/** A candidate, as the config sees it: a rule, and every file it is about. */
+export interface CandidateAt {
+  readonly config: JoggleConfig
+  readonly ruleId: string
+  readonly files: ReadonlyArray<string>
+}
+
+/**
+ * Whether a rule may speak about a candidate that names several files.
+ *
+ * A duplicate is reported at one of its members and names all of them, so the
+ * candidate is worth asking about when the repository could report it at ANY of
+ * its files. `check` filters the finding it produced; `calibrate` filters the
+ * plan before it is sent, and this is how the two arrive at one candidate set.
+ */
+export const speaksAboutCandidate = (input: CandidateAt): boolean =>
+  input.files.some((path) => speaksAbout({ config: input.config, ruleId: input.ruleId, path }))
+
 /** Whether a rule runs at all under this config. */
 export const isEnabled = (
   config: JoggleConfig,

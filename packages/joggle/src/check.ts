@@ -43,7 +43,7 @@ import {
   type RuleOutcome,
   type Scope,
 } from "./rule.ts"
-import { appliesAt, isEnabled, isIgnored, severityFor, unavailableFor, type JoggleConfig } from "./config.ts"
+import { isEnabled, severityFor, speaksAbout, unavailableFor, type JoggleConfig } from "./config.ts"
 import {
   StoredRun,
   WorkspaceError,
@@ -1271,10 +1271,13 @@ export const checkRepository = Effect.fn("joggle.check")(function* (options: Opt
     .map((entry) => ({ entry, severity: severityFor(options.config, entry.ruleId, entry.severity) }))
     .filter((item): item is { entry: Diagnostic; severity: import("./schema.ts").Severity } => item.severity !== "off")
     .map((item) => ({ ...item.entry, severity: item.severity }))
-    .filter((entry) => !isIgnored({ config: options.config, ruleId: entry.ruleId, path: entry.location.file }))
     // Scoped out by configuration: this rule is not configured to speak about
-    // this file. A finding, not a rule, is what gets scoped.
-    .filter((entry) => appliesAt({ config: options.config, ruleId: entry.ruleId, path: entry.location.file }))
+    // this file, or the repository excepts it. A finding, not a rule, is what
+    // gets scoped -- and `speaksAbout` is the same predicate `calibrate` filters
+    // its candidates by, so its sample is the set this command would report.
+    .filter((entry) =>
+      speaksAbout({ config: options.config, ruleId: entry.ruleId, path: entry.location.file }),
+    )
 
   // One site, one move. `reversal` proves what the judged rules also report --
   // a copy, a containment -- and the same location carrying both is one thing
