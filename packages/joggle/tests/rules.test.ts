@@ -21,11 +21,10 @@ it.effect("the report sorts by consequence, not by redundancy", () =>
     Effect.gen(function* () {
       const findings = (yield* plannedDiagnosticsOf(duplicateImplementation, workspace)).diagnostics
       expect(findings.length).toBe(1)
-      // Redundancy 0.9 gates it in; consequence level 0 ranks it last. Both
-      // facts survive, and they are different facts: this IS duplication, and it
-      // does NOT matter. Before this, the report sorted by the first one, which is
-      // how a spec re-implementing the function it tests ended up last.
-      expect(findings[0]?.score).toBeCloseTo(0)
+      // Redundancy 0.9 gates it in; consequence level 2 decides where it sorts.
+      // Both facts survive, and they are different facts: this IS duplication,
+      // and it matters some. Before this, the report sorted by the first one.
+      expect(findings[0]?.score).toBeCloseTo(2 / 3)
       expect(findings[0]?.judged).toBe(true)
     }).pipe(
       Effect.provide(
@@ -33,7 +32,7 @@ it.effect("the report sorts by consequence, not by redundancy", () =>
           verdict: choice("collapse", 0.9),
           canonical: choice("member_0", 0.8),
           redundant: noul(0.9),
-          consequence: rate(0),
+          consequence: rate(2),
         }),
       ),
     ),
@@ -78,7 +77,8 @@ it.effect("keep_variants and no_issue are both silence", () =>
     ["keep_variants", "no_issue"].map((verdict) =>
       withWorkspace((workspace) =>
         Effect.gen(function* () {
-          const findings = (yield* plannedDiagnosticsOf(duplicateImplementation, workspace)).diagnostics
+          const findings = (yield* plannedDiagnosticsOf(duplicateImplementation, workspace))
+            .diagnostics
           expect(findings.length).toBe(0)
         }).pipe(Effect.provide(modelStub({ verdict: choice(verdict, 0.9) }))),
       ),
@@ -97,7 +97,7 @@ it.effect("a non-decisive verdict is reported for review", () =>
         expect(entry.severity).toBe("info")
         expect(entry.help).toContain("For review")
       }
-    }).pipe(Effect.provide(modelStub({}))),
+    }).pipe(Effect.provide(modelStub({ consequence: rate(1) }))),
   ),
 )
 
@@ -142,9 +142,7 @@ it.effect("naming drift collapses to the spelling the model chose", () =>
       expect(findings.some((entry) => entry.message.includes("Profile"))).toBe(true)
       for (const entry of findings) expect(entry.judged).toBe(true)
     }).pipe(
-      Effect.provide(
-        modelStub({ verdict: choice("same_use_left", 0.85), one_concept: noul(0.9) }),
-      ),
+      Effect.provide(modelStub({ verdict: choice("same_use_left", 0.85), one_concept: noul(0.9) })),
     ),
   ),
 )
@@ -154,7 +152,10 @@ it("a pair that differs by one word is admitted, and the model decides", () => {
   // list of "words that do not count". `formatted` in the middle and `get` in
   // front are both admitted now; the model tells them apart.
   expect(
-    worthJudging({ one: "convertUtcDateToFormattedLocalizedDateTime", two: "convertUtcDateToLocalizedDateTime" }),
+    worthJudging({
+      one: "convertUtcDateToFormattedLocalizedDateTime",
+      two: "convertUtcDateToLocalizedDateTime",
+    }),
   ).toBe(true)
   // And a word that adds nothing is not a difference at all.
   expect(worthJudging({ one: "getUserProfile", two: "userProfile" })).toBe(true)
@@ -171,9 +172,7 @@ it.effect("two distinct concepts are silence", () =>
       const findings = (yield* plannedDiagnosticsOf(namingDrift, workspace)).diagnostics
       expect(findings.length).toBe(0)
     }).pipe(
-      Effect.provide(
-        modelStub({ verdict: choice("no_issue", 0.9), one_concept: noul(0.1) }),
-      ),
+      Effect.provide(modelStub({ verdict: choice("no_issue", 0.9), one_concept: noul(0.1) })),
     ),
   ),
 )

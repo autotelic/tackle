@@ -23,7 +23,9 @@ it("the margin is the gap the model left between two options", () => {
     }),
   ).toBeCloseTo(0.3)
   // One option has nothing to be uncertain between.
-  expect(marginOfAnswer({ label: "collapse", probabilities: { collapse: 1 }, confidence: 0.5 })).toBe(1)
+  expect(
+    marginOfAnswer({ label: "collapse", probabilities: { collapse: 1 }, confidence: 0.5 }),
+  ).toBe(1)
 })
 
 it("a yes/no answer is a verdict, not a ranking", () => {
@@ -47,19 +49,24 @@ it("an unmeasurable margin does not block a good answer", () => {
   expect(qualityOf({ score: 0.9, margin: 0.5, confidence: 0.4 }).quality).toBe("review")
 })
 
-it.effect("a provable finding degrades to unverified when the model says no", () =>
+it.effect("an answered no is a gate, not a missing fact", () =>
   withWorkspace((workspace) =>
     Effect.gen(function* () {
-      // Exact duplicates are a FACT, so this rule reports them either way -- but
-      // the reason is now on the finding instead of being overruled by a Choice
-      // that said `collapse`.
-      const findings = (yield* plannedDiagnosticsOf(duplicateImplementation, workspace)).diagnostics
-      expect(findings.length).toBe(1)
-      expect(findings[0]?.judged).toBe(false)
-      expect(findings[0]?.help).toContain("the yes/no question answered no")
+      // The claim is "one implementation would serve better", and the redundant
+      // Noul is that claim. Excluding tests/fixtures changed what this rule can
+      // say: exact shape proves the similarity, not the defect, so a measured no
+      // is a decision and not an absence a fact can survive.
+      const { diagnostics, drops } = yield* plannedDiagnosticsOf(duplicateImplementation, workspace)
+      expect(diagnostics).toEqual([])
+      expect(drops[0]?.stage).toBe("gated")
+      expect(drops[0]?.reason).toContain("answered no")
     }).pipe(
       Effect.provide(
-        modelStub({ verdict: spread({ collapse: 1 }), canonical: spread({ member_0: 1 }), redundant: noul(0.2) }),
+        modelStub({
+          verdict: spread({ collapse: 1 }),
+          canonical: spread({ member_0: 1 }),
+          redundant: noul(0.2),
+        }),
       ),
     ),
   ),
@@ -72,7 +79,11 @@ it.effect("a guessed finding disappears when the model says no", () =>
       expect(findings).toEqual([])
     }).pipe(
       Effect.provide(
-        modelStub({ verdict: spread({ collapse: 1 }), canonical: spread({ member_0: 1 }), redundant: noul(0.1) }),
+        modelStub({
+          verdict: spread({ collapse: 1 }),
+          canonical: spread({ member_0: 1 }),
+          redundant: noul(0.1),
+        }),
       ),
     ),
   ),

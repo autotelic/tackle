@@ -5,7 +5,7 @@ import { duplicateMeaning } from "../src/rules/duplicate-meaning.ts"
 import type { DropStage } from "../src/schema.ts"
 import { plannedDiagnosticsOf, type StubAnswer } from "../src/testing.ts"
 import { funnelNotes } from "../src/report.ts"
-import { modelStub, noul, withWorkspace } from "./support.ts"
+import { modelFailing, modelStub, noul, withWorkspace } from "./support.ts"
 
 const spread = (probabilities: Record<string, number>): StubAnswer => ({
   type: "choice",
@@ -27,7 +27,11 @@ it.effect("a decline is recorded as a decline", () =>
       expect(drops[0]?.subject.length).toBeGreaterThan(0)
     }).pipe(
       Effect.provide(
-        modelStub({ verdict: spread({ no_issue: 0.9 }), canonical: spread({ member_0: 1 }), redundant: noul(0.9) }),
+        modelStub({
+          verdict: spread({ no_issue: 0.9 }),
+          canonical: spread({ member_0: 1 }),
+          redundant: noul(0.9),
+        }),
       ),
     ),
   ),
@@ -43,26 +47,47 @@ it.effect("a failed gate is recorded as a gate, not as a decline", () =>
       expect(drops[0]?.reason).toContain("answered no")
     }).pipe(
       Effect.provide(
-        modelStub({ verdict: spread({ collapse: 1 }), canonical: spread({ member_0: 1 }), redundant: noul(0.1) }),
+        modelStub({
+          verdict: spread({ collapse: 1 }),
+          canonical: spread({ member_0: 1 }),
+          redundant: noul(0.1),
+        }),
       ),
     ),
   ),
 )
 
-it.effect("a fact-based rule reports rather than drops", () =>
+it.effect("an answered no gates the candidate instead of re-reporting it as a fact", () =>
   withWorkspace((workspace) =>
     Effect.gen(function* () {
-      // Exact duplicates are provable, so a failed gate downgrades the finding
-      // instead of removing it. Nothing is dropped, and the report says so.
+      // The rule's claim is a judgement now: exact shape proves the similarity,
+      // and the redundant Noul says whether one implementation would serve
+      // better. A no is a gate, so there is no unverified finding to stand on.
+      const { diagnostics, drops } = yield* plannedDiagnosticsOf(duplicateImplementation, workspace)
+      expect(diagnostics).toEqual([])
+      expect(stagesOf(drops)).toEqual(["gated"])
+    }).pipe(
+      Effect.provide(
+        modelStub({
+          verdict: spread({ collapse: 1 }),
+          canonical: spread({ member_0: 1 }),
+          redundant: noul(0.1),
+        }),
+      ),
+    ),
+  ),
+)
+
+it.effect("an unavailable judge still reports the fact", () =>
+  withWorkspace((workspace) =>
+    Effect.gen(function* () {
+      // No answer at all is different from an answer of no: the detector's
+      // shape equality is still a fact, and it is reported as unverified.
       const { diagnostics, drops } = yield* plannedDiagnosticsOf(duplicateImplementation, workspace)
       expect(diagnostics.length).toBe(1)
       expect(diagnostics[0]?.judged).toBe(false)
       expect(stagesOf(drops)).toEqual([])
-    }).pipe(
-      Effect.provide(
-        modelStub({ verdict: spread({ collapse: 1 }), canonical: spread({ member_0: 1 }), redundant: noul(0.1) }),
-      ),
-    ),
+    }).pipe(Effect.provide(modelFailing("TYPESAFE_API_KEY is not set"))),
   ),
 )
 

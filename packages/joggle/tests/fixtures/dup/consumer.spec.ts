@@ -1,7 +1,8 @@
 import { escapeCsv } from "./prod"
 
 // A spec that re-implements the function it tests. The assertions run against
-// this copy, so they pass whatever production does. This SHOULD be reported.
+// this copy, so they pass whatever production does. A Contract target: one of
+// these should be kept and imported by the other.
 function escapeCsvCopy(value: string | null): string {
   if (value === null || value === undefined) return ""
   const text = String(value)

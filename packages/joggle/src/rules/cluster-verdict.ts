@@ -96,6 +96,21 @@ export interface ClusterVerdict {
   readonly agreement: Quality
   /** Why it settled where it did, in one sentence. */
   readonly settled: string
+  /**
+   * The model's taxonomy answer, for rules that read intent from it.
+   *
+   * `collapse`, `keep_variants` or `no_issue`. The repair and the wording use
+   * it; a rule that gates on the measured consequence keeps this out of the
+   * gate so a confident ambiguity is not dropped for choosing the wrong word.
+   */
+  readonly verdict: string | undefined
+  /**
+   * The consequence level the model chose, as a level name rather than a rank.
+   *
+   * `undefined` when the question went unanswered, which is not the same as
+   * `no_difference`: an unanswered consequence cannot clear any floor.
+   */
+  readonly consequence: string | undefined
 }
 
 /**
@@ -134,7 +149,54 @@ export interface ClusterRule {
     readonly described: ReadonlyArray<Unit>
     readonly workspace: Workspace
   }) => Effect.Effect<Questionnaire<ClusterVerdict>, never, Atoms>
+  /**
+   * How this rule reads the identity answer.
+   *
+   * Absent for rules whose finding is a different claim. `duplicate-implementation`
+   * sets it because exact shape equality proves the similarity, not the defect:
+   * only the judgement can say whether these are one implementation written
+   * twice. The consequence answer bands the finding; it never gates it.
+   */
+  readonly identity?: IdentityPolicy | undefined
 }
+
+/**
+ * How a rule reads the identity answer.
+ *
+ * The identity question is the Noul -- "are these the same thing written
+ * repeatedly?" -- and it is the gate. The consequence answer is not: a small
+ * local win on a helper repeated six times is the compression this rule exists
+ * for, and gating on consequence drops exactly those.
+ */
+export interface IdentityPolicy {
+  /** Lowest consequence that reports at the rule's warning severity. */
+  readonly warnConsequence: string
+}
+
+/** A consequence level's position. */
+const consequenceRank = (level: string | undefined): number => {
+  if (level === undefined) return -1
+  const levels: ReadonlyArray<string> = duplicateVocabulary.consequenceLevels
+  return levels.indexOf(level)
+}
+
+/**
+ * The band a reported finding carries.
+ *
+ * The identity answer gates reporting; the consequence answer decides how
+ * loudly. `slightly_clearer` and `no_difference` are still reported -- the copies
+ * are one thing, and one implementation still serves -- they just sort last and
+ * do not warn. A two-member cluster gets no special band: `isString` repeated
+ * twice is the same compression target as six copies.
+ */
+export const consequenceSeverity = (input: {
+  readonly policy: IdentityPolicy
+  readonly verdict: ClusterVerdict
+  readonly ruleSeverity: Severity
+}): Severity =>
+  consequenceRank(input.verdict.consequence) >= consequenceRank(input.policy.warnConsequence)
+    ? input.ruleSeverity
+    : "info"
 
 /**
  * The members actually described to the model.
@@ -255,7 +317,16 @@ export const collapseQuestionnaire: ClusterRule["questionnaire"] = ({
     const criteria: Record<string, string> = {}
     described.forEach((member, index) => {
       criteria[`member_${index}`] =
-        `Keep member_${index}: ` + "`atoms[" + (ids[index] ?? "") + "]` — " + member.name + ", " + member.kind + ", in " + member.file + "."
+        `Keep member_${index}: ` +
+        "`atoms[" +
+        (ids[index] ?? "") +
+        "]` — " +
+        member.name +
+        ", " +
+        member.kind +
+        ", in " +
+        member.file +
+        "."
     })
     const note = describedNote(cluster, described)
     const resolved = resolvedNote(described)
@@ -267,10 +338,11 @@ export const collapseQuestionnaire: ClusterRule["questionnaire"] = ({
       decisions: {
         redundant: Decision.probability({
           instructions: [
-            `Are the ${cluster.members.length} declarations named by \`${refs}\` one thing written repeatedly? Each has a \`source\`.`,
-            "Answer yes only if a reader is worse off for there being more than one.",
-            // `resolved` belongs to the verdict/prescription panel, not this one: it pushes
-            // the instruction past the 400-character limit for one snap judgment.
+            `Are the ${cluster.members.length} declarations named by \`${refs}\` the same thing written repeatedly? Each has a \`source\`.`,
+            "Answer yes when keeping one and deleting the others loses nothing.",
+            "How much anyone would notice is a separate question.",
+            // `resolved` belongs to the canonical panel: putting it here pushed the
+            // instruction past the 400-character limit for one snap judgment.
           ]
             .filter((line) => line !== "")
             .join(" "),
@@ -285,14 +357,11 @@ export const collapseQuestionnaire: ClusterRule["questionnaire"] = ({
         }),
         verdict: Decision.classify({
           instructions: [
-            `What should happen to the declarations named by \`${refs}\`?`,
+            `Which declaration in \`${refs}\` should survive?`,
             cluster.identical
-              ? `They are syntactically identical, including property names and types.${note}`
-              : `They are up to ${Math.round(cluster.overlap * 100)}% structurally similar but not identical.${note}`,
-            "Choose `no_issue` when the similarity is coincidence rather than repetition.",
-            "Choose `keep_variants` when the repetition is deliberate, so one copy should not replace the other: a special case of a general routine, or a stable shape a framework requires.",
-            "Which operations this repository can actually make is already decided from the import graph and appears in the `prescription` options. Answer about intent, not about what is possible.",
-            resolved,
+              ? `They are syntactically identical.${note}`
+              : `They are up to ${Math.round(cluster.overlap * 100)}% structurally similar, not identical.${note}`,
+            "`collapse`: keep one, delete the rest. `keep_variants`: deliberate variants, keep all. `no_issue`: coincidence, change nothing.",
           ]
             .filter((line) => line !== "")
             .join("\n"),
@@ -311,7 +380,12 @@ export const collapseQuestionnaire: ClusterRule["questionnaire"] = ({
           criteria: duplicateVocabulary.consequenceLevels,
         }),
         canonical: Decision.classify({
-          instructions: `If one of them should be kept, which one? The declarations are \`${refs}\`. Choose the declaration that best fits this codebase's conventions, its location, and its name.`,
+          instructions: [
+            `If one should survive, which declaration in \`${refs}\`? Choose the one that best fits this codebase's conventions, location and name.`,
+            resolved,
+          ]
+            .filter((line) => line !== "")
+            .join("\n"),
           criteria,
         }),
         difference: Decision.classify({
@@ -352,82 +426,117 @@ export const collapseQuestionnaire: ClusterRule["questionnaire"] = ({
         }),
       },
       read: (answers) => {
-      const verdict = answers["verdict"]
-      if (verdict === undefined || !("label" in verdict)) return undefined
-      const redundant = answers["redundant"]
-      const redundancy =
-        redundant !== undefined && "probability" in redundant
-          ? redundant.probability
-          : (verdict.confidence ?? 1)
-      const role = answers["role"]
-      // The prescription is the model's answer; the table that used to derive it
-      // is gone. `prescriptionFor` remains for the unverified path and for tests.
-      const prescribed = answers["prescription"]
-      const prescriptionKind =
-        prescribed !== undefined && "label" in prescribed ? prescribed.label : undefined
-      const prescription =
-        prescribed !== undefined && "label" in prescribed
-          ? // SAFETY: the label is the model's choice among this vocabulary's own
-            // criteria, which DecisionModel validated before returning it, so the
-            // index is always a key of the table. `?? undefined` keeps an outside
-            // label a miss rather than a defect.
-            duplicateVocabulary.prescription[
-              prescribed.label as keyof typeof duplicateVocabulary.prescription
-            ] ?? undefined
-          : role === undefined || !("label" in role)
-            ? undefined
-            : prescriptionFor({ role: role.label, relationship })
-      // Ranked by consequence, gated by redundancy. A finding that does not
-      // matter is still a finding and still reported; it sorts last.
-      //
-      // The Score answers with a probability-weighted position on its levels, so
-      // the position is normalised onto [0, 1] -- the same range a Noul would
-      // have given, with the degrees kept.
-      const consequence = answers["consequence"]
-      const span = duplicateVocabulary.consequenceLevels.length - 1
-      const score =
-        consequence !== undefined && "rating" in consequence
-          ? span <= 0
+        const verdict = answers["verdict"]
+        if (verdict === undefined || !("label" in verdict)) return undefined
+        const redundant = answers["redundant"]
+        const redundancy =
+          redundant !== undefined && "probability" in redundant
+            ? redundant.probability
+            : (verdict.confidence ?? 1)
+        const role = answers["role"]
+        // The prescription is the model's answer; the table that used to derive it
+        // is gone. `prescriptionFor` remains for the unverified path and for tests.
+        const prescribed = answers["prescription"]
+        const prescriptionKind =
+          prescribed !== undefined && "label" in prescribed ? prescribed.label : undefined
+        const prescription =
+          prescribed !== undefined && "label" in prescribed
+            ? // SAFETY: the label is the model's choice among this vocabulary's own
+              // criteria, which DecisionModel validated before returning it, so the
+              // index is always a key of the table. `?? undefined` keeps an outside
+              // label a miss rather than a defect.
+              (duplicateVocabulary.prescription[
+                prescribed.label as keyof typeof duplicateVocabulary.prescription
+              ] ?? undefined)
+            : role === undefined || !("label" in role)
+              ? undefined
+              : prescriptionFor({ role: role.label, relationship })
+        // Ranked by consequence, gated by redundancy. A finding that does not
+        // matter is still a finding and still reported; it sorts last.
+        //
+        // The Score answers with a probability-weighted position on its levels, so
+        // the position is normalised onto [0, 1] -- the same range a Noul would
+        // have given, with the degrees kept.
+        const consequence = answers["consequence"]
+        const span = duplicateVocabulary.consequenceLevels.length - 1
+        const score =
+          consequence !== undefined && "rating" in consequence
+            ? span <= 0
+              ? 0
+              : consequence.rating / span
+            : redundancy
+        // The level NAME is what a rule gates on; the rank above is only for
+        // sorting. An unanswered question is `undefined`, not `no_difference`.
+        const consequenceLevel =
+          consequence !== undefined && "rating" in consequence
+            ? duplicateVocabulary.consequenceLevels[consequence.rating]
+            : undefined
+        const margin = marginOfAnswer(verdict)
+        const confidence = verdict.confidence ?? 1
+
+        // The difference between the copies, and the model's own read of the
+        // operation. The two together settle it, and their disagreement is
+        // reported rather than resolved.
+        const differenceAnswer = answers["difference"]
+        const difference =
+          differenceAnswer !== undefined &&
+          "label" in differenceAnswer &&
+          (differenceAnswer.label === "value" || differenceAnswer.label === "meaning")
+            ? differenceAnswer.label
+            : "unclear"
+        const operationAnswer = answers["operation"]
+        const proposed =
+          operationAnswer !== undefined &&
+          "label" in operationAnswer &&
+          (operationAnswer.label === "merge" || operationAnswer.label === "move")
+            ? operationAnswer.label
+            : undefined
+        const derived = derivedOperation({
+          candidate: "duplicated",
+          oneThing: redundancy,
+          difference,
+        })
+        const settled = settle({
+          derived,
+          proposed,
+          margin:
+            operationAnswer !== undefined && "label" in operationAnswer
+              ? marginOfAnswer(operationAnswer)
+              : 1,
+          confidence:
+            operationAnswer !== undefined && "confidence" in operationAnswer
+              ? operationAnswer.confidence
+              : undefined,
+        })
+
+        // `keep_variants` is a decision about the declarations; a decline is a
+        // decision about the question. Both suppress the finding, and only the
+        // second says the rule should not have asked.
+        if (verdict.label === "keep_variants" || declined(verdict.label)) {
+          return {
+            keep: undefined,
+            confidence,
+            score,
+            redundancy,
+            margin,
+            prescription,
+            prescriptionKind,
+            derived,
+            panel: panelFromAnswers(answers, { derived, agreement: "drop" }),
+            operation: undefined,
+            agreement: "drop" as const,
+            settled: "the model said " + verdict.label,
+            verdict: verdict.label,
+            consequence: consequenceLevel,
+          }
+        }
+        const canonical = answers["canonical"]
+        const index =
+          canonical === undefined || !("label" in canonical)
             ? 0
-            : consequence.rating / span
-          : redundancy
-      const margin = marginOfAnswer(verdict)
-      const confidence = verdict.confidence ?? 1
-
-      // The difference between the copies, and the model's own read of the
-      // operation. The two together settle it, and their disagreement is
-      // reported rather than resolved.
-      const differenceAnswer = answers["difference"]
-      const difference =
-        differenceAnswer !== undefined &&
-        "label" in differenceAnswer &&
-        (differenceAnswer.label === "value" || differenceAnswer.label === "meaning")
-          ? differenceAnswer.label
-          : "unclear"
-      const operationAnswer = answers["operation"]
-      const proposed =
-        operationAnswer !== undefined &&
-        "label" in operationAnswer &&
-        (operationAnswer.label === "merge" || operationAnswer.label === "move")
-          ? operationAnswer.label
-          : undefined
-      const derived = derivedOperation({ candidate: "duplicated", oneThing: redundancy, difference })
-      const settled = settle({
-        derived,
-        proposed,
-        margin: operationAnswer !== undefined && "label" in operationAnswer ? marginOfAnswer(operationAnswer) : 1,
-        confidence:
-          operationAnswer !== undefined && "confidence" in operationAnswer
-            ? operationAnswer.confidence
-            : undefined,
-      })
-
-      // `keep_variants` is a decision about the declarations; a decline is a
-      // decision about the question. Both suppress the finding, and only the
-      // second says the rule should not have asked.
-      if (verdict.label === "keep_variants" || declined(verdict.label)) {
+            : Number.parseInt(canonical.label.replace("member_", ""), 10)
         return {
-          keep: undefined,
+          keep: Number.isNaN(index) ? 0 : index,
           confidence,
           score,
           redundancy,
@@ -435,35 +544,17 @@ export const collapseQuestionnaire: ClusterRule["questionnaire"] = ({
           prescription,
           prescriptionKind,
           derived,
-          panel: panelFromAnswers(answers, { derived, agreement: "drop" }),
-          operation: undefined,
-          agreement: "drop" as const,
-          settled: "the model said " + verdict.label,
-        }
-      }
-      const canonical = answers["canonical"]
-      const index =
-        canonical === undefined || !("label" in canonical)
-          ? 0
-          : Number.parseInt(canonical.label.replace("member_", ""), 10)
-      return {
-        keep: Number.isNaN(index) ? 0 : index,
-        confidence,
-        score,
-        redundancy,
-        margin,
-        prescription,
-        prescriptionKind,
-        derived,
-        panel: panelFromAnswers(answers, {
+          panel: panelFromAnswers(answers, {
+            operation: settled.operation,
+            derived,
+            agreement: settled.quality,
+          }),
           operation: settled.operation,
-          derived,
           agreement: settled.quality,
-        }),
-        operation: settled.operation,
-        agreement: settled.quality,
-        settled: settled.reason,
-      }
+          settled: settled.reason,
+          verdict: verdict.label,
+          consequence: consequenceLevel,
+        }
       },
     }
   })
@@ -563,7 +654,6 @@ const memberList = (units: ReadonlyArray<Unit>): string => {
   return rest > 0 ? `${listed} and ${rest} more` : listed
 }
 
-
 /** Prescriptions that mean expected duplication: reported, but as a notice. */
 const EXPECTED_DUPLICATION: ReadonlySet<string> = new Set(["leave_it", "share_a_contract"])
 
@@ -579,7 +669,13 @@ const CLUSTER_MESSAGES = messages({
 /** Bind a cluster rule's messages to a workspace's locator. */
 export const clusterReporter = (rule: ClusterRule, workspace: Workspace): Reporter =>
   reporter(
-    { id: rule.ruleId, severity: rule.severity, judged: true, messages: CLUSTER_MESSAGES, move: rule.move },
+    {
+      id: rule.ruleId,
+      severity: rule.severity,
+      judged: true,
+      messages: CLUSTER_MESSAGES,
+      move: rule.move,
+    },
     locator(workspace),
   )
 
@@ -636,9 +732,7 @@ export const unverifiedFinding = ({
  * finding and a misleading one.
  */
 const shapeOnlyNote = (cluster: Cluster): string =>
-  cluster.typed
-    ? ""
-    : " No member carries a type annotation, so only the shape could be compared."
+  cluster.typed ? "" : " No member carries a type annotation, so only the shape could be compared."
 
 /**
  * Who depends on the declaration being kept.
@@ -661,6 +755,59 @@ const dependents = (imports: ImportGraph, unit: Unit): string => {
       ? ` and ${files.length - policy.evidence.maxListedPaths} more`
       : ""
   return `${files.length} file${files.length === 1 ? "" : "s"} import \`${unit.name}\`: ${shown}${more}`
+}
+
+/**
+ * The member to keep, after the import graph has vetoed a cycle.
+ *
+ * The model chooses by conventions and location; it does not see the import
+ * graph, so it can choose the one member whose file already imports the others.
+ * Keeping that one and making the rest import it closes the loop: this
+ * repository's `WINDOWS` chose `ledger.ts` for a duplicate beside `usage.ts`,
+ * and `ledger.ts` already imports `usage.ts`. A survivor is valid when its file
+ * does not already reach a dropped file through runtime imports. Among the valid
+ * members, the one the others already depend on is the safer home.
+ */
+export const survivorFor = (cluster: Cluster, chosen: Unit, imports: ImportGraph): Unit => {
+  const adjacency = new Map<string, Array<string>>()
+  for (const edge of imports.edges) {
+    // A type-only edge cannot create a runtime cycle, so it never vetoes a
+    // survivor; reporting one as a cycle would be the linter noise the graph
+    // already separates.
+    if (edge.typeOnly) continue
+    const targets = adjacency.get(edge.importer)
+    if (targets === undefined) adjacency.set(edge.importer, [edge.to])
+    else targets.push(edge.to)
+  }
+  const reaches = (from: string, to: string): boolean => {
+    const seen = new Set<string>()
+    const stack = [from]
+    while (stack.length > 0) {
+      const file = stack.pop()
+      if (file === undefined || seen.has(file)) continue
+      seen.add(file)
+      for (const target of adjacency.get(file) ?? []) {
+        if (target === to) return true
+        stack.push(target)
+      }
+    }
+    return false
+  }
+  const createsCycle = (candidate: Unit): boolean =>
+    cluster.members.some(
+      (member) => member.file !== candidate.file && reaches(candidate.file, member.file),
+    )
+  if (!createsCycle(chosen)) return chosen
+  const valid = cluster.members.filter((member) => !createsCycle(member))
+  valid.sort(
+    (left, right) =>
+      (imports.importersOf.get(right.file)?.length ?? 0) -
+      (imports.importersOf.get(left.file)?.length ?? 0),
+  )
+  // Every member can reach every other: keeping any of them closes a loop, so
+  // the model's choice is no worse than a guess and the prescription already
+  // says to extract a shared module.
+  return valid[0] ?? chosen
 }
 
 /** One cluster's plan, ready for the engine. */
@@ -788,7 +935,14 @@ export const findingFor = ({
       : { diagnostic: fallback }
   }
   if (verdict.keep === undefined) {
-    return { drop: dropOf(rule, cluster, "declined", "the model found nothing to change") }
+    return {
+      drop: dropOf(
+        rule,
+        cluster,
+        "declined",
+        "the model found nothing to change (" + verdict.settled + ")",
+      ),
+    }
   }
 
   // A verdict that fails its gates is not a worse verdict, it is not a verdict.
@@ -802,6 +956,13 @@ export const findingFor = ({
     confidence: verdict.confidence,
   })
   if (quality.quality === "drop") {
+    // An answered no on the identity question is a decision, not a missing
+    // one. The unverified fallback would re-report it as a fact, which is how a
+    // rule that fires on similarity rather than on identity survives a declined
+    // judgement.
+    if (rule.identity !== undefined) {
+      return { drop: dropOf(rule, cluster, "gated", quality.reason) }
+    }
     const fallback =
       rule.onUnavailable === "report"
         ? unverifiedFinding({ report, rule, cluster, reason: quality.reason })
@@ -815,14 +976,19 @@ export const findingFor = ({
   // table and the model disagreed about the operation.
   const review = quality.quality === "review" || verdict.agreement === "review"
 
-  const keep = cluster.members[verdict.keep] ?? cluster.members[0]
-  if (keep === undefined) {
+  const chosen = cluster.members[verdict.keep] ?? cluster.members[0]
+  if (chosen === undefined) {
     return { drop: dropOf(rule, cluster, "no_evidence", "the chosen member is not in the cluster") }
   }
+  // The judgement picked a member; the graph vetoes one whose file the others
+  // already reach, because collapsing onto it would close an import cycle.
+  const keep = survivorFor(cluster, chosen, imports)
   const drops = cluster.members.filter((member) => member !== keep)
   const first = drops[0]
   if (first === undefined) {
-    return { drop: dropOf(rule, cluster, "no_evidence", "keeping every member leaves nothing to drop") }
+    return {
+      drop: dropOf(rule, cluster, "no_evidence", "keeping every member leaves nothing to drop"),
+    }
   }
 
   const names = namesOf(cluster)
@@ -867,7 +1033,13 @@ export const findingFor = ({
       severity:
         review || EXPECTED_DUPLICATION.has(verdict.prescriptionKind ?? "")
           ? "info"
-          : rule.severity,
+          : rule.identity === undefined
+            ? rule.severity
+            : consequenceSeverity({
+                policy: rule.identity,
+                verdict,
+                ruleSeverity: rule.severity,
+              }),
     }),
   }
 }
@@ -899,7 +1071,10 @@ export interface Assessment {
 /** A cluster's plans, and the clusters that could not be described. */
 export interface ClusterPhase {
   readonly unreadable: ReadonlyArray<Drop>
-  readonly planned: ReadonlyArray<{ readonly cluster: Cluster; readonly plan: Plan<ClusterVerdict> }>
+  readonly planned: ReadonlyArray<{
+    readonly cluster: Cluster
+    readonly plan: Plan<ClusterVerdict>
+  }>
 }
 
 /**
@@ -918,9 +1093,13 @@ export const planClusters = (
   Effect.gen(function* () {
     const unreadable: Array<Drop> = []
     const planned: Array<{ readonly cluster: Cluster; readonly plan: Plan<ClusterVerdict> }> = []
-    const built = yield* Effect.forEach(clusters, (cluster) => planCluster(rule, cluster, scope, workspace), {
-      concurrency: "unbounded",
-    })
+    const built = yield* Effect.forEach(
+      clusters,
+      (cluster) => planCluster(rule, cluster, scope, workspace),
+      {
+        concurrency: "unbounded",
+      },
+    )
     clusters.forEach((cluster, index) => {
       const plan = built[index]
       if (plan === undefined) {
@@ -974,11 +1153,7 @@ export const planBudgetedClusters = ({
       return {
         plans: [],
         read: () =>
-          outcome(
-            [],
-            [...(emptyNote === undefined ? [] : [emptyNote]), ...extraNotes],
-            extraDrops,
-          ),
+          outcome([], [...(emptyNote === undefined ? [] : [emptyNote]), ...extraNotes], extraDrops),
       }
     }
     const unjudged = clusters.slice(budget)
@@ -1010,11 +1185,10 @@ export const planBudgetedClusters = ({
       plans: phase.planned.map((entry) => entry.plan),
       read: (answers) => {
         const judged = readClusters(rule, workspace, phase, layers, answers)
-        return outcome(
-          [...judged.diagnostics, ...overflow],
-          notes,
-          [...extraDrops, ...judged.drops],
-        )
+        return outcome([...judged.diagnostics, ...overflow], notes, [
+          ...extraDrops,
+          ...judged.drops,
+        ])
       },
     }
   })
@@ -1060,11 +1234,7 @@ export const assessClusters = (
   clusters: ReadonlyArray<Cluster>,
   layers: ReadonlyArray<Layer> = [],
   scope: Scope = everyFile,
-): Effect.Effect<
-  Assessment,
-  AiError.AiError,
-  Atoms | PlanAnswers | DecisionModel.DecisionModel
-> =>
+): Effect.Effect<Assessment, AiError.AiError, Atoms | PlanAnswers | DecisionModel.DecisionModel> =>
   Effect.gen(function* () {
     const phase = yield* planClusters(rule, clusters, scope, workspace)
     if (phase.planned.length === 0) return { diagnostics: [], drops: phase.unreadable }

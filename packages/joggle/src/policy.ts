@@ -622,6 +622,20 @@ export const policy = {
      * carried a floor for this reason from the start.
      */
     minTokens: 8,
+    /**
+     * How the rule bands a finding once the identity answer has gated it in.
+     *
+     * The identity question -- "are these the same thing written repeatedly?"
+     * -- is what fires. Consequence only decides how loudly: a helper repeated
+     * six times that each local reader barely notices is still the compression
+     * this rule exists for, so it reports at info and sorts last rather than
+     * disappearing. There is no member minimum: `isString` twice is the same
+     * target as six copies.
+     */
+    identity: {
+      /** Lowest consequence that reports at the rule's warning severity. */
+      warnConsequence: "meaningfully_better",
+    },
   },
 
   /**

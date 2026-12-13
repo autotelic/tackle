@@ -22,12 +22,10 @@ test("test fixtures are compared only against each other", async () => {
   const whole = JSON.stringify(outcome)
 
   // Exactly one cluster survives. `escapeCsv` in production and `escapeCsvCopy`
-  // in the spec that tests it is the valuable case: the spec is asserting
-  // against its own copy, so it passes whatever production does.
+  // in the spec that tests it is a Contract target: the spec asserts against its
+  // own copy, so it passes whatever production does, and the fix is to import
+  // the one. Fixture data is a different kind and stays silent.
   expect(outcome.diagnostics.length).toBe(1)
-  // The stub keeps member_0, so the location is the spec's copy and prod.ts is
-  // the one listed as a duplicate. What matters is that the pair is reported at
-  // all: this is the spec-versus-production case.
   expect(whole.includes("consumer.spec.ts")).toBe(true)
   expect(whole.includes("prod.ts")).toBe(true)
 

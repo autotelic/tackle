@@ -136,6 +136,8 @@ const nameQuestionnaire: ClusterRule["questionnaire"] = ({
           operation: undefined,
           agreement: "drop" as const,
           settled: "the model said " + verdict.label,
+          verdict: verdict.label,
+          consequence: undefined,
         }
       }
       return {
@@ -155,6 +157,8 @@ const nameQuestionnaire: ClusterRule["questionnaire"] = ({
         operation: settled.operation,
         agreement: settled.quality,
         settled: settled.reason,
+        verdict: verdict.label,
+        consequence: undefined,
       }
       },
     }
