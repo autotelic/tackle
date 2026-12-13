@@ -4,6 +4,7 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 import { fleetLimit } from "./limit.ts"
 import { availableAccounts, readModels } from "./models.ts"
+import { BENCH_LOCK_PROBE, compareLockfiles, parseLockProbe } from "./bench-deps.ts"
 import { factoryHome, landingLock, readWorkstream, type Workstream } from "./store.ts"
 
 /**
@@ -110,6 +111,18 @@ const benchCheck = (record: Workstream): ReadonlyArray<DoctorCheck> => {
     name: "bench-tree",
     ok: (dirty.stdout ?? "").trim() === "",
     detail: (dirty.stdout ?? "").trim() === "" ? "clean" : "uncommitted changes in /repo",
+  })
+  const locks = spawnSync("msb", ["exec", bench.id, "--", "sh", "-lc", BENCH_LOCK_PROBE], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  })
+  const drift = compareLockfiles(parseLockProbe(locks.stdout ?? ""))
+  checks.push({
+    name: "deps",
+    ok: drift.match,
+    detail: drift.match
+      ? "pnpm-lock.yaml matches node_modules"
+      : "drift: " + drift.repoHash + " -> " + drift.installedHash,
   })
   return checks
 }

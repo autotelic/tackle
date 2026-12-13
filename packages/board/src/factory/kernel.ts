@@ -16,6 +16,7 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { captureCheckpoint, ensurePullRequestLabel } from "./adopt.ts"
 import { harnessKind, HarnessUnavailable, runHarness } from "./harness.ts"
+import { BENCH_LOCK_PROBE, compareLockfiles, parseLockProbe } from "./bench-deps.ts"
 import { makeMsb, msbRunner } from "../provider/msb.ts"
 import { branchGuard } from "./branch.ts"
 import { passHandoff, seedContinuity } from "./continuity.ts"
@@ -1167,6 +1168,9 @@ const hcBinary = (): Option.Option<string> => {
 
 const shellQuote = (value: string): string => "'" + value.replaceAll("'", "'\\''") + "'"
 
+/** A frozen install against the shared store is bounded: a hung network must not eat the pass. */
+const BENCH_INSTALL_TIMEOUT_MS = 15 * 60_000
+
 type ProcessResult = {
   readonly status: number | null
   readonly signal: NodeJS.Signals | null
@@ -1945,6 +1949,49 @@ const runPassInner = async (input: RunPassInput): Promise<PassOutcome> => {
         await Effect.runPromise(
           msb.exec(record.bench.id, ["sh", "-lc", "rm -f /tmp/factory-compress-report.json"]),
         )
+      }
+      // The fast-forward moves /repo but not node_modules: a bench forked from a golden keeps
+      // the dependencies installed at the golden's older commit. Compare the checkout's
+      // lockfile with the installed one and reinstall only when the tree moved under them,
+      // so a pass cannot silently run against a dependency set its lockfile does not describe.
+      if (benchPass && record.bench !== undefined) {
+        const depsMsb = makeMsb({ runner: msbRunner() })
+        const probe = await Effect.runPromise(
+          depsMsb.exec(record.bench.id, ["sh", "-lc", BENCH_LOCK_PROBE]),
+        )
+        if (probe.code !== 0)
+          throw new Error(
+            "bench " + record.bench.id + " could not read pnpm-lock.yaml: " + probe.stderr.trim(),
+          )
+        const locks = compareLockfiles(parseLockProbe(probe.stdout))
+        if (!locks.match) {
+          let install: { readonly code: number; readonly stderr: string }
+          try {
+            install = await Effect.runPromise(
+              depsMsb
+                .exec(record.bench.id, [
+                  "sh",
+                  "-lc",
+                  "cd /repo && pnpm install --frozen-lockfile --store-dir /store",
+                ])
+                .pipe(Effect.timeout(BENCH_INSTALL_TIMEOUT_MS)),
+            )
+          } catch (error) {
+            install = { code: 1, stderr: String(error) }
+          }
+          if (install.code !== 0)
+            throw new Error(
+              "bench " +
+                record.bench.id +
+                " node_modules does not match pnpm-lock.yaml (" +
+                locks.repoHash +
+                " -> " +
+                locks.installedHash +
+                ") and pnpm install --frozen-lockfile failed: " +
+                install.stderr.trim(),
+            )
+          console.log("factory: bench " + record.bench.id + " installed deps at " + locks.repoHash)
+        }
       }
       const outcome = await runHarness(
         kind,
