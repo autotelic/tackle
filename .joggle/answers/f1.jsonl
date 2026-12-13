@@ -30,6 +30,7 @@ f15cc5802e8cfa8e	{"confidence":0.97,"kind":"Classify","label":"drift","probabili
 f15f3d6e505ba0b6	{"confidence":0.54,"kind":"Classify","label":"value","probabilities":{"meaning":0.31,"unclear":0,"value":0.6900000000000001}}
 f163706b112f3d72	{"consistency":1,"kind":"Probability","probability":0.16}
 f167c8d547137604	{"confidence":0.7,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.8,"not_a_derivation":0.01,"reimplements":0.19}}
+f16db0b7744f0d95	{"confidence":0.2,"kind":"Classify","label":"member_0","probabilities":{"member_0":0.6,"member_1":0.4}}
 f16e1deb0de6b42c	{"confidence":0.8,"kind":"Classify","label":"value","probabilities":{"meaning":0.12,"unclear":0.01,"value":0.87}}
 f17796230493a76f	{"confidence":0.18,"kind":"Classify","label":"move","probabilities":{"move":0.59,"no_issue":0.41}}
 f17b02a40c81e8d1	{"confidence":0.69,"kind":"Classify","label":"component_or_feature","probabilities":{"already_there":0.07,"component_or_feature":0.77,"not_applicable":0.02,"route_or_handler":0.14}}
@@ -53,6 +54,7 @@ f19bcf56a5d51cb3	{"confidence":0.55,"kind":"Rate","label":"slightly_clearer","pr
 f19be8329415b2d3	{"consistency":1,"kind":"Probability","probability":0.8066666666666666}
 f19c311824ab6254	{"confidence":1,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":1,"stale_reference":0,"wrong_behavior":0,"wrong_contract":0}}
 f19cc50c4d3bd54c	{"confidence":0.61,"kind":"Classify","label":"already_there","probabilities":{"already_there":0.71,"component_or_feature":0.16,"not_applicable":0.1,"route_or_handler":0.03}}
+f1a027cfb8f473ed	{"confidence":0.36,"kind":"Classify","label":"member_0","probabilities":{"member_0":0.68,"member_1":0.32}}
 f1a083fc498043de	{"confidence":0.86,"kind":"Classify","label":"neither","probabilities":{"fact":0.07,"neither":0.91,"recomputation":0.02}}
 f1a166536cd25200	{"confidence":0.72,"kind":"Classify","label":"appropriate","probabilities":{"appropriate":0.81,"independent":0.19,"meaning_switched":0}}
 f1a1861aa4afd851	{"consistency":1,"kind":"Probability","probability":0.02666666666666667}

@@ -66,6 +66,7 @@
 81d2a0f18eee7e4e	{"confidence":0.42,"kind":"Classify","label":"agrees","probabilities":{"agrees":0.61,"excludes":0.08,"not_applicable":0.31}}
 81d34c5a8cbba6f7	{"confidence":0.92,"kind":"Classify","label":"not_an_invariant","probabilities":{"detect_only":0.01,"not_an_invariant":0.95,"repair_path":0.04}}
 81d56368d743d02e	{"confidence":0.43,"kind":"Classify","label":"framework_glue","probabilities":{"domain_concept":0.03,"framework_glue":0.57,"implementation_detail":0.36,"wire_contract":0.04}}
+81d59b39fc1a9c6c	{"confidence":0.43,"kind":"Rate","label":"meaningfully_better","probabilities":{"meaningfully_better":0.45,"no_difference":0.02,"removes_a_hazard":0.35,"slightly_clearer":0.18},"rating":2.12}
 81d687df6093ca61	{"confidence":0.74,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.83,"not_a_derivation":0.09,"reimplements":0.08}}
 81d7a513b3d45e09	{"consistency":1,"kind":"Probability","probability":0.05000000000000001}
 81d8e2427ad03091	{"consistency":1,"kind":"Probability","probability":0.6366666666666666}

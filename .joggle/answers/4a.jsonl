@@ -49,6 +49,7 @@
 4a77af512a99670f	{"confidence":0.36,"kind":"Classify","label":"share_a_contract","probabilities":{"leave_it":0.01,"merge":0.08,"move":0.27,"share_a_contract":0.49,"split":0.15}}
 4a80a147b8d00cdc	{"confidence":0.64,"kind":"Classify","label":"framework_glue","probabilities":{"domain_concept":0.15,"framework_glue":0.73,"implementation_detail":0.11,"wire_contract":0.01}}
 4a81bed2cf8fb28e	{"confidence":0.44,"kind":"Classify","label":"two_concepts","probabilities":{"intentional":0.28,"one_concept":0.09,"two_concepts":0.63}}
+4a864669c215e6cc	{"confidence":0.5,"kind":"Classify","label":"merge","probabilities":{"leave_it":0.01,"merge":0.6,"move":0.34,"share_a_contract":0.04,"split":0.01}}
 4a8cd42391316e70	{"consistency":1,"kind":"Probability","probability":0.9177777777777778}
 4a90e1c11947fa0d	{"consistency":1,"kind":"Probability","probability":0.7733333333333334}
 4a92e2401df61398	{"confidence":0.82,"kind":"Classify","label":"meaning","probabilities":{"meaning":0.88,"unclear":0,"value":0.12}}
@@ -72,6 +73,7 @@
 4ac67ec8e7d3d4fd	{"confidence":0.94,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0.01,"must_be_current":0.03,"not_a_projection":0.96}}
 4ac8b9146ae08783	{"confidence":0.41,"kind":"Rate","label":"meaningfully_better","probabilities":{"meaningfully_better":0.44,"no_difference":0.03,"removes_a_hazard":0.33,"slightly_clearer":0.2},"rating":2.07}
 4acb2ea548524e95	{"confidence":0.65,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.74,"stale_reference":0.01,"wrong_behavior":0.22,"wrong_contract":0.03}}
+4acb756a6a93799d	{"consistency":1,"kind":"Probability","probability":0.04}
 4acd3d20be81cbe5	{"consistency":1,"kind":"Probability","probability":0.73}
 4acd44835e2c8c3e	{"confidence":0.73,"kind":"Classify","label":"member_1","probabilities":{"member_0":0.02,"member_1":0.8,"member_2":0.11,"member_3":0.07}}
 4ace2a737ac0af3b	{"confidence":0.88,"kind":"Classify","label":"not_an_invariant","probabilities":{"detect_only":0.01,"not_an_invariant":0.92,"repair_path":0.07}}

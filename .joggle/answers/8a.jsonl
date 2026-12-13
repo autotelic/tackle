@@ -1,4 +1,5 @@
 8a03d7642f2419f2	{"confidence":0.89,"kind":"Classify","label":"neither","probabilities":{"fact":0.06,"neither":0.93,"recomputation":0.01}}
+8a09938a8651cb63	{"confidence":0.43,"kind":"Classify","label":"no_issue","probabilities":{"collapse":0.09,"keep_variants":0.29,"no_issue":0.62}}
 8a0c5df0fd567837	{"confidence":0.3,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.53,"not_a_derivation":0.46,"reimplements":0.01}}
 8a11eaff7a1aece0	{"consistency":1,"kind":"Probability","probability":0.27666666666666667}
 8a1bfa3b30208cc0	{"consistency":1,"kind":"Probability","probability":0.9133333333333334}
@@ -74,3 +75,4 @@
 8af6b14f97d8caf9	{"consistency":1,"kind":"Probability","probability":0.06666666666666667}
 8af75496eb2b88c7	{"confidence":0.55,"kind":"Classify","label":"keep_variants","probabilities":{"collapse":0.12,"keep_variants":0.7,"no_issue":0.18}}
 8af9f7d12be556b5	{"consistency":1,"kind":"Probability","probability":0.03}
+8afc459d5948a0fc	{"consistency":1,"kind":"Probability","probability":0.3333333333333333}

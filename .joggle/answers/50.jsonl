@@ -10,6 +10,7 @@
 501222cf9f44bead	{"confidence":0.48,"kind":"Classify","label":"common_idiom","probabilities":{"coincidental":0.07,"common_idiom":0.65,"shared_helper":0.28}}
 5013f3c177eed305	{"confidence":0.86,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0.01,"must_be_current":0.08,"not_a_projection":0.91}}
 5019551c885931a9	{"confidence":0.54,"kind":"Classify","label":"move","probabilities":{"move":0.77,"no_issue":0.23}}
+501bdd67372cc162	{"confidence":0.44,"kind":"Classify","label":"leave_it","probabilities":{"leave_it":0.55,"merge":0.02,"move":0.26,"share_a_contract":0.12,"split":0.05}}
 501fca7d0be4c405	{"confidence":0.44,"kind":"Classify","label":"move","probabilities":{"leave_it":0.05,"merge":0.14,"move":0.55,"share_a_contract":0.26,"split":0}}
 5020cb41e0a59278	{"consistency":1,"kind":"Probability","probability":0.44777777777777783}
 5024b5d6191cde26	{"consistency":1,"kind":"Probability","probability":0.7566666666666667}
@@ -52,6 +53,7 @@
 509bf446e12e69c6	{"confidence":0.24,"kind":"Classify","label":"not_a_derivation","probabilities":{"legitimate_local":0.47,"not_a_derivation":0.49,"reimplements":0.04}}
 50a0450a72dee51b	{"consistency":1,"kind":"Probability","probability":0.9533333333333333}
 50a4837fd3a94494	{"confidence":0.8,"kind":"Classify","label":"merge","probabilities":{"leave_it":0.01,"merge":0.84,"move":0.13,"share_a_contract":0.02,"split":0}}
+50a5bad2c4747b17	{"confidence":0.8,"kind":"Classify","label":"collapse","probabilities":{"collapse":0.87,"keep_variants":0.06,"no_issue":0.07}}
 50a75f20d3178268	{"confidence":0.92,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.94,"stale_reference":0.02,"wrong_behavior":0.03,"wrong_contract":0.01}}
 50b13810d8dd9e6e	{"confidence":0.31,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.54,"not_a_derivation":0.45,"reimplements":0.01}}
 50b366d0bf5d7fc2	{"confidence":0.67,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.75,"stale_reference":0,"wrong_behavior":0.22,"wrong_contract":0.03}}

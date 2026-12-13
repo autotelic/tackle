@@ -20,6 +20,7 @@
 8943576d8d7ad894	{"confidence":0.5,"kind":"Classify","label":"member_0","probabilities":{"member_0":0.75,"member_1":0.25}}
 894921ea75003f6e	{"confidence":0.97,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.98,"stale_reference":0,"wrong_behavior":0.02,"wrong_contract":0}}
 895065c6c7f93f92	{"confidence":0.36,"kind":"Classify","label":"semantic_verdict","probabilities":{"magic_threshold":0,"name_meaning":0.19,"no_issue":0.29,"semantic_verdict":0.52}}
+8952040384015516	{"confidence":0.48,"kind":"Classify","label":"member_0","probabilities":{"member_0":0.74,"member_1":0.26}}
 8952a5bc2ddd0741	{"confidence":0.45,"kind":"Classify","label":"independent","probabilities":{"appropriate":0.22,"independent":0.63,"meaning_switched":0.15}}
 89543b059e9d555a	{"confidence":0.82,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.88,"not_a_derivation":0.1,"reimplements":0.02}}
 89575f08447e75d5	{"confidence":0.61,"kind":"Classify","label":"meaning","probabilities":{"meaning":0.74,"unclear":0,"value":0.26}}
@@ -55,6 +56,7 @@
 89a595fe6fb2e27f	{"consistency":1,"kind":"Probability","probability":0.03}
 89a9579e6dcf77ce	{"confidence":0.37,"kind":"Classify","label":"member_2","probabilities":{"member_0":0.3,"member_1":0.12,"member_2":0.58}}
 89acc0e645618ac6	{"consistency":1,"kind":"Probability","probability":0.85}
+89b2e0b4b917fc44	{"confidence":0.4,"kind":"Classify","label":"meaning","probabilities":{"meaning":0.6,"unclear":0.01,"value":0.39}}
 89b52895092433a9	{"consistency":1,"kind":"Probability","probability":0.8055555555555555}
 89b9e27e4609a8c3	{"confidence":0.7,"kind":"Classify","label":"value","probabilities":{"meaning":0.18,"unclear":0.02,"value":0.8}}
 89ba5b2cf4893018	{"consistency":1,"kind":"Probability","probability":0.8877777777777777}

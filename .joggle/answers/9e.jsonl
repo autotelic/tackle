@@ -46,6 +46,7 @@
 9e90c040c60ba0fb	{"confidence":0.96,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.97,"stale_reference":0,"wrong_behavior":0.03,"wrong_contract":0}}
 9e910bfb25db6bf8	{"confidence":0.99,"kind":"Classify","label":"implementation_detail","probabilities":{"domain_concept":0.01,"framework_glue":0,"implementation_detail":0.99,"wire_contract":0}}
 9e914bea58df03cc	{"consistency":1,"kind":"Probability","probability":0.8977777777777778}
+9e99d1b5973bdb45	{"confidence":0.47,"kind":"Classify","label":"leave_it","probabilities":{"leave_it":0.58,"merge":0.04,"move":0.1,"share_a_contract":0.2,"split":0.08}}
 9e9b56327b485b04	{"confidence":0.95,"kind":"Classify","label":"sibling_packages","probabilities":{"different_deployables":0.02,"same_module":0.01,"same_package":0.01,"sibling_packages":0.96}}
 9e9d4c0011284324	{"confidence":0.67,"kind":"Classify","label":"component_or_feature","probabilities":{"already_there":0.14,"component_or_feature":0.75,"not_applicable":0.01,"route_or_handler":0.1}}
 9e9e76d74a6b0046	{"confidence":0.85,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.89,"stale_reference":0.01,"wrong_behavior":0.09,"wrong_contract":0.01}}
@@ -58,6 +59,7 @@
 9ec05f18923deec2	{"consistency":1,"kind":"Probability","probability":0.03}
 9ec24a7c9eed5daf	{"consistency":1,"kind":"Probability","probability":0.08}
 9ec41bd8b29f6802	{"confidence":0.52,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.68,"not_a_derivation":0.08,"reimplements":0.24}}
+9ec9a3898f10fd0a	{"confidence":0.37,"kind":"Classify","label":"collapse","probabilities":{"collapse":0.58,"keep_variants":0.18,"no_issue":0.24}}
 9eca89fec1f35ba1	{"confidence":0.44,"kind":"Classify","label":"wire_contract","probabilities":{"domain_concept":0.25,"framework_glue":0.09,"implementation_detail":0.08,"wire_contract":0.58}}
 9ecdbf6cfb41f5d7	{"confidence":0.44,"kind":"Rate","label":"meaningfully_better","probabilities":{"meaningfully_better":0.5,"no_difference":0.06,"removes_a_hazard":0.17,"slightly_clearer":0.27},"rating":1.78}
 9eceb30365850b25	{"confidence":0.67,"kind":"Classify","label":"value","probabilities":{"meaning":0.21,"unclear":0.01,"value":0.78}}

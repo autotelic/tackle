@@ -39,6 +39,7 @@
 9b6337cacc2b5350	{"confidence":0.56,"kind":"Classify","label":"no_concept","probabilities":{"choice":0.05,"no_concept":0.71,"noul":0.24}}
 9b675cf7e8600c65	{"consistency":1,"kind":"Probability","probability":0.7633333333333333}
 9b6efaacd6ba4718	{"confidence":0.62,"kind":"Classify","label":"one_concept","probabilities":{"already_named":0.18,"coincidental":0.07,"one_concept":0.75}}
+9b7134b3b631304f	{"confidence":0.76,"kind":"Classify","label":"no_issue","probabilities":{"merge":0.04,"move":0.12,"no_issue":0.84}}
 9b762620a9a18eb2	{"confidence":0.27,"kind":"Classify","label":"move","probabilities":{"leave_it":0.04,"merge":0.28,"move":0.42,"share_a_contract":0.24,"split":0.02}}
 9b7718dc8b574d00	{"confidence":0.52,"kind":"Classify","label":"independent","probabilities":{"appropriate":0.31,"independent":0.68,"meaning_switched":0.01}}
 9b7794bd42668ddf	{"consistency":1,"kind":"Probability","probability":0.5122222222222222}
@@ -47,6 +48,7 @@
 9b8594985b387b44	{"confidence":0.64,"kind":"Classify","label":"collapse","probabilities":{"collapse":0.76,"keep_variants":0.19,"no_issue":0.05}}
 9b8a22548419f2a6	{"confidence":0.91,"kind":"Classify","label":"neither","probabilities":{"fact":0.05,"neither":0.94,"recomputation":0.01}}
 9b8a353f704bd0a3	{"confidence":0.92,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0.04,"must_be_current":0.01,"not_a_projection":0.95}}
+9b8f4ca46199fa89	{"confidence":0.45,"kind":"Rate","label":"no_difference","probabilities":{"meaningfully_better":0.08,"no_difference":0.67,"removes_a_hazard":0.07,"slightly_clearer":0.18},"rating":0.55}
 9b9247dcb2e8f084	{"consistency":1,"kind":"Probability","probability":0.15}
 9b93732107dbca33	{"confidence":0.99,"kind":"Classify","label":"already_there","probabilities":{"already_there":0.99,"component_or_feature":0,"not_applicable":0,"route_or_handler":0.01}}
 9b94fa73364488ba	{"confidence":0.24,"kind":"Classify","label":"not_a_derivation","probabilities":{"legitimate_local":0.42,"not_a_derivation":0.49,"reimplements":0.09}}

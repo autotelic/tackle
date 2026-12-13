@@ -25,6 +25,7 @@
 663f111660490d36	{"confidence":1,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":1,"stale_reference":0,"wrong_behavior":0,"wrong_contract":0}}
 664338f55442f1af	{"confidence":0.83,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0.02,"must_be_current":0.09,"not_a_projection":0.89}}
 6643b6da896d3d99	{"confidence":0.14,"kind":"Classify","label":"member_1","probabilities":{"member_0":0.43,"member_1":0.57}}
+6650671497e7bace	{"consistency":1,"kind":"Probability","probability":0.11333333333333333}
 6652d504e2a74874	{"confidence":0.89,"kind":"Classify","label":"composes","probabilities":{"already_composed":0.01,"composes":0.92,"independent":0.07,"same_name_drift":0}}
 6653e2b41d5e4038	{"consistency":1,"kind":"Probability","probability":0.04}
 665957d6ac01c50b	{"consistency":1,"kind":"Probability","probability":0.5933333333333333}
@@ -36,6 +37,7 @@
 666e9bcc3b2e31d2	{"confidence":0.33,"kind":"Rate","label":"meaningfully_better","probabilities":{"meaningfully_better":0.42,"no_difference":0.09,"removes_a_hazard":0.24,"slightly_clearer":0.25},"rating":1.81}
 6671029f1622e77e	{"confidence":0.64,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.76,"not_a_derivation":0.02,"reimplements":0.22}}
 6672df41ec5c60c0	{"confidence":0.52,"kind":"Classify","label":"no_concept","probabilities":{"no_concept":0.76,"tailwind":0.24}}
+6683d0365a13a82c	{"confidence":0.42,"kind":"Classify","label":"member_0","probabilities":{"member_0":0.61,"member_1":0.15,"member_2":0.24}}
 668738e89aa1862f	{"consistency":1,"kind":"Probability","probability":0.02666666666666667}
 668aac87363131f6	{"confidence":0.64,"kind":"Classify","label":"keep_variants","probabilities":{"collapse":0.02,"keep_variants":0.76,"no_issue":0.22}}
 668d58ca6feceb9f	{"confidence":0.33,"kind":"Classify","label":"general","probabilities":{"general":0.55,"names_a_caller":0,"shared_vocabulary":0.45}}
@@ -44,6 +46,7 @@
 6693932d5317614e	{"confidence":0.88,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.91,"stale_reference":0.02,"wrong_behavior":0.06,"wrong_contract":0.01}}
 66991a6f7c29d899	{"confidence":0.55,"kind":"Classify","label":"merge","probabilities":{"merge":0.7,"move":0.16,"no_issue":0.14}}
 66a401f37e146be0	{"confidence":0.88,"kind":"Classify","label":"Build the object in separate statements and add the property only when present","probabilities":{"Build the object in separate statements and add the property only when present":0.94,"Document the contract with @param/@returns so the jsdoc rules can enforce it":0.06}}
+66a550e4a8db3313	{"confidence":0.68,"kind":"Classify","label":"domain_concept","probabilities":{"domain_concept":0.76,"framework_glue":0.01,"implementation_detail":0.22,"wire_contract":0.01}}
 66a848466eef8901	{"confidence":0.76,"kind":"Classify","label":"neither","probabilities":{"fact":0.1,"neither":0.84,"recomputation":0.06}}
 66acb3edea0b8dd2	{"confidence":0.14,"kind":"Classify","label":"merge","probabilities":{"merge":0.43,"move":0.29,"no_issue":0.28}}
 66aef79de8d179c0	{"consistency":1,"kind":"Probability","probability":0.03}

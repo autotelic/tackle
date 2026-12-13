@@ -61,6 +61,7 @@ f2cf739b77d15162	{"consistency":1,"kind":"Probability","probability":0.04}
 f2d0cdcaa455b3ba	{"confidence":0.93,"kind":"Classify","label":"wire_contract","probabilities":{"domain_concept":0.03,"framework_glue":0.01,"implementation_detail":0.01,"wire_contract":0.95}}
 f2d18985835fedce	{"consistency":1,"kind":"Probability","probability":0.09333333333333334}
 f2d25a2a57e39195	{"confidence":0.04,"kind":"Classify","label":"member_1","probabilities":{"member_0":0.48,"member_1":0.52}}
+f2d2ccce76caa6b2	{"confidence":0.68,"kind":"Classify","label":"member_1","probabilities":{"member_0":0.16,"member_1":0.84}}
 f2d74ef6c3d544e0	{"consistency":1,"kind":"Probability","probability":0.04}
 f2d783dcde4ecd9a	{"confidence":0.36,"kind":"Classify","label":"domain_concept","probabilities":{"domain_concept":0.52,"framework_glue":0.06,"implementation_detail":0.3,"wire_contract":0.12}}
 f2d895689d4a2b99	{"consistency":1,"kind":"Probability","probability":0.05000000000000001}
@@ -76,5 +77,6 @@ f2ed29b55fdca32d	{"confidence":0.93,"kind":"Classify","label":"no_issue","probab
 f2f2ec1f6024a4f7	{"confidence":0.89,"kind":"Classify","label":"domain_concept","probabilities":{"domain_concept":0.92,"framework_glue":0,"implementation_detail":0,"wire_contract":0.08}}
 f2f60d556913de54	{"confidence":0.4,"kind":"Classify","label":"different_inputs","probabilities":{"different_inputs":0.55,"different_order":0,"different_work":0.45,"same_operation":0}}
 f2f7e4bf8e70f223	{"confidence":0.25,"kind":"Classify","label":"appropriate","probabilities":{"appropriate":0.5,"independent":0.48,"meaning_switched":0.02}}
+f2fa90f4c507f294	{"confidence":0.54,"kind":"Rate","label":"meaningfully_better","probabilities":{"meaningfully_better":0.59,"no_difference":0.05,"removes_a_hazard":0.16,"slightly_clearer":0.2},"rating":1.86}
 f2fcf7eb4a9d4a92	{"confidence":0.4,"kind":"Classify","label":"implementation_detail","probabilities":{"domain_concept":0.39,"framework_glue":0.01,"implementation_detail":0.55,"wire_contract":0.05}}
 f2ff3413dc3fa992	{"confidence":0.26,"kind":"Classify","label":"general","probabilities":{"general":0.51,"names_a_caller":0.01,"shared_vocabulary":0.48}}

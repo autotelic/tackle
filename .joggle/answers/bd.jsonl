@@ -1,3 +1,4 @@
+bd01a0a9d1cd76df	{"confidence":0.55,"kind":"Classify","label":"keep_variants","probabilities":{"collapse":0.14,"keep_variants":0.7,"no_issue":0.16}}
 bd049a8145e54ad2	{"confidence":1,"kind":"Classify","label":"type UserId = string & Brand.Brand<\"UserId\">) so the compiler rejects transposed arguments","probabilities":{"Accept a single named payload object instead; two parameters of the same type transpose silently":0,"Keep inference, validate with satisfies, or use a named owner contract":0,"type UserId = string & Brand.Brand<\"UserId\">) so the compiler rejects transposed arguments":1,"Use an owner/schema-derived value type; parse external payloads before insertion":0}}
 bd06744a2aa4bcfc	{"confidence":0.89,"kind":"Classify","label":"internal_only","probabilities":{"accounted_elsewhere":0.02,"internal_only":0.93,"unaccounted":0.05}}
 bd0c7ad573b3e60d	{"consistency":1,"kind":"Probability","probability":0.8277777777777778}
@@ -43,6 +44,7 @@ bd96b7ec073eae19	{"confidence":0.39,"kind":"Classify","label":"merge","probabili
 bda9a8619313f49a	{"confidence":1,"kind":"Classify","label":"group 5","probabilities":{"group 1":0,"group 2":0,"group 3":0,"group 4":0,"group 5":1,"group 6":0}}
 bdb40c9f51445b2f	{"confidence":0.87,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.9,"stale_reference":0.04,"wrong_behavior":0.04,"wrong_contract":0.02}}
 bdb4568e8ae0b2d2	{"confidence":0.6,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.73,"not_a_derivation":0.27,"reimplements":0}}
+bdb52170fc7b8405	{"confidence":0.51,"kind":"Classify","label":"domain_concept","probabilities":{"domain_concept":0.63,"framework_glue":0.03,"implementation_detail":0.31,"wire_contract":0.03}}
 bdb68e26e3907bfb	{"confidence":0.83,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.87,"stale_reference":0.04,"wrong_behavior":0.06,"wrong_contract":0.03}}
 bdb9c7391a3a23a3	{"confidence":0.67,"kind":"Classify","label":"semantic_verdict","probabilities":{"magic_threshold":0.02,"name_meaning":0.09,"no_issue":0.14,"semantic_verdict":0.75}}
 bdbb7c8989e124af	{"confidence":0.77,"kind":"Classify","label":"keep_variants","probabilities":{"collapse":0.09,"keep_variants":0.85,"no_issue":0.06}}

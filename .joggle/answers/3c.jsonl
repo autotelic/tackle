@@ -52,10 +52,13 @@
 3ca006e78dec4cc0	{"confidence":0.8,"kind":"Classify","label":"independent","probabilities":{"appropriate":0.13,"independent":0.87,"meaning_switched":0}}
 3ca0e41136087094	{"confidence":0.52,"kind":"Classify","label":"share_a_contract","probabilities":{"leave_it":0.03,"merge":0.05,"move":0.28,"share_a_contract":0.62,"split":0.02}}
 3ca18d1fb1c08d29	{"confidence":0.65,"kind":"Classify","label":"domain_concept","probabilities":{"domain_concept":0.74,"framework_glue":0.01,"implementation_detail":0.24,"wire_contract":0.01}}
+3ca48ed817400858	{"confidence":0.88,"kind":"Classify","label":"member_1","probabilities":{"member_0":0.06,"member_1":0.94}}
+3ca4a4e6867a4b13	{"confidence":0.49,"kind":"Classify","label":"member_0","probabilities":{"member_0":0.53,"member_1":0.04,"member_10":0.02,"member_11":0.2,"member_2":0.02,"member_3":0.06,"member_4":0.02,"member_5":0.05,"member_6":0.02,"member_7":0.01,"member_8":0.01,"member_9":0.02}}
 3ca68d468cdefc47	{"confidence":0.46,"kind":"Rate","label":"meaningfully_better","probabilities":{"meaningfully_better":0.49,"no_difference":0.03,"removes_a_hazard":0.3,"slightly_clearer":0.18},"rating":2.05}
 3ca7513d3193e4f1	{"confidence":0.78,"kind":"Classify","label":"rendering","probabilities":{"domain_logic":0.12,"infrastructure":0,"input_adaptation":0.01,"mechanical":0.02,"not_applicable":0.01,"orchestration":0.02,"rendering":0.8,"request_validation":0,"transport_concern":0.02}}
 3cac08cd63c539be	{"confidence":0.79,"kind":"Classify","label":"different_inputs","probabilities":{"different_inputs":0.84,"different_order":0,"different_work":0.16,"same_operation":0}}
 3cac224aec7e90f5	{"confidence":0.6,"kind":"Classify","label":"implementation_detail","probabilities":{"domain_concept":0.3,"framework_glue":0,"implementation_detail":0.7,"wire_contract":0}}
+3cc06c1da42196cc	{"confidence":0.33,"kind":"Rate","label":"meaningfully_better","probabilities":{"meaningfully_better":0.38,"no_difference":0.05,"removes_a_hazard":0.3,"slightly_clearer":0.27},"rating":1.94}
 3cc46321ae120d69	{"confidence":0.94,"kind":"Classify","label":"not_a_record","probabilities":{"mutable":0.03,"not_a_record":0.96,"supersede_only":0.01}}
 3cca5fd5ab217d3f	{"confidence":0.89,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0.01,"must_be_current":0.06,"not_a_projection":0.93}}
 3cd4ee254d5e15e2	{"confidence":0.36,"kind":"Classify","label":"no_concept","probabilities":{"no_concept":0.68,"open":0.32}}

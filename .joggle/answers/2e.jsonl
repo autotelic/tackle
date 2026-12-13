@@ -27,6 +27,7 @@
 2e48a594c4577c4f	{"confidence":0.92,"kind":"Classify","label":"neither","probabilities":{"fact":0.04,"neither":0.95,"recomputation":0.01}}
 2e4b3ac0e3f6570d	{"confidence":0.35,"kind":"Classify","label":"no_issue","probabilities":{"merge":0.13,"move":0.3,"no_issue":0.57}}
 2e4f79e7e4477572	{"confidence":0.16,"kind":"Classify","label":"move","probabilities":{"move":0.58,"no_issue":0.42}}
+2e5078e6bcc4e47e	{"confidence":0.25,"kind":"Classify","label":"keep_variants","probabilities":{"collapse":0.4,"keep_variants":0.5,"no_issue":0.1}}
 2e58e78d44783b2d	{"confidence":0.59,"kind":"Classify","label":"different_inputs","probabilities":{"different_inputs":0.6900000000000001,"different_order":0,"different_work":0.31,"same_operation":0}}
 2e61be036c553779	{"confidence":0.32,"kind":"Classify","label":"member_0","probabilities":{"member_0":0.66,"member_1":0.34}}
 2e6666b2edbdb1d0	{"confidence":0.44,"kind":"Classify","label":"merge","probabilities":{"merge":0.63,"move":0.29,"no_issue":0.08}}
@@ -77,6 +78,7 @@
 2ee16abc0c42c607	{"confidence":0.87,"kind":"Classify","label":"implementation_detail","probabilities":{"domain_concept":0.05,"framework_glue":0,"implementation_detail":0.9,"wire_contract":0.05}}
 2ee51e1adb25575a	{"confidence":0.91,"kind":"Classify","label":"detect_only","probabilities":{"detect_only":0.94,"not_an_invariant":0.05,"repair_path":0.01}}
 2ee7b3adbd3b8292	{"consistency":1,"kind":"Probability","probability":0.15666666666666665}
+2ee7e0bb049ac760	{"confidence":0.64,"kind":"Classify","label":"no_issue","probabilities":{"merge":0.05,"move":0.19,"no_issue":0.76}}
 2ee868149578ac1e	{"confidence":0.56,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.71,"not_a_derivation":0.25,"reimplements":0.04}}
 2eea9f5b6dedc061	{"confidence":0.68,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0.09,"must_be_current":0.12,"not_a_projection":0.79}}
 2ef2cc8355296ad4	{"confidence":0.28,"kind":"Classify","label":"value","probabilities":{"meaning":0.47,"unclear":0.01,"value":0.52}}

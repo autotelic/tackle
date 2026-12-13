@@ -8,6 +8,7 @@
 0915bc8a81252eee	{"confidence":0.98,"kind":"Classify","label":"not_a_record","probabilities":{"mutable":0.01,"not_a_record":0.99,"supersede_only":0}}
 0916ede36a4095c8	{"confidence":0.58,"kind":"Classify","label":"general","probabilities":{"general":0.72,"names_a_caller":0.12,"shared_vocabulary":0.16}}
 0917be96e91caffb	{"confidence":0.4,"kind":"Classify","label":"composes","probabilities":{"already_composed":0.08,"composes":0.6,"independent":0.32}}
+091822fd6f1ff1b8	{"confidence":0.94,"kind":"Classify","label":"member_1","probabilities":{"member_0":0.03,"member_1":0.97}}
 091b9bbf6000ba54	{"confidence":0.64,"kind":"Classify","label":"value","probabilities":{"meaning":0.23,"unclear":0.01,"value":0.76}}
 091c01df3f2cf61b	{"consistency":1,"kind":"Probability","probability":0.6911111111111111}
 091d4af59530cb1c	{"confidence":0.93,"kind":"Classify","label":"sibling_packages","probabilities":{"different_deployables":0.05,"same_module":0,"same_package":0,"sibling_packages":0.95}}
@@ -39,6 +40,7 @@
 097ff90a8d785079	{"confidence":0.61,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0.05,"must_be_current":0.21,"not_a_projection":0.74}}
 098300c60f03c2a4	{"confidence":0.49,"kind":"Classify","label":"move","probabilities":{"merge":0.25,"move":0.66,"no_issue":0.09}}
 0983679ca56e4acb	{"confidence":0.7,"kind":"Classify","label":"keep_variants","probabilities":{"collapse":0.01,"keep_variants":0.8,"no_issue":0.19}}
+0987778212bbd305	{"confidence":0.2,"kind":"Classify","label":"collapse","probabilities":{"collapse":0.47,"keep_variants":0.46,"no_issue":0.07}}
 098dc3448a1e5bff	{"confidence":0.79,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0.05,"must_be_current":0.09,"not_a_projection":0.86}}
 098dccc329407a6b	{"confidence":0.96,"kind":"Classify","label":"not_a_record","probabilities":{"mutable":0.02,"not_a_record":0.97,"supersede_only":0.01}}
 098ee7ebb9043b24	{"confidence":0.02,"kind":"Classify","label":"member_1","probabilities":{"member_0":0.49,"member_1":0.51}}

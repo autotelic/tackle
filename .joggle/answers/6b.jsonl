@@ -1,4 +1,5 @@
 6b00a5975aae657e	{"confidence":0.7,"kind":"Classify","label":"value","probabilities":{"meaning":0.19,"unclear":0.01,"value":0.8}}
+6b00d6e27fa85ce6	{"confidence":0.47,"kind":"Rate","label":"no_difference","probabilities":{"meaningfully_better":0.08,"no_difference":0.69,"removes_a_hazard":0.07,"slightly_clearer":0.16},"rating":0.53}
 6b01ba978b9d1911	{"consistency":1,"kind":"Probability","probability":0.04}
 6b02896f7cc1737e	{"consistency":1,"kind":"Probability","probability":0.03333333333333333}
 6b03197293723ba1	{"consistency":1,"kind":"Probability","probability":0.8433333333333333}
@@ -48,6 +49,7 @@
 6b7e9e237751d75f	{"confidence":0.99,"kind":"Classify","label":"domain_concept","probabilities":{"domain_concept":0.99,"framework_glue":0,"implementation_detail":0,"wire_contract":0.01}}
 6b8252e60cfb11df	{"consistency":1,"kind":"Probability","probability":0.79}
 6b82c2a87fd0c254	{"confidence":0.89,"kind":"Classify","label":"same_package","probabilities":{"different_deployables":0,"same_module":0.08,"same_package":0.92,"sibling_packages":0}}
+6b8474cc863c6cee	{"consistency":1,"kind":"Probability","probability":0.27}
 6b859e3505237396	{"confidence":0.99,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.99,"stale_reference":0,"wrong_behavior":0.01,"wrong_contract":0}}
 6b878bbe8c461d18	{"consistency":0.6666666666666667,"kind":"Probability","probability":0.4966666666666666}
 6b897973f95e6604	{"confidence":0.5,"kind":"Classify","label":"share_a_contract","probabilities":{"leave_it":0.02,"merge":0.11,"move":0.27,"share_a_contract":0.6,"split":0}}

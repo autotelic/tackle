@@ -14,6 +14,7 @@
 2b23b1aa45c8c463	{"confidence":0.97,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.98,"stale_reference":0,"wrong_behavior":0.01,"wrong_contract":0.01}}
 2b25448a51575e19	{"confidence":0.82,"kind":"Classify","label":"neither","probabilities":{"fact":0.06,"neither":0.88,"recomputation":0.06}}
 2b263cd88595b607	{"confidence":0.97,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.98,"not_a_derivation":0,"reimplements":0.02}}
+2b2b7bc4923f2055	{"confidence":0.8,"kind":"Classify","label":"no_issue","probabilities":{"merge":0,"move":0.13,"no_issue":0.87}}
 2b2d5b0e473a676a	{"confidence":0.82,"kind":"Classify","label":"neither","probabilities":{"fact":0.09,"neither":0.88,"recomputation":0.03}}
 2b30eb89daa94d75	{"confidence":0.94,"kind":"Classify","label":"neither","probabilities":{"fact":0.03,"neither":0.96,"recomputation":0.01}}
 2b32bdb8d401ba45	{"consistency":1,"kind":"Probability","probability":0.25666666666666665}

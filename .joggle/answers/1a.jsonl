@@ -25,6 +25,7 @@
 1a3b1c0c9f51b067	{"confidence":0.76,"kind":"Classify","label":"repair_path","probabilities":{"detect_only":0.03,"not_an_invariant":0.13,"repair_path":0.84}}
 1a3d09fe05e57e81	{"confidence":0.43,"kind":"Classify","label":"move","probabilities":{"merge":0.16,"move":0.62,"no_issue":0.22}}
 1a3d0de69eb90467	{"consistency":1,"kind":"Probability","probability":0.14333333333333334}
+1a41d1635b994b26	{"confidence":0.5,"kind":"Classify","label":"value","probabilities":{"meaning":0.32,"unclear":0.01,"value":0.67}}
 1a4a4c0b6d226478	{"confidence":0.87,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.9,"stale_reference":0.06,"wrong_behavior":0.02,"wrong_contract":0.02}}
 1a4a5ec94213260f	{"confidence":0.67,"kind":"Classify","label":"neither","probabilities":{"fact":0.21,"neither":0.78,"recomputation":0.01}}
 1a4bc2165fc59363	{"consistency":1,"kind":"Probability","probability":0.07777777777777778}

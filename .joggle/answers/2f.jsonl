@@ -1,4 +1,5 @@
 2f00076aad3ddbbb	{"consistency":1,"kind":"Probability","probability":0.03}
+2f0576d2bc227b64	{"confidence":0.66,"kind":"Classify","label":"value","probabilities":{"meaning":0.18,"unclear":0.05,"value":0.77}}
 2f0780e57ef06832	{"consistency":1,"kind":"Probability","probability":0.05000000000000001}
 2f084f2f1eda8386	{"confidence":0.97,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.98,"stale_reference":0,"wrong_behavior":0.01,"wrong_contract":0.01}}
 2f088a8db6bf0a80	{"consistency":1,"kind":"Probability","probability":0.9333333333333332}
@@ -12,6 +13,7 @@
 2f20531c5b40eced	{"consistency":0.6666666666666666,"kind":"Probability","probability":0.5033333333333333}
 2f2109ddd00ade6d	{"confidence":0.52,"kind":"Classify","label":"move","probabilities":{"move":0.76,"no_issue":0.24}}
 2f266e754ca51d9f	{"confidence":0.35,"kind":"Classify","label":"move","probabilities":{"merge":0.2,"move":0.57,"no_issue":0.23}}
+2f26cbf92632f21b	{"confidence":0.2,"kind":"Classify","label":"value","probabilities":{"meaning":0.12,"unclear":0.41,"value":0.47}}
 2f27929027ffbe6e	{"confidence":0.39,"kind":"Classify","label":"wire_contract","probabilities":{"domain_concept":0.02,"framework_glue":0.04,"implementation_detail":0.4,"wire_contract":0.54}}
 2f289b87c2bab08d	{"confidence":0.87,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.9,"stale_reference":0.01,"wrong_behavior":0.07,"wrong_contract":0.02}}
 2f2dfe94556fd34c	{"confidence":0.97,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0,"must_be_current":0.02,"not_a_projection":0.98}}
@@ -42,6 +44,7 @@
 2f6ab37a33f6f22f	{"consistency":1,"kind":"Probability","probability":0.6433333333333334}
 2f6bbc90f4adcdfa	{"confidence":0.6,"kind":"Classify","label":"move","probabilities":{"move":0.8,"no_issue":0.2}}
 2f70cc04d7f8b87a	{"confidence":0.19,"kind":"Rate","label":"slightly_clearer","probabilities":{"meaningfully_better":0.34,"no_difference":0.11,"removes_a_hazard":0.18,"slightly_clearer":0.37},"rating":1.59}
+2f7b64decce14ba6	{"consistency":1,"kind":"Probability","probability":0.7433333333333333}
 2f7d9aedad93fdec	{"consistency":1,"kind":"Probability","probability":0.5766666666666667}
 2f802c32bb51d18e	{"confidence":0.28,"kind":"Classify","label":"move","probabilities":{"merge":0.23,"move":0.52,"no_issue":0.25}}
 2f8085301c6a3328	{"confidence":1,"kind":"Classify","label":"Accept a named domain type; run the expected schema or parser at the I/O boundary before calling this function","probabilities":{"Accept a named domain type; run the expected schema or parser at the I/O boundary before calling this function":1,"Keep the original precise type, or parse untrusted input at its boundary before narrowing it":0,"Parse input at its I/O boundary, then branch on the domain value":0,"Use decodeResult to preserve compile-time type checking instead of discarding the input type through decodeUnknownResult":0}}

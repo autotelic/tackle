@@ -68,6 +68,7 @@
 62b6fd2cf434ffe1	{"confidence":0.92,"kind":"Classify","label":"value","probabilities":{"meaning":0.05,"unclear":0,"value":0.95}}
 62c3cb6f43e2c1af	{"confidence":0.85,"kind":"Classify","label":"already_there","probabilities":{"already_there":0.89,"component_or_feature":0.03,"not_applicable":0.07,"route_or_handler":0.01}}
 62c69638107490b6	{"confidence":0.36,"kind":"Classify","label":"different_inputs","probabilities":{"different_inputs":0.52,"different_order":0.1,"different_work":0.38,"same_operation":0}}
+62d211a08a02a06e	{"confidence":0.19,"kind":"Classify","label":"value","probabilities":{"meaning":0.11,"unclear":0.43,"value":0.46}}
 62d443f9865ad074	{"confidence":0.96,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.97,"not_a_derivation":0.02,"reimplements":0.01}}
 62d4e3b09576e3a3	{"consistency":1,"kind":"Probability","probability":0.3066666666666667}
 62d62d58ea6c79a1	{"confidence":0.78,"kind":"Classify","label":"domain_logic","probabilities":{"domain_logic":0.8,"infrastructure":0,"input_adaptation":0,"mechanical":0.08,"not_applicable":0.11,"orchestration":0.01,"rendering":0,"request_validation":0,"transport_concern":0}}
@@ -80,6 +81,7 @@
 62ec1e8f4ed4e873	{"confidence":0.14,"kind":"Classify","label":"value","probabilities":{"meaning":0.17,"unclear":0.4,"value":0.43}}
 62f08a1be4b485f0	{"consistency":1,"kind":"Probability","probability":0.86}
 62f209bf429c13ba	{"confidence":0.5,"kind":"Classify","label":"keep_variants","probabilities":{"collapse":0.2,"keep_variants":0.67,"no_issue":0.13}}
+62f3bcacc9b8681a	{"confidence":0.2,"kind":"Rate","label":"removes_a_hazard","probabilities":{"meaningfully_better":0.22,"no_difference":0.08,"removes_a_hazard":0.53,"slightly_clearer":0.17},"rating":2.21}
 62f964a88903c6a6	{"consistency":1,"kind":"Probability","probability":0.8333333333333334}
 62fcc557e687672c	{"confidence":0.79,"kind":"Classify","label":"coincidental","probabilities":{"already_named":0.07,"coincidental":0.86,"one_concept":0.07}}
 62fd942e212235e7	{"confidence":0.33,"kind":"Classify","label":"implementation_detail","probabilities":{"domain_concept":0.39,"framework_glue":0.01,"implementation_detail":0.5,"wire_contract":0.1}}

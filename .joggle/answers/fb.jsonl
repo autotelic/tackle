@@ -76,6 +76,7 @@ fbc696e3ed009931	{"confidence":0.34,"kind":"Classify","label":"move","probabilit
 fbd2134100b1452a	{"confidence":0.92,"kind":"Classify","label":"keep_variants","probabilities":{"collapse":0.01,"keep_variants":0.95,"no_issue":0.04}}
 fbd2424a80d51f47	{"confidence":0.5,"kind":"Classify","label":"no_concept","probabilities":{"no_concept":0.75,"true":0.25}}
 fbd445fb7fa24b37	{"consistency":1,"kind":"Probability","probability":0.036666666666666674}
+fbd4696ddc324b4b	{"confidence":0.33,"kind":"Classify","label":"domain_concept","probabilities":{"domain_concept":0.5,"framework_glue":0.01,"implementation_detail":0.38,"wire_contract":0.11}}
 fbd7c25fb2358e8c	{"confidence":0.26,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.51,"not_a_derivation":0.1,"reimplements":0.39}}
 fbd8028ea7ef1c21	{"confidence":0.88,"kind":"Classify","label":"neither","probabilities":{"fact":0.02,"neither":0.92,"recomputation":0.06}}
 fbd9600cdba233d9	{"confidence":0.89,"kind":"Classify","label":"not_applicable","probabilities":{"independent":0.05,"inferred":0.02,"not_applicable":0.93}}
@@ -87,6 +88,7 @@ fbe2a4254db666c3	{"consistency":1,"kind":"Probability","probability":0.056666666
 fbe2ce914b55e141	{"confidence":0.76,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0.07,"must_be_current":0.09,"not_a_projection":0.84}}
 fbe2d6b5d6a66889	{"confidence":0.96,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.97,"stale_reference":0,"wrong_behavior":0.03,"wrong_contract":0}}
 fbe3976510e5ed90	{"confidence":0.38,"kind":"Classify","label":"move","probabilities":{"merge":0.34,"move":0.59,"no_issue":0.07}}
+fbe45ca990ada9f7	{"confidence":0.69,"kind":"Classify","label":"merge","probabilities":{"leave_it":0.02,"merge":0.75,"move":0.05,"share_a_contract":0.17,"split":0.01}}
 fbe5172f678f1beb	{"confidence":0.13,"kind":"Classify","label":"keep_variants","probabilities":{"collapse":0.18,"keep_variants":0.42,"no_issue":0.4}}
 fbe739f3a7ee7caf	{"confidence":0.84,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.88,"stale_reference":0,"wrong_behavior":0.11,"wrong_contract":0.01}}
 fbe7963eba549bd3	{"consistency":1,"kind":"Probability","probability":0.15000000000000002}

@@ -4,6 +4,7 @@
 070d29cdc674d6aa	{"consistency":1,"kind":"Probability","probability":0.03}
 070e18d2e42c12d1	{"consistency":1,"kind":"Probability","probability":0.11666666666666665}
 0711373e2e09a002	{"confidence":0.74,"kind":"Classify","label":"input_adaptation","probabilities":{"domain_logic":0.07,"infrastructure":0,"input_adaptation":0.77,"mechanical":0,"not_applicable":0,"orchestration":0,"rendering":0,"request_validation":0.06,"transport_concern":0.1}}
+0711ab7ee401d616	{"confidence":0.39,"kind":"Classify","label":"wire_contract","probabilities":{"domain_concept":0.06,"framework_glue":0.01,"implementation_detail":0.39,"wire_contract":0.54}}
 0713ead930012aea	{"confidence":0.67,"kind":"Classify","label":"meaning","probabilities":{"meaning":0.78,"unclear":0.02,"value":0.2}}
 0715ccf581c48b91	{"confidence":0.56,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.71,"not_a_derivation":0.28,"reimplements":0.01}}
 07186ae151e5898a	{"confidence":0.15,"kind":"Classify","label":"share_a_contract","probabilities":{"leave_it":0.18,"merge":0.07,"move":0.31,"share_a_contract":0.32,"split":0.12}}
@@ -14,6 +15,7 @@
 072668cb6d01e304	{"confidence":0.83,"kind":"Classify","label":"general","probabilities":{"general":0.89,"names_a_caller":0.04,"shared_vocabulary":0.07}}
 072670d4cc7fd65c	{"confidence":0.94,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0,"must_be_current":0.04,"not_a_projection":0.96}}
 0726be69b15f4c59	{"confidence":0.54,"kind":"Rate","label":"meaningfully_better","probabilities":{"meaningfully_better":0.59,"no_difference":0.05,"removes_a_hazard":0.1,"slightly_clearer":0.26},"rating":1.75}
+072a0ad4ec5239fd	{"confidence":0.86,"kind":"Classify","label":"member_1","probabilities":{"member_0":0.07,"member_1":0.93}}
 072ac90d6a4c287b	{"confidence":0.92,"kind":"Classify","label":"rendering","probabilities":{"domain_logic":0.07,"infrastructure":0,"input_adaptation":0,"mechanical":0,"not_applicable":0,"orchestration":0,"rendering":0.93,"request_validation":0,"transport_concern":0}}
 072af8680212cd91	{"confidence":0.92,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.94,"stale_reference":0,"wrong_behavior":0.04,"wrong_contract":0.02}}
 072dcb46da0e1d0a	{"confidence":0.76,"kind":"Classify","label":"repair_path","probabilities":{"detect_only":0.1,"not_an_invariant":0.06,"repair_path":0.84}}

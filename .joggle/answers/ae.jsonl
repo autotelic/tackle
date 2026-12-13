@@ -17,7 +17,9 @@ ae3170365f3c3e7f	{"confidence":0.3,"kind":"Classify","label":"independent","prob
 ae31ad0df6ea04a3	{"confidence":0.28,"kind":"Classify","label":"already_there","probabilities":{"already_there":0.46,"component_or_feature":0.22,"not_applicable":0.29,"route_or_handler":0.03}}
 ae33944c3988dcee	{"confidence":0.19,"kind":"Classify","label":"move","probabilities":{"leave_it":0.11,"merge":0.29,"move":0.35000000000000003,"share_a_contract":0.24,"split":0.01}}
 ae351d887491023c	{"confidence":0.97,"kind":"Classify","label":"sibling_packages","probabilities":{"different_deployables":0.02,"same_module":0,"same_package":0,"sibling_packages":0.98}}
+ae35ccbbd1f3bf19	{"consistency":1,"kind":"Probability","probability":0.41333333333333333}
 ae37bee28e17fde3	{"confidence":0.97,"kind":"Classify","label":"not_an_invariant","probabilities":{"detect_only":0.01,"not_an_invariant":0.98,"repair_path":0.01}}
+ae3d7a2e4a0d1921	{"consistency":1,"kind":"Probability","probability":0.18666666666666668}
 ae42453ee8ce8b71	{"confidence":0.88,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0.01,"must_be_current":0.07,"not_a_projection":0.92}}
 ae496c4c1e472be5	{"confidence":0.97,"kind":"Classify","label":"not_a_record","probabilities":{"mutable":0.02,"not_a_record":0.98,"supersede_only":0}}
 ae4a3d27a733e38f	{"confidence":0.98,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.99,"not_a_derivation":0,"reimplements":0.01}}
@@ -55,6 +57,7 @@ ae999095005c2c19	{"confidence":0.5,"kind":"Classify","label":"member_0","probabi
 ae9ed858b1ae7226	{"confidence":0.45,"kind":"Classify","label":"wrong_behavior","probabilities":{"no_issue":0.29,"stale_reference":0.02,"wrong_behavior":0.59,"wrong_contract":0.1}}
 aea4b3748c218f10	{"confidence":0.22,"kind":"Classify","label":"move","probabilities":{"merge":0.26,"move":0.48,"no_issue":0.26}}
 aea4db0fe7901cef	{"confidence":0.98,"kind":"Classify","label":"not_a_record","probabilities":{"mutable":0.01,"not_a_record":0.99,"supersede_only":0}}
+aea4f731ba556542	{"confidence":0.34,"kind":"Classify","label":"member_0","probabilities":{"member_0":0.67,"member_1":0.33}}
 aea7381887d3aac9	{"confidence":0.96,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0.02,"must_be_current":0.01,"not_a_projection":0.97}}
 aea763a88366b1a2	{"confidence":0.72,"kind":"Classify","label":"appropriate","probabilities":{"appropriate":0.81,"independent":0.19,"meaning_switched":0}}
 aea82bdfd6405f41	{"consistency":1,"kind":"Probability","probability":0.07666666666666666}
@@ -73,6 +76,7 @@ aed8f5520421fab4	{"confidence":0.8,"kind":"Classify","label":"legitimate_local",
 aed923a3667a75f3	{"confidence":0.86,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0.05,"must_be_current":0.04,"not_a_projection":0.91}}
 aedbbed20c621b06	{"confidence":0.49,"kind":"Classify","label":"wire_contract","probabilities":{"domain_concept":0.35,"framework_glue":0.01,"implementation_detail":0.02,"wire_contract":0.62}}
 aedd4e5c784ac9e4	{"confidence":0.92,"kind":"Classify","label":"Build the object in separate statements and add the property only when present","probabilities":{"Build the object in separate statements and add the property only when present":0.96,"Document the contract with @param/@returns so the jsdoc rules can enforce it":0.04}}
+aede0f1557cac859	{"confidence":0.65,"kind":"Classify","label":"move","probabilities":{"leave_it":0.01,"merge":0.11,"move":0.72,"share_a_contract":0.16,"split":0}}
 aee553b57c379d0b	{"confidence":0.99,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.99,"stale_reference":0,"wrong_behavior":0.01,"wrong_contract":0}}
 aee6c5367529a203	{"consistency":1,"kind":"Probability","probability":0.03666666666666667}
 aeecb72c15cc2114	{"confidence":0.26,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.51,"not_a_derivation":0.36,"reimplements":0.13}}

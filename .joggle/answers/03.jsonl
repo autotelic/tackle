@@ -61,6 +61,7 @@
 03a6075432784420	{"consistency":1,"kind":"Probability","probability":0.8366666666666666}
 03c45968e3317918	{"confidence":0.66,"kind":"Classify","label":"leave_it","probabilities":{"leave_it":0.73,"merge":0.13,"move":0.14,"share_a_contract":0,"split":0}}
 03c621ddfb647177	{"confidence":0.3,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.53,"not_a_derivation":0.21,"reimplements":0.26}}
+03cc665958a10c7b	{"confidence":0.38,"kind":"Classify","label":"member_0","probabilities":{"member_0":0.69,"member_1":0.31}}
 03cfe7243fb1fe10	{"confidence":0.82,"kind":"Classify","label":"not_a_record","probabilities":{"mutable":0.1,"not_a_record":0.88,"supersede_only":0.02}}
 03d07bcbb16401a2	{"confidence":0.35,"kind":"Classify","label":"move","probabilities":{"leave_it":0.13,"merge":0.17,"move":0.48,"share_a_contract":0.21,"split":0.01}}
 03d1badd67e8a28b	{"confidence":0.77,"kind":"Classify","label":"independent","probabilities":{"appropriate":0.14,"independent":0.85,"meaning_switched":0.01}}

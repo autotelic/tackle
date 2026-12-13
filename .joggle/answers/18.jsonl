@@ -43,6 +43,7 @@
 186fca6826d3e1dd	{"confidence":0.59,"kind":"Classify","label":"framework_glue","probabilities":{"domain_concept":0.04,"framework_glue":0.69,"implementation_detail":0.22,"wire_contract":0.05}}
 18705b6366b5f813	{"confidence":0.34,"kind":"Classify","label":"not_an_invariant","probabilities":{"detect_only":0.42,"not_an_invariant":0.56,"repair_path":0.02}}
 1872d822a97abf0d	{"consistency":1,"kind":"Probability","probability":0.8966666666666666}
+1876a4e811a8609b	{"confidence":0.15,"kind":"Rate","label":"no_difference","probabilities":{"meaningfully_better":0.14,"no_difference":0.47,"removes_a_hazard":0.09,"slightly_clearer":0.3},"rating":0.86}
 1876dee3b7642502	{"confidence":0.8,"kind":"Classify","label":"value","probabilities":{"meaning":0.08,"unclear":0.05,"value":0.87}}
 1877ff341f8f5d5a	{"confidence":0.59,"kind":"Classify","label":"common_idiom","probabilities":{"coincidental":0.08,"common_idiom":0.73,"shared_helper":0.19}}
 187b3d704a103a4a	{"confidence":0.76,"kind":"Classify","label":"domain_logic","probabilities":{"domain_logic":0.79,"infrastructure":0.01,"input_adaptation":0,"mechanical":0.04,"not_applicable":0.07,"orchestration":0.02,"rendering":0,"request_validation":0.06,"transport_concern":0.01}}
@@ -56,6 +57,7 @@
 188fda95327654f3	{"confidence":0.21,"kind":"Classify","label":"share_a_contract","probabilities":{"leave_it":0.1,"merge":0.19,"move":0.28,"share_a_contract":0.37,"split":0.06}}
 189078ccf8bd6fe5	{"confidence":0.93,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.95,"stale_reference":0.01,"wrong_behavior":0.03,"wrong_contract":0.01}}
 1895249ebd202704	{"confidence":0.24,"kind":"Classify","label":"unclear","probabilities":{"meaning":0.06,"unclear":0.49,"value":0.45}}
+18955e6a2583513a	{"confidence":0.76,"kind":"Classify","label":"member_1","probabilities":{"member_0":0.09,"member_1":0.84,"member_2":0.07}}
 18969dfce1ef19e3	{"confidence":0.47,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.6,"stale_reference":0.28,"wrong_behavior":0.11,"wrong_contract":0.01}}
 1898e38bc59173ab	{"confidence":0.2,"kind":"Classify","label":"share_a_contract","probabilities":{"leave_it":0.02,"merge":0.07,"move":0.28,"share_a_contract":0.36,"split":0.27}}
 189b15dc1ccfa04c	{"consistency":1,"kind":"Probability","probability":0.48}
@@ -70,6 +72,7 @@
 18bc84701d04db9c	{"confidence":0.87,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.9,"stale_reference":0,"wrong_behavior":0.04,"wrong_contract":0.06}}
 18bd5642f071c1f1	{"consistency":1,"kind":"Probability","probability":0.04}
 18bdf2f79e9a5e86	{"consistency":1,"kind":"Probability","probability":0.03}
+18c0aab18a92e050	{"consistency":1,"kind":"Probability","probability":0.41}
 18c282490b51236c	{"consistency":1,"kind":"Probability","probability":0.9266666666666667}
 18c7c429c71ed621	{"confidence":0.91,"kind":"Classify","label":"keep_variants","probabilities":{"collapse":0.01,"keep_variants":0.94,"no_issue":0.05}}
 18d21ea1dd9e00bf	{"confidence":0.95,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.96,"stale_reference":0,"wrong_behavior":0.03,"wrong_contract":0.01}}
@@ -83,6 +86,7 @@
 18f0adc8707b68a9	{"confidence":0.78,"kind":"Classify","label":"move","probabilities":{"move":0.89,"no_issue":0.11}}
 18f2c40db7126887	{"confidence":0.49,"kind":"Classify","label":"value","probabilities":{"meaning":0.33,"unclear":0.01,"value":0.66}}
 18f5ca887cd2c0de	{"confidence":0.99,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.99,"stale_reference":0,"wrong_behavior":0.01,"wrong_contract":0}}
+18f62ed7bfa4acc0	{"confidence":0.43,"kind":"Classify","label":"implementation_detail","probabilities":{"domain_concept":0.16,"framework_glue":0.01,"implementation_detail":0.57,"wire_contract":0.26}}
 18f75b777e6e873d	{"confidence":1,"kind":"Classify","label":"Return Either<T, TaggedReason> with a Schema.TaggedError reason for why the value is absent; absence here is a failure that has a why, and Option<T> hides why the value is absent","probabilities":{"Return Either<T, TaggedReason> with a Schema.TaggedError reason for why the value is absent; absence here is a failure that has a why, and Option<T> hides why the value is absent":1,"Take the instant as a parameter (or use a fixed epoch for pure conversions)":0}}
 18f81713376e57e2	{"confidence":1,"kind":"Classify","label":"rendering","probabilities":{"domain_logic":0,"infrastructure":0,"input_adaptation":0,"mechanical":0,"not_applicable":0,"orchestration":0,"rendering":1,"request_validation":0,"transport_concern":0}}
 18f97aebbcd8a7cf	{"confidence":0.17,"kind":"Classify","label":"already_there","probabilities":{"already_there":0.38,"component_or_feature":0.27,"not_applicable":0.12,"route_or_handler":0.23}}

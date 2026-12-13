@@ -2,6 +2,7 @@
 2a03063aff22cbe7	{"confidence":0.97,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0,"must_be_current":0.02,"not_a_projection":0.98}}
 2a090b174e266a6e	{"confidence":0.89,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.92,"stale_reference":0,"wrong_behavior":0.07,"wrong_contract":0.01}}
 2a0934ab779c4b7d	{"confidence":0.91,"kind":"Classify","label":"not_an_invariant","probabilities":{"detect_only":0.04,"not_an_invariant":0.94,"repair_path":0.02}}
+2a0bd356ee3e73b2	{"confidence":0.52,"kind":"Classify","label":"move","probabilities":{"leave_it":0.03,"merge":0.24,"move":0.62,"share_a_contract":0.04,"split":0.07}}
 2a0d804fa84abca3	{"confidence":0.52,"kind":"Classify","label":"shared_helper","probabilities":{"coincidental":0.16,"common_idiom":0.16,"shared_helper":0.6799999999999999}}
 2a148fc025c3bf70	{"consistency":1,"kind":"Probability","probability":0.5299999999999999}
 2a18d51bc2cc4d97	{"confidence":0.88,"kind":"Classify","label":"sibling_packages","probabilities":{"different_deployables":0.06,"same_module":0.01,"same_package":0.02,"sibling_packages":0.91}}
@@ -45,6 +46,7 @@
 2a90605a36233481	{"confidence":0.95,"kind":"Classify","label":"same_module","probabilities":{"different_deployables":0,"same_module":0.96,"same_package":0.04,"sibling_packages":0}}
 2a9516fe41311820	{"confidence":0.6,"kind":"Classify","label":"different_inputs","probabilities":{"different_inputs":0.7,"different_order":0,"different_work":0.3,"same_operation":0}}
 2a97a2e5abe0ee4f	{"confidence":0.68,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.76,"stale_reference":0,"wrong_behavior":0.16,"wrong_contract":0.08}}
+2aa0c08bf9a25b9b	{"confidence":0.22,"kind":"Classify","label":"move","probabilities":{"leave_it":0.02,"merge":0.32,"move":0.38,"share_a_contract":0.25,"split":0.03}}
 2aa1316550f565d1	{"confidence":0.33,"kind":"Classify","label":"general","probabilities":{"general":0.55,"names_a_caller":0.01,"shared_vocabulary":0.44}}
 2aa1d3294c9ece23	{"confidence":0.97,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.98,"stale_reference":0,"wrong_behavior":0.01,"wrong_contract":0.01}}
 2aa2188edb032093	{"confidence":0.87,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.9,"stale_reference":0,"wrong_behavior":0.07,"wrong_contract":0.03}}
@@ -52,9 +54,11 @@
 2aa7976378db5c8d	{"confidence":0.62,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.75,"not_a_derivation":0.02,"reimplements":0.23}}
 2aa879cb491b0954	{"consistency":1,"kind":"Probability","probability":0.5577777777777778}
 2aab08e50804dc60	{"consistency":1,"kind":"Probability","probability":0.8488888888888888}
+2aabf4a7e6e8200c	{"confidence":0.09,"kind":"Classify","label":"share_a_contract","probabilities":{"leave_it":0.21,"merge":0.07,"move":0.24,"share_a_contract":0.27,"split":0.21}}
 2aac36bd2c48f666	{"consistency":1,"kind":"Probability","probability":0.10333333333333333}
 2aae29542d78ef1d	{"confidence":0.23,"kind":"Rate","label":"meaningfully_better","probabilities":{"meaningfully_better":0.34,"no_difference":0.11,"removes_a_hazard":0.29,"slightly_clearer":0.26},"rating":1.82}
 2aaf6377276191ce	{"confidence":0.93,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.95,"stale_reference":0.03,"wrong_behavior":0.01,"wrong_contract":0.01}}
+2ab0f5681af9622f	{"confidence":0.06,"kind":"Classify","label":"member_0","probabilities":{"member_0":0.53,"member_1":0.47}}
 2ab33da28a975836	{"confidence":0.83,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0.08,"must_be_current":0.03,"not_a_projection":0.89}}
 2ab3e50dc416695c	{"confidence":0.34,"kind":"Classify","label":"move","probabilities":{"merge":0.42,"move":0.56,"no_issue":0.02}}
 2ab60e4beed98fcc	{"confidence":0.85,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.89,"stale_reference":0,"wrong_behavior":0.1,"wrong_contract":0.01}}
@@ -78,5 +82,6 @@
 2ae9e19c3bd12f08	{"confidence":0.76,"kind":"Classify","label":"neither","probabilities":{"fact":0.1,"neither":0.84,"recomputation":0.06}}
 2aeb7d69fe1ce560	{"confidence":0.86,"kind":"Classify","label":"other","probabilities":{"inject the dependency":0,"justify the assertion":0,"narrow with a predicate":0,"other":0.88,"own the value type":0.1,"parse at the boundary":0.02,"use the stable API":0}}
 2af205e705ef0341	{"confidence":0.88,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.92,"same_use_left":0.05,"same_use_right":0.03}}
+2af360e8956e907a	{"confidence":0.46,"kind":"Rate","label":"removes_a_hazard","probabilities":{"meaningfully_better":0.24,"no_difference":0.02,"removes_a_hazard":0.62,"slightly_clearer":0.12},"rating":2.46}
 2afbd5f7c6615cfb	{"confidence":0.82,"kind":"Classify","label":"collapse","probabilities":{"collapse":0.88,"keep_variants":0.07,"no_issue":0.05}}
 2afd930b34bd3f8d	{"confidence":1,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":1,"stale_reference":0,"wrong_behavior":0,"wrong_contract":0}}

@@ -44,6 +44,7 @@ cf7ab2978f6fa5db	{"confidence":0.59,"kind":"Classify","label":"different_inputs"
 cf7b44a4fc5a1a1c	{"confidence":0.89,"kind":"Classify","label":"already_there","probabilities":{"already_there":0.92,"component_or_feature":0.04,"not_applicable":0.03,"route_or_handler":0.01}}
 cf7f15bad88f3954	{"confidence":0.6,"kind":"Classify","label":"domain_logic","probabilities":{"domain_logic":0.64,"infrastructure":0,"input_adaptation":0.01,"mechanical":0.12,"not_applicable":0.2,"orchestration":0.02,"rendering":0,"request_validation":0,"transport_concern":0.01}}
 cf7f62243f0f104a	{"confidence":0.96,"kind":"Classify","label":"already_there","probabilities":{"already_there":0.97,"component_or_feature":0.02,"not_applicable":0.01,"route_or_handler":0}}
+cf8470cf3614af23	{"consistency":1,"kind":"Probability","probability":0.09333333333333334}
 cf87bb9a566503bf	{"confidence":0.97,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.98,"stale_reference":0.01,"wrong_behavior":0.01,"wrong_contract":0}}
 cf8a1cc994296013	{"confidence":0.89,"kind":"Classify","label":"not_an_invariant","probabilities":{"detect_only":0.06,"not_an_invariant":0.93,"repair_path":0.01}}
 cf8b0cf56f33815d	{"confidence":0.58,"kind":"Classify","label":"two_concepts","probabilities":{"intentional":0.13,"one_concept":0.15,"two_concepts":0.72}}
@@ -89,3 +90,4 @@ cfea6af716cbe342	{"confidence":0.83,"kind":"Classify","label":"wire_contract","p
 cfeda3e28f73db14	{"confidence":0.67,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.78,"not_a_derivation":0.18,"reimplements":0.04}}
 cffaf6fac0358d20	{"confidence":0.95,"kind":"Classify","label":"sibling_packages","probabilities":{"different_deployables":0.04,"same_module":0,"same_package":0,"sibling_packages":0.96}}
 cffd1223a0bbb85d	{"confidence":0.84,"kind":"Classify","label":"member_0","probabilities":{"member_0":0.92,"member_1":0.08}}
+cffe5fbe48cf62c2	{"confidence":0.96,"kind":"Classify","label":"implementation_detail","probabilities":{"domain_concept":0,"framework_glue":0.01,"implementation_detail":0.97,"wire_contract":0.02}}

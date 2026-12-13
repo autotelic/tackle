@@ -15,6 +15,7 @@ c12abf72d9094d0d	{"consistency":1,"kind":"Probability","probability":0.053333333
 c12e4a892ddd8e60	{"confidence":0.71,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.78,"stale_reference":0.01,"wrong_behavior":0.15,"wrong_contract":0.06}}
 c12ff64975bc279c	{"confidence":0.75,"kind":"Classify","label":"implementation_detail","probabilities":{"domain_concept":0.18,"framework_glue":0,"implementation_detail":0.81,"wire_contract":0.01}}
 c1302a9c3ce41fd3	{"confidence":0.8,"kind":"Classify","label":"keep_variants","probabilities":{"collapse":0.03,"keep_variants":0.87,"no_issue":0.1}}
+c13394d9aaf09a92	{"confidence":0.08,"kind":"Classify","label":"member_1","probabilities":{"member_0":0.46,"member_1":0.54}}
 c1365eaf721ab8be	{"confidence":0.96,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0,"must_be_current":0.03,"not_a_projection":0.97}}
 c13c9249afbd8653	{"consistency":1,"kind":"Probability","probability":0.9499999999999998}
 c13d04ee9616c5f0	{"confidence":1,"kind":"Classify","label":"group 1","probabilities":{"group 1":1,"group 2":0,"group 3":0,"group 4":0,"group 5":0,"group 6":0}}
@@ -69,6 +70,8 @@ c1d14a91075f4534	{"confidence":0.73,"kind":"Classify","label":"no_issue","probab
 c1d4721c4503d354	{"consistency":0.6666666666666666,"kind":"Probability","probability":0.49666666666666665}
 c1d6bfffbb1f0ad5	{"confidence":0.92,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.94,"stale_reference":0,"wrong_behavior":0.06,"wrong_contract":0}}
 c1d866612c6aec0a	{"consistency":1,"kind":"Probability","probability":0.7966666666666667}
+c1d8b51ebee17bd4	{"confidence":0.5,"kind":"Classify","label":"value","probabilities":{"meaning":0.15,"unclear":0.18,"value":0.67}}
+c1dab7b25b79475a	{"confidence":1,"kind":"Classify","label":"implementation_detail","probabilities":{"domain_concept":0,"framework_glue":0,"implementation_detail":1,"wire_contract":0}}
 c1db53985fd39593	{"confidence":0.97,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.98,"stale_reference":0,"wrong_behavior":0.02,"wrong_contract":0}}
 c1dddcb9b23e6e80	{"confidence":0.74,"kind":"Classify","label":"move","probabilities":{"move":0.87,"no_issue":0.13}}
 c1e0a3f379b10625	{"confidence":0.2,"kind":"Classify","label":"move","probabilities":{"merge":0.46,"move":0.47,"no_issue":0.07}}

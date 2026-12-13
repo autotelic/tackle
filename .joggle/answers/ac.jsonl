@@ -27,8 +27,10 @@ ac32b4b9a980cb82	{"confidence":0.89,"kind":"Classify","label":"legitimate_local"
 ac3494d7c4b377c5	{"confidence":0.55,"kind":"Classify","label":"keep_variants","probabilities":{"collapse":0.22,"keep_variants":0.7,"no_issue":0.08}}
 ac34aac157ffb130	{"confidence":0.38,"kind":"Classify","label":"independent","probabilities":{"appropriate":0.38,"independent":0.59,"meaning_switched":0.03}}
 ac356a8f19a1d78d	{"confidence":0.75,"kind":"Classify","label":"already_there","probabilities":{"already_there":0.81,"component_or_feature":0.07,"not_applicable":0.1,"route_or_handler":0.02}}
+ac3660949c74a3b1	{"confidence":0.22,"kind":"Classify","label":"member_1","probabilities":{"member_0":0.4,"member_1":0.48,"member_2":0.12}}
 ac395e1b6a7a5c95	{"confidence":0.62,"kind":"Classify","label":"collapse","probabilities":{"collapse":0.75,"keep_variants":0.2,"no_issue":0.05}}
 ac3d225f0d6c3fad	{"confidence":0.69,"kind":"Classify","label":"wire_contract","probabilities":{"domain_concept":0.21,"framework_glue":0.01,"implementation_detail":0.01,"wire_contract":0.77}}
+ac41b34f65898f20	{"consistency":1,"kind":"Probability","probability":0.3499999999999999}
 ac42b0374b89a705	{"confidence":0.85,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.89,"stale_reference":0.02,"wrong_behavior":0.07,"wrong_contract":0.02}}
 ac4468cf4847094b	{"consistency":1,"kind":"Probability","probability":0.45}
 ac45cde9429f039e	{"consistency":1,"kind":"Probability","probability":0.9444444444444443}
@@ -65,6 +67,7 @@ ac8b364382cbfadd	{"consistency":1,"kind":"Probability","probability":0.403333333
 ac8d50ed0a3d7900	{"confidence":0.28,"kind":"Classify","label":"drift","probabilities":{"compatible":0.41,"drift":0.52,"two_concepts":0.07}}
 ac9635d64ffd1dbf	{"confidence":0.7,"kind":"Classify","label":"independent","probabilities":{"appropriate":0.18,"independent":0.8,"meaning_switched":0.02}}
 aca06b8fee2ecfdc	{"confidence":0.64,"kind":"Classify","label":"move","probabilities":{"merge":0.07,"move":0.76,"no_issue":0.17}}
+aca320c84294b0ad	{"confidence":0.56,"kind":"Classify","label":"move","probabilities":{"merge":0.21,"move":0.71,"no_issue":0.08}}
 aca35d3ce6aeccd9	{"consistency":1,"kind":"Probability","probability":0.7511111111111112}
 aca43f88c584319b	{"confidence":0.72,"kind":"Classify","label":"meaning","probabilities":{"meaning":0.81,"unclear":0.01,"value":0.18}}
 aca556c04e47086d	{"confidence":0.68,"kind":"Classify","label":"no_issue","probabilities":{"move":0.16,"no_issue":0.84}}

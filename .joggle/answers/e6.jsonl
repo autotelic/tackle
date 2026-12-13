@@ -46,6 +46,7 @@ e68cf9510ffedc91	{"confidence":0.83,"kind":"Classify","label":"independent","pro
 e68d242e0d4db439	{"consistency":1,"kind":"Probability","probability":0.03333333333333333}
 e69059582a1d083c	{"consistency":1,"kind":"Probability","probability":0.6999999999999998}
 e6924a3ec6bb2aef	{"consistency":1,"kind":"Probability","probability":0.04}
+e698ba16e9f345e4	{"confidence":0.29,"kind":"Classify","label":"merge","probabilities":{"leave_it":0.02,"merge":0.43,"move":0.42,"share_a_contract":0.07,"split":0.06}}
 e69d1697729632c6	{"confidence":0.79,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0.04,"must_be_current":0.1,"not_a_projection":0.86}}
 e6a18743810db50c	{"confidence":0.55,"kind":"Rate","label":"meaningfully_better","probabilities":{"meaningfully_better":0.61,"no_difference":0.06,"removes_a_hazard":0.09,"slightly_clearer":0.24},"rating":1.73}
 e6a583cb2d2df6fa	{"consistency":1,"kind":"Probability","probability":0.04}

@@ -15,6 +15,7 @@ dd2a17a5c395eedf	{"consistency":1,"kind":"Probability","probability":0.616666666
 dd2b847d2a0ede0e	{"confidence":0.25,"kind":"Classify","label":"not_a_derivation","probabilities":{"legitimate_local":0.49,"not_a_derivation":0.5,"reimplements":0.01}}
 dd2de0f59eca9e94	{"confidence":0.95,"kind":"Classify","label":"sibling_packages","probabilities":{"different_deployables":0.04,"same_module":0,"same_package":0,"sibling_packages":0.96}}
 dd32b3654b33229b	{"confidence":0.51,"kind":"Classify","label":"domain_concept","probabilities":{"domain_concept":0.63,"framework_glue":0,"implementation_detail":0.36,"wire_contract":0.01}}
+dd35d3781781be5c	{"confidence":0.16,"kind":"Classify","label":"share_a_contract","probabilities":{"leave_it":0.18,"merge":0.24,"move":0.16,"share_a_contract":0.33,"split":0.09}}
 dd38e22839b7e8e9	{"consistency":1,"kind":"Probability","probability":0.661111111111111}
 dd39f73600be95b2	{"consistency":1,"kind":"Probability","probability":0.8077777777777778}
 dd3d7a153ff934c2	{"confidence":0,"kind":"Classify","label":"no_issue","probabilities":{"move":0.5,"no_issue":0.5}}
@@ -28,6 +29,7 @@ dd43413b38baef92	{"confidence":0.42,"kind":"Classify","label":"move","probabilit
 dd43eda5b95697df	{"confidence":1,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":1,"stale_reference":0,"wrong_behavior":0,"wrong_contract":0}}
 dd4babbcaad28dfb	{"confidence":0.8,"kind":"Classify","label":"neither","probabilities":{"fact":0.11,"neither":0.87,"recomputation":0.02}}
 dd4f15b08f599d66	{"confidence":0.68,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.79,"not_a_derivation":0.01,"reimplements":0.2}}
+dd4f457bb2154e51	{"confidence":0.44,"kind":"Classify","label":"implementation_detail","probabilities":{"domain_concept":0.39,"framework_glue":0.01,"implementation_detail":0.58,"wire_contract":0.02}}
 dd53423cd9dcb3d9	{"confidence":0.87,"kind":"Classify","label":"implementation_detail","probabilities":{"domain_concept":0.08,"framework_glue":0,"implementation_detail":0.9,"wire_contract":0.02}}
 dd548a7ef907bce2	{"confidence":0.77,"kind":"Classify","label":"internal_only","probabilities":{"accounted_elsewhere":0.02,"internal_only":0.85,"unaccounted":0.13}}
 dd5a826d6cf8cb58	{"confidence":1,"kind":"Classify","label":"already_there","probabilities":{"already_there":1,"component_or_feature":0,"not_applicable":0,"route_or_handler":0}}

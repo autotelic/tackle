@@ -1,6 +1,7 @@
 6501103e7b51285f	{"confidence":0.23,"kind":"Rate","label":"slightly_clearer","probabilities":{"meaningfully_better":0.29,"no_difference":0.16,"removes_a_hazard":0.16,"slightly_clearer":0.39},"rating":1.45}
 6505608f4e4cb27d	{"confidence":0.34,"kind":"Classify","label":"collapse","probabilities":{"collapse":0.56,"keep_variants":0.39,"no_issue":0.05}}
 65059d38a2134ad0	{"confidence":0.39,"kind":"Classify","label":"domain_logic","probabilities":{"domain_logic":0.46,"infrastructure":0.02,"input_adaptation":0.03,"mechanical":0.03,"not_applicable":0.13,"orchestration":0.29,"rendering":0,"request_validation":0.02,"transport_concern":0.02}}
+650e17714960018f	{"confidence":0.3,"kind":"Classify","label":"merge","probabilities":{"merge":0.53,"move":0.4,"no_issue":0.07}}
 6512b246402435c1	{"confidence":0.92,"kind":"Classify","label":"neither","probabilities":{"fact":0.04,"neither":0.95,"recomputation":0.01}}
 65164b251f9f9415	{"confidence":0.22,"kind":"Classify","label":"member_0","probabilities":{"member_0":0.61,"member_1":0.39}}
 65175b5e7507513c	{"confidence":0.67,"kind":"Classify","label":"meaning","probabilities":{"meaning":0.78,"unclear":0.01,"value":0.21}}
@@ -18,6 +19,7 @@
 653e663973a6df08	{"confidence":0.54,"kind":"Classify","label":"no_concept","probabilities":{"no_concept":0.77,"true":0.23}}
 653ebfc23b2b6f97	{"confidence":0.74,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0.07,"must_be_current":0.1,"not_a_projection":0.83}}
 653fe1e4eaf6b8bc	{"consistency":1,"kind":"Probability","probability":0.04}
+6540a1656099543f	{"consistency":1,"kind":"Probability","probability":0.48333333333333334}
 654269e2393c7a67	{"consistency":1,"kind":"Probability","probability":0.6033333333333334}
 65432cc2b16c4534	{"confidence":0.24,"kind":"Classify","label":"member_1","probabilities":{"member_0":0.33,"member_1":0.49,"member_2":0.18}}
 65442dd433abfe54	{"confidence":0.64,"kind":"Classify","label":"already_there","probabilities":{"already_there":0.73,"component_or_feature":0.11,"not_applicable":0.13,"route_or_handler":0.03}}

@@ -4,6 +4,7 @@
 8c0785460ca51203	{"confidence":0.76,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.82,"stale_reference":0,"wrong_behavior":0.11,"wrong_contract":0.07}}
 8c07bdb6a774a47f	{"confidence":0.86,"kind":"Classify","label":"collapse","probabilities":{"collapse":0.91,"keep_variants":0.06,"no_issue":0.03}}
 8c0937838bfe2f4d	{"confidence":0.94,"kind":"Classify","label":"not_an_invariant","probabilities":{"detect_only":0.02,"not_an_invariant":0.96,"repair_path":0.02}}
+8c09440cb20020c0	{"consistency":0.6666666666666666,"kind":"Probability","probability":0.52}
 8c111524fae88df7	{"confidence":0.53,"kind":"Classify","label":"not_an_invariant","probabilities":{"detect_only":0.14,"not_an_invariant":0.69,"repair_path":0.17}}
 8c1335c6f1f8d00d	{"confidence":0.58,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.72,"not_a_derivation":0.26,"reimplements":0.02}}
 8c189de3b019e50c	{"confidence":0.67,"kind":"Classify","label":"other","probabilities":{"inject the dependency":0.01,"justify the assertion":0,"narrow with a predicate":0,"other":0.72,"own the value type":0.25,"parse at the boundary":0.02,"use the stable API":0}}
@@ -52,6 +53,7 @@
 8c90af9b5634543b	{"confidence":0.89,"kind":"Classify","label":"different_inputs","probabilities":{"different_inputs":0.92,"different_order":0.05,"different_work":0.03,"same_operation":0}}
 8c91b6b252a855f3	{"confidence":0.3,"kind":"Classify","label":"merge","probabilities":{"leave_it":0.01,"merge":0.44,"move":0.41,"share_a_contract":0.1,"split":0.04}}
 8c989f2daa862a70	{"confidence":0.75,"kind":"Classify","label":"already_there","probabilities":{"already_there":0.81,"component_or_feature":0.08,"not_applicable":0.09,"route_or_handler":0.02}}
+8c9b76b344c53822	{"confidence":0.35,"kind":"Classify","label":"keep_variants","probabilities":{"collapse":0.18,"keep_variants":0.57,"no_issue":0.25}}
 8c9d5b60745c64ee	{"confidence":0.92,"kind":"Classify","label":"no_issue","probabilities":{"no_issue":0.94,"stale_reference":0.01,"wrong_behavior":0.04,"wrong_contract":0.01}}
 8c9dc617675f8f6d	{"confidence":0.36,"kind":"Classify","label":"move","probabilities":{"move":0.68,"no_issue":0.32}}
 8c9fe78fcfa9a3cc	{"confidence":0.94,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0.03,"must_be_current":0.01,"not_a_projection":0.96}}

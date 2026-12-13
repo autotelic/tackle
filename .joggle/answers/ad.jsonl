@@ -1,6 +1,7 @@
 ad0903c7a7fcbc42	{"confidence":0.94,"kind":"Classify","label":"member_1","probabilities":{"member_0":0.03,"member_1":0.97}}
 ad09eeb7705f0b3e	{"confidence":1,"kind":"Classify","label":"Move the entry point to the file that owns the runtime, or name this file in the rule's seams option with the reason it is a second one","probabilities":{"Move the entry point to the file that owns the runtime, or name this file in the rule's seams option with the reason it is a second one":1,"Rename symbol \"VmSnapshotShape\" for its domain role; \"shape\" describes structure rather than ownership":0}}
 ad0ee9192ce51e02	{"confidence":0.92,"kind":"Classify","label":"not_a_projection","probabilities":{"allowed":0.01,"must_be_current":0.04,"not_a_projection":0.95}}
+ad15ebd7c9afc50c	{"confidence":0.29,"kind":"Classify","label":"domain_concept","probabilities":{"domain_concept":0.47,"framework_glue":0.09,"implementation_detail":0.17,"wire_contract":0.27}}
 ad169d75a6a10c30	{"consistency":1,"kind":"Probability","probability":0.7266666666666666}
 ad1796d9e79fc6d2	{"confidence":0.25,"kind":"Classify","label":"move","probabilities":{"leave_it":0.03,"merge":0.33,"move":0.4,"share_a_contract":0.12,"split":0.12}}
 ad1a14a036a05e68	{"confidence":0.94,"kind":"Classify","label":"legitimate_local","probabilities":{"legitimate_local":0.96,"not_a_derivation":0.02,"reimplements":0.02}}
