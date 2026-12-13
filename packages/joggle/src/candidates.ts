@@ -64,6 +64,28 @@ const keyOf = (unit: Unit, kind: JoinKey): Option.Option<string> => {
   }
 }
 
+/**
+ * Fixture data is not an implementation.
+ *
+ * A `const` declared in a test file is a table of cases, a stub or an expected
+ * value, and repeating it beside a copy is how fixtures are written -- this
+ * repository had one such constant repeated twenty-nine times. Its KIND is what
+ * separates it from a test helper: a `function` in a test file that
+ * re-implements a source helper is a Contract target, because the fix is to
+ * import the one. Test-only declaration groups are already dropped by
+ * `separateTests`; this predicate is for a mixed group that carries fixture data
+ * alongside real declarations.
+ *
+ * It lives here, beside the joins, and not in one rule's `find`: the filter used
+ * to be applied after the join in `duplicate-implementation` alone, so the same
+ * candidates reached `duplicate-meaning` -- the other rule that joins these
+ * units -- unfiltered. Both `check` and `calibrate` reach the joins through a
+ * rule's `plan`, so one predicate on the join is the only place the rule can
+ * hold for both. A join that does not ask for it (`census`, `reversal`) keeps
+ * every declaration, because those ask what the repository CONTAINS.
+ */
+export const fixtureData = (unit: Unit): boolean => unit.test && unit.kind === "const"
+
 /** A group of declarations one join put together. */
 export interface CandidateGroup {
   readonly keyKind: JoinKey
@@ -86,6 +108,8 @@ export interface ExactOptions {
   readonly distinctNames?: boolean | undefined
   /** Test declarations are compared only against each other. */
   readonly separateTests?: boolean | undefined
+  /** Drop {@link fixtureData} before joining, so a fixture never forms a group. */
+  readonly excludeFixtureData?: boolean | undefined
   readonly scope: Scope
   readonly minMembers?: number | undefined
 }
@@ -104,6 +128,7 @@ export const exactGroups = (input: ExactOptions): ReadonlyArray<CandidateGroup> 
   for (const keyKind of input.kinds) {
     const byKey = new Map<string, Array<Unit>>()
     for (const unit of input.units) {
+      if (input.excludeFixtureData === true && fixtureData(unit)) continue
       if (unit.tokens.length < input.minTokens) continue
       const key = keyOf(unit, keyKind)
       if (Option.isNone(key)) continue
@@ -148,6 +173,8 @@ export interface SimilarOptions {
   readonly scope: Scope
   /** Test declarations are compared only against each other. */
   readonly separateTests?: boolean | undefined
+  /** Drop {@link fixtureData} before pairing, so a fixture is never a side. */
+  readonly excludeFixtureData?: boolean | undefined
 }
 
 export interface UnitPair {
@@ -167,6 +194,7 @@ export interface UnitPair {
 export const similarPairs = (input: SimilarOptions): ReadonlyArray<UnitPair> => {
   const eligible: Array<{ unit: Unit; index: number }> = []
   input.units.forEach((unit, index) => {
+    if (input.excludeFixtureData === true && fixtureData(unit)) return
     if (unit.tokens.length < input.minTokens) return
     if (input.kinds !== undefined && !input.kinds.includes(unit.kind)) return
     eligible.push({ unit, index })

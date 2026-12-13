@@ -18,6 +18,11 @@ import type { Move } from "../moves.ts"
 import { policy } from "../policy.ts"
 import { canImport, layersFrom, sharedLayerFor, type Layer } from "../architecture.ts"
 import {
+  declarationRoleOf,
+  importersOfDeclaration,
+  type DeclarationRole,
+} from "../roles.ts"
+import {
   budgetNote,
   declined,
   everyFile,
@@ -220,6 +225,21 @@ export const describedMembers = (cluster: Cluster, scope: Scope): ReadonlyArray<
 }
 
 /**
+ * What a shape-only cluster knows about a member beyond its body.
+ *
+ * Only sent when NO member carries a type annotation: there the identity question
+ * has two identical bodies and nothing about what they are, and a fixture table
+ * repeated in forty files reads exactly like one concept repeated in forty files.
+ * The role and the importer count are the two facts that separate them, and they
+ * cost the typed case nothing -- a field added unconditionally would invalidate
+ * every verdict the cache already holds for a cluster that never needed it.
+ */
+interface ShapeOnlyFacts {
+  readonly role: DeclarationRole
+  readonly importers: number
+}
+
+/**
  * One declaration as the model sees it.
  *
  * The resolved type is added only when the run asked for a trace, and that is
@@ -228,7 +248,7 @@ export const describedMembers = (cluster: Cluster, scope: Scope): ReadonlyArray<
  * without `--types` sends exactly the panel it always did; a run with it sends a
  * richer one and earns its own verdicts.
  */
-const declarationEvidence = (member: Unit): Schema.Json => {
+const declarationEvidence = (member: Unit, shapeOnly?: ShapeOnlyFacts | undefined): Schema.Json => {
   const evidence = {
     symbol: member.name,
     kind: member.kind,
@@ -238,6 +258,9 @@ const declarationEvidence = (member: Unit): Schema.Json => {
     documented: member.doc !== undefined,
     doc: member.doc?.slice(0, policy.evidence.maxDocChars) ?? null,
     types: member.typeRefs,
+    ...(shapeOnly === undefined
+      ? {}
+      : { role: shapeOnly.role, importers: shapeOnly.importers }),
   }
   const facts = member.typeFacts
   if (facts === undefined) return evidence
@@ -300,7 +323,22 @@ export const collapseQuestionnaire: ClusterRule["questionnaire"] = ({
     // The package relationship is a fact about the manifests, not a judgement:
     // asking a model to infer it from paths asked it to repeat the code's work.
     const relationship = relationshipOf(workspace, cluster.members)
-    const ids = yield* atoms.addAll(described.map((member) => declarationEvidence(member)))
+    // Shape-only: no member carries a type annotation, so the identity question
+    // has nothing but the bodies. The role and the importer count are the facts
+    // the parser and the graph already have, and they are what lets that question
+    // answer "not one concept" about a repeated fixture table or a framework
+    // shape. Sucked from the same one place (`declarationRoleOf`,
+    // `importersOfDeclaration`) so two shapes cannot be described two ways.
+    const shapeOnly =
+      cluster.typed || described.length === 0
+        ? undefined
+        : described.map((member) => ({
+            role: declarationRoleOf(workspace, member),
+            importers: importersOfDeclaration(workspace, member).length,
+          }))
+    const ids = yield* atoms.addAll(
+      described.map((member, index) => declarationEvidence(member, shapeOnly?.[index])),
+    )
     const facts = yield* atoms.add({
       identical: cluster.identical,
       overlap: Number(cluster.overlap.toFixed(3)),
@@ -312,6 +350,19 @@ export const collapseQuestionnaire: ClusterRule["questionnaire"] = ({
       common_directory: commonDirectory(cluster.members.map((member) => member.file)),
       count: cluster.members.length,
       described: described.length,
+      ...(shapeOnly === undefined
+        ? {}
+        : {
+            // The context the identity question is missing on a shape-only
+            // cluster: what these things ARE, and whether anything imports them.
+            // A constant imported by no file, thirty times over, is a fixture or
+            // a module-local convention, not one concept written thirty times.
+            shape_only: {
+              roles: [...new Set(shapeOnly.map((entry) => entry.role))],
+              imported_by_nothing: shapeOnly.filter((entry) => entry.importers === 0).length,
+              of: shapeOnly.length,
+            },
+          }),
     })
     const refs = ids.map((id) => `atoms[${id}]`).join(", ")
     const criteria: Record<string, string> = {}
@@ -338,7 +389,14 @@ export const collapseQuestionnaire: ClusterRule["questionnaire"] = ({
       decisions: {
         redundant: Decision.probability({
           instructions: [
-            `Are the ${cluster.members.length} declarations named by \`${refs}\` the same thing written repeatedly? Each has a \`source\`.`,
+            `Are the ${cluster.members.length} declarations named by \`${refs}\` the same thing written repeatedly?`,
+            shapeOnly === undefined
+              ? "Each has a `source`."
+              : // Shape-only is the case where a fixture or a framework shape is
+                // indistinguishable from a concept by its body alone: say what
+                // the extra fields are, so "no" is an answer the question can
+                // reach. Kept to the 400-character budget a snap judgment has.
+                "Each has a `source`, a `role` and an `importers` count: a fixture or framework shape repeated is not one concept.",
             "Answer yes when keeping one and deleting the others loses nothing.",
             "How much anyone would notice is a separate question.",
             // `resolved` belongs to the canonical panel: putting it here pushed the

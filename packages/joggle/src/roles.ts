@@ -355,3 +355,70 @@ export const roleOfFile = (
   const unit = workspace.units.find((candidate) => candidate.file === file)
   return unit === undefined ? undefined : roles.get(moduleOf(unit))
 }
+
+/* -------------------------------------------------------------------------- */
+/* The declaration's own role                                                  */
+/* -------------------------------------------------------------------------- */
+
+/** The four roles a declaration can play, as `duplicateVocabulary.role` spells them. */
+export type DeclarationRole =
+  | "wire_contract"
+  | "domain_concept"
+  | "implementation_detail"
+  | "framework_glue"
+
+/**
+ * The files that import a declaration by name, deduplicated.
+ *
+ * The same edge `dependents` reads in a finding, exposed as a fact: a declaration
+ * no other file imports is used inside its own module or nowhere, and that is the
+ * one measurement that separates a repeated fixture constant from a concept two
+ * packages share.
+ */
+export const importersOfDeclaration = (
+  workspace: Workspace,
+  unit: Unit,
+): ReadonlyArray<string> => [
+  ...new Set(workspace.imports.importersOfName(unit.file, unit.name).map((edge) => edge.importer)),
+]
+
+/** The package manifest a file sits under, when the workspace found one. */
+const packageOfFile = (workspace: Workspace, file: string): string | undefined => {
+  const cut = file.lastIndexOf("/")
+  return workspace.manifests.get(cut === -1 ? "." : file.slice(0, cut))?.name
+}
+
+/**
+ * What a declaration most likely IS, from the syntax and the import graph alone.
+ *
+ * A HINT, not the verdict: `role` stays a question the model answers. It exists
+ * for the SHAPE-ONLY cluster -- no member carries a type annotation -- where the
+ * identity question otherwise sees two identical bodies and nothing about what
+ * they are, and answers "yes, one thing written twice" about a fixture table or a
+ * framework-required shape. The mapping reads only facts the parser and the graph
+ * already produced, and it is deliberately coarse:
+ *
+ * - a test declaration is scaffolding a test framework requires;
+ * - a declaration no other file imports makes nothing else work on its own, so it
+ *   is an implementation detail;
+ * - a type or interface another PACKAGE imports is a shape crossing a boundary;
+ * - anything else exported is a concept this repository has an opinion about.
+ *
+ * `domain_concept` is the fallthrough rather than a claim: it is what is left when
+ * none of the three narrower readings applies.
+ *
+ * @param workspace - the loaded workspace, for the import graph and the manifests.
+ * @param unit - the declaration being described.
+ * @returns the role label, from the same four the `role` question asks about.
+ */
+export const declarationRoleOf = (workspace: Workspace, unit: Unit): DeclarationRole => {
+  if (unit.test) return "framework_glue"
+  const importers = importersOfDeclaration(workspace, unit)
+  if (importers.length === 0) return "implementation_detail"
+  if (unit.kind === "interface" || unit.kind === "type") {
+    const home = packageOfFile(workspace, unit.file)
+    const foreign = importers.some((file) => packageOfFile(workspace, file) !== home)
+    return foreign ? "wire_contract" : "domain_concept"
+  }
+  return "domain_concept"
+}
