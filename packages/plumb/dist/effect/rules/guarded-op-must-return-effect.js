@@ -1,7 +1,7 @@
 import { defineRule } from "@oxlint/plugins";
 import { ABSENCE_TYPE, TAGGED_REASON } from "../absence-shape.js";
 import { ancestorsOf } from "../../shared/ancestors.js";
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$|\/test\//u;
+import { TEST_FILE_OR_DIR as TEST_FILE } from "../../shared/prose-sites.js";
 /** Whether the member chain ends in the Option namespace, e.g. `Option` or `O`.
  *
  * @param {ESTree.Expression | ESTree.Super} node - The callee object to inspect.

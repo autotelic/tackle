@@ -1,5 +1,6 @@
 import { extname, relative, resolve } from "node:path";
 import { isString } from "./structural.js";
+import { TEST_FILE } from "./prose-sites.js";
 /*
  * Remix flat-route identity, shared by the rules that reason about nesting and modal names.
  *
@@ -20,7 +21,6 @@ export const ROUTE_MODULE_EXTENSIONS = [
     ".md",
     ".mdx",
 ];
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
 const ROUTES_MARKER = "/app/routes/";
 /**
  * Normalize a path to the forward-slash form used by route ids.

@@ -1,5 +1,6 @@
 import { defineRule } from "@oxlint/plugins";
 import { firstOptionRecord } from "../../shared/rule-options.js";
+import { TEST_FILE } from "../../shared/prose-sites.js";
 import { decodeUiManifest, manifestAt, } from "../manifest.js";
 /*
  * A deprecated part is a promise, and an import is the place the promise is checked.
@@ -15,7 +16,6 @@ import { decodeUiManifest, manifestAt, } from "../manifest.js";
  * briefly quiet; `cutlist build --check` is the gate that makes the manifest current.
  */
 const RULE_ID = "plumb-ui/no-deprecated-parts";
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
 const CACHE = new Map();
 /**
  * Whether a value is a plain object.

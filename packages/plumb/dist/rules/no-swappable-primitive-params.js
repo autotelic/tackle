@@ -1,5 +1,5 @@
 import { defineRule } from "@oxlint/plugins";
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
+import { TEST_FILE } from "../shared/prose-sites.js";
 /** Keyword node type -> spelled-out primitive for messages. */
 const PRIMITIVE_KEYWORDS = new Map([
     ["TSStringKeyword", "string"],

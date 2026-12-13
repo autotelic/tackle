@@ -1,4 +1,5 @@
 import { defineRule } from "@oxlint/plugins";
+import { TEST_FILE } from "../shared/prose-sites.js";
 /** Single words whose bare grep hits span unrelated subsystems (the `create` problem). */
 const GENERIC_TERMS = new Set([
     "create",
@@ -38,7 +39,6 @@ const GENERIC_TERMS = new Set([
     "temp",
     "tmp",
 ]);
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
 /** Split an identifier into its words across camelCase and separators.
  *
  * @param {string} name - Identifier or filename stem to split.

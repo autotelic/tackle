@@ -1,7 +1,7 @@
 import { defineRule } from "@oxlint/plugins";
 import { isString } from "../../shared/structural.js";
 import { firstOptionRecord } from "../../shared/rule-options.js";
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$|\/test\//u;
+import { TEST_FILE_OR_DIR as TEST_FILE } from "../../shared/prose-sites.js";
 /** The modules that export the Effect namespace itself, not a managed runtime. */
 const EFFECT_MODULE = /^effect(?:\/Effect)?$/u;
 const RUN_PROMISE = "runPromise";

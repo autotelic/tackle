@@ -1,6 +1,6 @@
 import { defineRule } from "@oxlint/plugins";
+import { TEST_FILE } from "../../shared/prose-sites.js";
 const SERVICE_CONSTRUCTOR_NAME = /^make[A-Z]/u;
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
 /** Keep dependency-bearing Effect service constructors local to their owning capability modules. */
 export const noServiceConstructorImportsRule = defineRule({
     meta: {

@@ -1,5 +1,6 @@
 import { defineRule } from "@oxlint/plugins";
 import { firstOptionRecord } from "../../shared/rule-options.js";
+import { TEST_FILE } from "../../shared/prose-sites.js";
 import { decodeUiManifest, manifestAt, } from "../manifest.js";
 /*
  * A design system survives on a closed set of colors. The set only works if every
@@ -24,7 +25,6 @@ import { decodeUiManifest, manifestAt, } from "../manifest.js";
  * completeness belongs to cutlist's token extraction, not to a lookup.
  */
 const RULE_ID = "plumb-ui/no-off-token-color";
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
 const CACHE = new Map();
 /** Color names that are keywords, not palette members. */
 const COLOR_KEYWORDS = new Set(["transparent", "current", "inherit"]);

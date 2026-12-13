@@ -1,5 +1,5 @@
 import { defineRule } from "@oxlint/plugins";
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
+import { TEST_FILE } from "../shared/prose-sites.js";
 /**
  * SQL keywords that suggest a string is a query. Case-insensitive match
  * against the raw template string portions.

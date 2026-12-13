@@ -1,7 +1,7 @@
 import { defineRule } from "@oxlint/plugins";
 import { ancestorsOf } from "../../shared/ancestors.js";
 import { isString } from "../../shared/structural.js";
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$|\/test\//u;
+import { TEST_FILE_OR_DIR as TEST_FILE } from "../../shared/prose-sites.js";
 /** Computed or plain property name on a member expression.
  *
  * @param {ESTree.MemberExpression} member - The member expression node.

@@ -1,6 +1,6 @@
 import { defineRule } from "@oxlint/plugins";
+import { TEST_FILE_OR_DIR as TEST_FILE } from "../shared/prose-sites.js";
 const NONDETERMINISTIC_MEMBERS = new Set(["getRandomValues", "random", "randomUUID", "now"]);
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$|\/test\//u;
 function memberChain(node) {
     if (node.type === "MemberExpression" && !node.computed) {
         return [...memberChain(node.object), node.property.type === "Identifier" ? node.property.name : ""];

@@ -1,6 +1,6 @@
 import { defineRule } from "@oxlint/plugins";
 import { isRecordObject, isString } from "../shared/structural.js";
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
+import { TEST_FILE } from "../shared/prose-sites.js";
 const IMPOSSIBLE_MESSAGE = /(?:never\s+happen|impossible|unreachable|invariant|cannot\s+happen|can'?t\s+happen|unexpected\s+state|not\s+possible)/iu;
 /** Extract the prose message of a thrown error literal or constructor.
  *

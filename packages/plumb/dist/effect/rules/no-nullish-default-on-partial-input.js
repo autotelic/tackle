@@ -1,7 +1,7 @@
 import { defineRule } from "@oxlint/plugins";
 import { firstOptionRecord } from "../../shared/rule-options.js";
 import { isString } from "../../shared/structural.js";
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$|\/test\//u;
+import { TEST_FILE_OR_DIR as TEST_FILE } from "../../shared/prose-sites.js";
 /** Object names that suggest external input: request bodies, params, etc. */
 const DEFAULT_INPUT_NAMES = new Set([
     "body",

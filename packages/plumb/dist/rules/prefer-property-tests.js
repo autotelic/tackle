@@ -1,5 +1,5 @@
 import { defineRule } from "@oxlint/plugins";
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
+import { TEST_FILE } from "../shared/prose-sites.js";
 /**
  * We default to property-based testing: a test suite without fast-check only
  * pins examples. Escape hatch is an explicit inline disable with a reason.

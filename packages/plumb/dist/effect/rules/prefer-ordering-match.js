@@ -1,5 +1,5 @@
 import { defineRule } from "@oxlint/plugins";
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
+import { TEST_FILE } from "../../shared/prose-sites.js";
 const ORDERING_OPERATORS = new Set(["<", ">", "<=", ">=", "===", "=="]);
 function isZeroLiteral(expression) {
     return (expression !== null &&

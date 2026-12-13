@@ -122,3 +122,18 @@ test("a one-bench reconcile forks the pool name itself", () =>
     expect(attributes.benches[0]?.id).toBe("factory-wiring")
     expect(attributes.benches[0]?.domain).toBe("factory-wiring.dev.test")
   }))
+
+test("a single-lane pool can keep a fixed host port", () =>
+  withHome(async (home) => {
+    const forks: Array<{ readonly id: string; readonly hostPort: number }> = []
+    const msb = fakeMsb({
+      inspect: () => Effect.succeed(undefined),
+      fork: (input) =>
+        Effect.sync(() => {
+          forks.push({ id: input.id, hostPort: input.hostPort })
+        }),
+    })
+    const attributes = await run(ensureBenchPool(msb, { ...pool(home, 1), hostPort: 32_200 }))
+    expect(forks[0]?.hostPort).toBe(32_200)
+    expect(attributes.benches[0]?.hostPort).toBe(32_200)
+  }))

@@ -2,6 +2,9 @@ import { isString } from "./structural.js";
 /** A spec file. Its literals are fixtures, and a fixture holds the defect on
  * purpose: the test asserts that the rule reports it. */
 export const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
+/** A spec file, or a file under a `test/` directory. A rule that reasons about
+ * production code skips both. */
+export const TEST_FILE_OR_DIR = /\.(?:test|spec)\.[cm]?[jt]sx?$|\/test\//u;
 /** The words in a comment, with its `*` prefixes removed and its lines joined.
  *
  * A wrapped comment is one sentence, so matching the raw value loses every phrase

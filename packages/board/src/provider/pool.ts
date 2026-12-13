@@ -42,6 +42,8 @@ export interface BenchPoolProps {
   readonly boot?: Boot | undefined
   readonly frontDoor?: FrontDoor | undefined
   readonly portRange?: PortRange | undefined
+  /** A fixed port for a single-lane pool; the deployed bench already owns it. */
+  readonly hostPort?: number | undefined
   readonly domain?: string | undefined
   readonly home?: string | undefined
 }
@@ -99,6 +101,7 @@ export const poolBenchSpec = (pool: BenchPoolProps, index: number): BenchProps =
     ...(pool.boot === undefined ? {} : { boot: pool.boot }),
     ...(pool.frontDoor === undefined ? {} : { frontDoor: pool.frontDoor }),
     ...(pool.portRange === undefined ? {} : { portRange: pool.portRange }),
+    ...(pool.size === 1 && pool.hostPort !== undefined ? { hostPort: pool.hostPort } : {}),
     ...(domain === undefined ? {} : { domain }),
     ...(pool.home === undefined ? {} : { home: pool.home }),
   }

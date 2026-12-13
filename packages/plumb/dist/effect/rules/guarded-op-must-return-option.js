@@ -1,7 +1,7 @@
 import { defineRule } from "@oxlint/plugins";
 import { ABSENCE_TYPE, OPTION_HIDES_REASON, TAGGED_REASON } from "../absence-shape.js";
 import { ancestorsOf } from "../../shared/ancestors.js";
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
+import { TEST_FILE } from "../../shared/prose-sites.js";
 function isNullableKeyword(type) {
     return type.type === "TSNullKeyword" || type.type === "TSUndefinedKeyword";
 }
