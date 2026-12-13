@@ -4,7 +4,7 @@ import { exactGroups } from "../candidates.ts"
 import { clusterOf, type Cluster } from "../cluster.ts"
 import { type PlannedRule, type Scope } from "../rule.ts"
 import { collapseQuestionnaire, planBudgetedClusters, type ClusterRule } from "./cluster-verdict.ts"
-import type { Unit, Workspace } from "../workspace.ts"
+import type { Workspace } from "../workspace.ts"
 
 const spec: ClusterRule = {
   ruleId: "joggle/duplicate-implementation",
@@ -25,23 +25,14 @@ const spec: ClusterRule = {
 }
 
 /**
- * Fixture data is not an implementation.
- *
- * A `const` declared in a test file is a table of cases, a stub or an expected
- * value, and repeating it beside a copy is how fixtures are written -- this
- * repository had one such constant repeated twenty-nine times. Its KIND is what
- * separates it from a test helper: a `function` in a test file that
- * re-implements a source helper is a Contract target, because the fix is to
- * import the one. Test-only declaration groups are already dropped by
- * `separateTests`; this filter is for a mixed group that carries fixture data
- * alongside real declarations.
- */
-export const fixtureData = (unit: Unit): boolean => unit.test && unit.kind === "const"
-
-/**
  * A shape group *is* a cluster: every member has the same shape hash and the
  * same resolved type identity. Broad on purpose -- over-production is the
  * judge's problem, a missed copy is not.
+ *
+ * Fixture data is excluded by the JOIN (`excludeFixtureData`), not by filtering
+ * the group afterwards: `check` and `calibrate` both reach this through `plan`,
+ * and the near-duplicate rule asks the same join, so a filter applied here alone
+ * was a filter the other rules never saw.
  */
 const find = (workspace: Workspace, scope: Scope): ReadonlyArray<Cluster> =>
   exactGroups({
@@ -55,11 +46,9 @@ const find = (workspace: Workspace, scope: Scope): ReadonlyArray<Cluster> =>
     // easiest to fix.
     distinctFiles: false,
     separateTests: true,
+    excludeFixtureData: true,
     scope,
-  })
-    .map((group) => group.members.filter((member) => !fixtureData(member)))
-    .filter((members) => members.length >= 2)
-    .map((members) => clusterOf(members, true, 1))
+  }).map((group) => clusterOf(group.members, true, 1))
 
 export const duplicateImplementation: PlannedRule = {
   id: spec.ruleId,

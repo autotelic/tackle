@@ -50,6 +50,10 @@ const find = (workspace: Workspace, scope: Scope): MeaningCandidates => {
     kinds: undefined,
     scope,
     separateTests: true,
+    // The same fixture predicate the exact join uses, on the same units: a
+    // repeated test table is fixture data either way, and the filter lives in
+    // the join so both duplicate rules (and both commands that run them) see it.
+    excludeFixtureData: true,
   })
   const clustered = similarClusters({
     units: workspace.units,
